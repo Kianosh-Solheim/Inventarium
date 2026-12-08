@@ -67,6 +67,21 @@
       data.items.push(o);
       ctx.onProgress && ctx.onProgress(++done, items.length);
     }
+    // Books: for each collection in the export, the books chosen for it; and the books on their own.
+    data.collections = [];
+    const bookData = async b => ({
+      title: b.name, authors: b.authors, year: b.year || '', isbn: b.isbn || '', read: !!b.read, value: b.collection ? null : b.value,
+      cover: ctx.includeFiles && b.images.find(x => x.path) ? await store.readBlob(b.images.find(x => x.path).path).then(x => shrink(x, 500)).catch(() => null) : null,
+      body: ctx.renderBody(b.body),
+    });
+    for (const g of ctx.bookGroups || []) {
+      if (!g.books.length) continue;
+      const k = g.item ? items.indexOf(g.item) : -1;
+      const c = { name: g.name, item: k, books: [] };
+      for (const b of g.books) c.books.push(await bookData(b));
+      if (k >= 0) data.items[k].col = data.collections.length;
+      data.collections.push(c);
+    }
     const fonts = await fontData();
     const fontCss = Object.entries(fonts).map(([k, u]) => {
       const fam = k.startsWith('inter') ? 'Inter' : 'EB Garamond';
@@ -99,6 +114,13 @@
         for (const p of ctx.embedsOf(it)) await add(p);
       }
     }
+    for (const b of ctx.books || []) {
+      await add(b.path);
+      if (ctx.includeFiles) for (const f of [...b.images, ...b.receipts]) await add(f.path);
+    }
+    if ((ctx.books || []).length && !ctx.allPaths.some(p => /(^|\/)Bøker\.base$/i.test(p))) {
+      zip.file(M.join(M.dirname(ctx.booksDir || 'Bøker'), 'Bøker.base'), BOOKS_BASE.replace('__DIR__', () => ctx.booksDir || 'Bøker'));
+    }
     const bases = ctx.allPaths.filter(p => /\.base$/i.test(p));
     for (const b of bases) await add(b);
     const title = ctx.settings.name || 'Inventarium';
@@ -117,6 +139,32 @@
     const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
     return { blob, name: M.safeName(title) + ' for Obsidian ' + fileStamp(now) + '.zip' };
   }
+
+  /** An Obsidian Bases view of every book: a table, and covers as cards. */
+  const BOOKS_BASE = `filters:
+  and:
+    - file.inFolder("__DIR__")
+    - file.hasTag("Bok")
+views:
+  - type: table
+    name: Alle bøker
+    order:
+      - file.name
+      - Forfatter
+      - Utgitt
+      - Samling
+      - Lest
+      - ISBN
+    sort:
+      - property: Forfatter
+        direction: ASC
+  - type: cards
+    name: Omslag
+    image: note.Photo
+    cardSize: 140
+    imageAspectRatio: 1.5
+    imageFit: cover
+`;
 
   // ------------------------------------------------------------------ backup on a computer
 
@@ -219,6 +267,22 @@ dt{color:var(--soft)}dd{margin:0}
 .body img{max-width:100%}
 iframe.pdf{width:100%;height:70vh;border:1px solid var(--rule);border-radius:10px}
 .foot{margin-top:40px;color:var(--soft);font-size:12px;text-align:center}
+[hidden]{display:none!important}
+h2.colh{font:600 26px 'EB Garamond',Georgia,serif;margin:36px 0 12px}
+.cols{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+.colcard{display:flex;gap:12px;align-items:center;text-align:left;background:var(--paper);border:1px solid var(--rule);border-radius:14px;padding:12px}
+.colcard .stack{display:flex;flex:none}
+.colcard .stack span{width:34px;height:50px;margin-right:-14px;border-radius:2px 4px 4px 2px;box-shadow:0 1px 4px rgba(21,25,30,.25)}
+.colcard b{display:block;font:600 18px/1.15 'EB Garamond',Georgia,serif}
+.back{border:0;background:none;color:var(--azure);font-weight:600;padding:8px 0;margin-bottom:6px}
+.bgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:20px 16px}
+.bk{display:flex;flex-direction:column;gap:3px;text-align:left;border:0;background:none;padding:0}
+.cv{aspect-ratio:2/3;width:100%;border-radius:4px 8px 8px 4px;overflow:hidden;background:linear-gradient(90deg,#16365F 0 6%,#1F4A86 6%);color:#fff;display:flex;flex-direction:column;justify-content:space-between;padding:12px 10px 10px 14px;box-shadow:0 4px 12px rgba(21,25,30,.14);margin-bottom:6px}
+.cv.img{padding:0;background:#fff}.cv img{width:100%;height:100%;object-fit:cover}
+.cv .t{font:600 15px/1.15 'EB Garamond',Georgia,serif}.cv .a{font-size:10px;border-top:1px solid #A27F2A;padding-top:4px;opacity:.9}
+.bk .bt{font:600 15px/1.2 'EB Garamond',Georgia,serif}.bk .ba{font-size:12px;color:var(--soft)}
+.lest{font-size:11px;font-weight:600;color:var(--azure)}
+.colbtn{align-self:flex-start;height:40px;padding:0 16px;border-radius:20px;border:1px solid #C9CDC9;background:#fff;font-weight:500}
 @media (max-width:600px){.cover h1{font-size:36px}.gal .big{height:240px}.gal .big img{max-height:240px}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media print{.bar,.chips{display:none}body{background:#fff}.card{break-inside:avoid}}
 </style>
@@ -238,8 +302,10 @@ iframe.pdf{width:100%;height:70vh;border:1px solid var(--rule);border-radius:10p
   <p class="count" id="count"></p>
   <div id="list"></div>
   <div class="places" id="places"></div>
+  <section id="colsec" hidden><h2 class="colh">Samlinger og bøker</h2><div class="cols" id="cols"></div></section>
   <p class="foot" id="foot"></p>
 </main>
+<main class="wrap" id="colpage" hidden></main>
 <dialog id="dlg"></dialog>
 <script>
 const D = /*DATA*/null;
@@ -305,10 +371,46 @@ function open(i) {
     el('div', { class: 'info' }, el('h2', {}, i.name), el('div', { class: 'val' }, kr(i.value)),
       el('dl', {}, el('dt', {}, 'Plassering'), el('dd', {}, i.places.join(', ') || '–'), el('dt', {}, 'Anskaffet'), el('dd', {}, i.dateText || 'Ikke oppgitt')),
       i.receipts.length ? el('div', {}, el('div', { class: 'muted', style: 'font-size:13px;margin-bottom:6px' }, 'Kvittering'), rc) : '',
+      i.col !== undefined ? el('button', { class: 'colbtn', onclick: () => { d.close(); location.hash = 'samling-' + i.col; } }, 'Vis bøkene i samlingen (' + COLS[i.col].books.length + ')') : '',
       i.body.trim() ? body : '')));
   if (i.images.length) show(0);
   d.showModal();
 }
+const COLS = D.collections || [];
+const cover = b => b.cover ? el('span', { class: 'cv img' }, el('img', { src: b.cover, alt: '' })) : el('span', { class: 'cv' }, el('span', { class: 't' }, b.title), el('span', { class: 'a' }, b.authors[0] || ''));
+if (COLS.length) {
+  $('#colsec').hidden = false;
+  COLS.forEach((c, k) => $('#cols').append(el('button', { class: 'colcard', onclick: () => { location.hash = 'samling-' + k; } },
+    el('span', { class: 'stack' }, c.books.slice(0, 3).map(b => b.cover ? el('span', { style: 'background:#fff center/cover url(' + b.cover + ')' }) : el('span', { style: 'background:#1F4A86' }))),
+    el('span', { style: 'margin-left:18px' }, el('b', {}, c.name), el('span', { class: 'muted', style: 'font-size:13px' }, c.books.length + (c.books.length === 1 ? ' bok' : ' bøker') + ', ' + c.books.filter(b => b.read).length + ' lest')))));
+}
+function openBook(b, c) {
+  const d = $('#dlg'); d.innerHTML = '';
+  const body = el('div', { class: 'body' }); body.innerHTML = b.body || '';
+  d.append(el('div', { class: 'dlg' },
+    el('div', { class: 'top' }, el('span', { class: 'muted' }, c.name), el('button', { class: 'close', 'aria-label': 'Lukk', onclick: () => d.close() }, '×')),
+    el('div', { class: 'info', style: 'flex-direction:row;gap:18px;align-items:flex-start' }, el('div', { style: 'width:120px;flex:none' }, cover(b)),
+      el('div', { style: 'display:flex;flex-direction:column;gap:10px' }, el('h2', {}, b.title), el('div', { class: 'val' }, b.authors.join(', ')),
+        el('dl', {}, el('dt', {}, 'Utgitt'), el('dd', {}, b.year || '–'), el('dt', {}, 'ISBN'), el('dd', {}, b.isbn || '–'), el('dt', {}, 'Lest'), el('dd', {}, b.read ? 'Ja' : 'Nei'),
+          b.value !== null && b.value !== undefined ? [el('dt', {}, 'Verdi'), el('dd', {}, kr(b.value))] : null),
+        (b.body || '').trim() ? body : ''))));
+  d.showModal();
+}
+function colPage() {
+  const m = /^#samling-(\\d+)$/.exec(location.hash);
+  const c = m ? COLS[Number(m[1])] : null;
+  $('main.wrap').hidden = !!c; $('#colpage').hidden = !c; $('#cover').hidden = !!c;
+  if (!c) return;
+  const p = $('#colpage'); p.innerHTML = '';
+  p.append(el('button', { class: 'back', onclick: () => { history.length > 1 ? history.back() : (location.hash = ''); } }, '‹ Tilbake til ' + D.title),
+    el('h2', { class: 'colh', style: 'margin-top:4px' }, c.name),
+    el('p', { class: 'count' }, c.books.length + (c.books.length === 1 ? ' bok' : ' bøker') + ', ' + c.books.filter(b => b.read).length + ' lest' + (c.item >= 0 ? '' : '')),
+    c.item >= 0 ? el('button', { class: 'colbtn', style: 'margin-bottom:18px', onclick: () => open(D.items[c.item]) }, 'Kvittering og detaljer for samlingen') : '',
+    el('div', { class: 'bgrid' }, c.books.map(b => el('button', { class: 'bk', onclick: () => openBook(b, c) }, cover(b), el('span', { class: 'bt' }, b.title), el('span', { class: 'ba' }, [b.authors.join(', '), b.year].filter(Boolean).join(', ')), b.read ? el('span', { class: 'lest' }, '✓ Lest') : ''))));
+  window.scrollTo(0, 0);
+}
+window.addEventListener('hashchange', colPage);
+colPage();
 $('#q').addEventListener('input', e => { S.q = e.target.value; draw(); });
 $('#sort').addEventListener('change', e => { S.sort = e.target.value; draw(); });
 $('#vCards').addEventListener('click', () => { S.view = 'cards'; draw(); });

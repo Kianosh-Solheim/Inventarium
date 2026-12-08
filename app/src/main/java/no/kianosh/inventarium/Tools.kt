@@ -79,6 +79,79 @@ object BarcodeLookup {
 }
 
 /**
+ * A book's title, authors, year and cover from its ISBN: Open Library first, then Google Books (both free, no account).
+ * The cover comes back as a data URL, so the page can save it into the vault like a photo.
+ */
+object BookLookup {
+  private fun getJson(url: String): JSONObject? {
+    val con = URL(url).openConnection() as HttpURLConnection
+    con.connectTimeout = 8000; con.readTimeout = 12000
+    con.setRequestProperty("Accept", "application/json")
+    con.setRequestProperty("User-Agent", "Inventarium-app/${BuildConfig.VERSION_NAME}")
+    return try {
+      if (con.responseCode !in 200..299) null else JSONObject(con.inputStream.bufferedReader().readText())
+    } finally { con.disconnect() }
+  }
+
+  private fun cover(url: String?): String? {
+    if (url.isNullOrBlank()) return null
+    var u = URL(url.replace("http://", "https://"))
+    repeat(4) {
+      val con = u.openConnection() as HttpURLConnection
+      con.instanceFollowRedirects = false
+      con.connectTimeout = 8000; con.readTimeout = 15000
+      con.setRequestProperty("User-Agent", "Inventarium-app/${BuildConfig.VERSION_NAME}")
+      try {
+        when (con.responseCode) {
+          in 300..399 -> { u = URL(u, con.getHeaderField("Location") ?: return null); return@repeat }
+          200 -> {
+            val type = con.contentType ?: "image/jpeg"
+            if (!type.startsWith("image/")) return null
+            val bytes = con.inputStream.use { it.readBytes() }
+            if (bytes.size < 1500 || bytes.size > 3 * 1024 * 1024) return null
+            return "data:" + type.substringBefore(';') + ";base64," + android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+          }
+          else -> return null
+        }
+      } finally { con.disconnect() }
+    }
+    return null
+  }
+
+  fun lookup(isbn: String): JSONObject {
+    val code = isbn.filter { it.isDigit() || it == 'X' || it == 'x' }
+    if (code.length != 10 && code.length != 13) return JSONObject().put("ok", false).put("error", "Ikke et ISBN-nummer")
+    var reached = false
+    runCatching {
+      val o = getJson("https://openlibrary.org/api/books?bibkeys=ISBN:$code&format=json&jscmd=data")
+      if (o != null) reached = true
+      val b = o?.optJSONObject("ISBN:$code")
+      if (b != null && b.optString("title").isNotBlank()) {
+        val authors = org.json.JSONArray()
+        b.optJSONArray("authors")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.optString("name")?.takeIf { it.isNotBlank() }?.let { authors.put(it) } }
+        val year = Regex("\\d{4}").find(b.optString("publish_date"))?.value.orEmpty()
+        val c = b.optJSONObject("cover")?.let { it.optString("large").ifBlank { it.optString("medium") } }
+        return JSONObject().put("ok", true).put("found", true).put("title", b.optString("title")).put("subtitle", b.optString("subtitle"))
+          .put("authors", authors).put("year", year).put("cover", runCatching { cover(c) }.getOrNull() ?: JSONObject.NULL).put("source", "Open Library")
+      }
+    }
+    runCatching {
+      val o = getJson("https://www.googleapis.com/books/v1/volumes?q=isbn:$code")
+      if (o != null) reached = true
+      val v = o?.optJSONArray("items")?.optJSONObject(0)?.optJSONObject("volumeInfo")
+      if (v != null && v.optString("title").isNotBlank()) {
+        val year = Regex("\\d{4}").find(v.optString("publishedDate"))?.value.orEmpty()
+        val c = v.optJSONObject("imageLinks")?.let { it.optString("thumbnail").ifBlank { it.optString("smallThumbnail") } }?.replace("&edge=curl", "")
+        return JSONObject().put("ok", true).put("found", true).put("title", v.optString("title")).put("subtitle", v.optString("subtitle"))
+          .put("authors", v.optJSONArray("authors") ?: org.json.JSONArray()).put("year", year)
+          .put("cover", runCatching { cover(c) }.getOrNull() ?: JSONObject.NULL).put("source", "Google Books")
+      }
+    }
+    return if (reached) JSONObject().put("ok", true).put("found", false) else JSONObject().put("ok", false).put("error", "Ingen nettforbindelse")
+  }
+}
+
+/**
  * Daily look through the vault for warranties ("Garanti til") that run out soon, with a notification for each:
  * once when it comes within the warning period from the settings (60 days by default), and again a week before.
  */

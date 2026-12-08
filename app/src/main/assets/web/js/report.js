@@ -78,6 +78,14 @@ tr{page-break-inside:avoid}
 .receipt img{display:block;max-width:100%;max-height:230mm;border:1px solid #DADDDA;margin-bottom:3mm}
 .missing{color:#8A4310}
 footer{margin-top:8mm;color:#5E6670;font-size:8pt}
+.books{page-break-before:always}
+.books h2{font-size:18pt;margin-bottom:1mm}
+.bg{display:grid;grid-template-columns:repeat(5,1fr);gap:5mm 4mm;margin-top:5mm}
+.b{page-break-inside:avoid;font-size:8pt;display:flex;flex-direction:column;gap:.6mm}
+.b .c{aspect-ratio:2/3;border-radius:1mm 2mm 2mm 1mm;overflow:hidden;background:linear-gradient(90deg,#16365F 0 6%,#1F4A86 6%);color:#fff;padding:3mm 2.5mm 2.5mm 3.5mm;display:flex;flex-direction:column;justify-content:space-between;margin-bottom:1.5mm}
+.b .c.i{padding:0;background:#fff;border:1px solid #DADDDA}.b .c img{width:100%;height:100%;object-fit:cover}
+.b .c .t{font:600 10pt/1.15 'EB Garamond',Georgia,serif}.b .c .a{font-size:6.5pt;border-top:1px solid #A27F2A;padding-top:1mm}
+.b b{font:600 10pt/1.15 'EB Garamond',Georgia,serif}
 `;
 
   /**
@@ -113,6 +121,18 @@ ${M.byPlace(items, rates).length > 1 ? `<table style="max-width:120mm;margin-top
 <tfoot><tr><td colspan="4">${items.length} eiendeler</td><td class="r num">${esc(M.kr(total, { bare: true, decimals: true }))}</td><td class="r num">${esc(M.kr(today, { bare: true, decimals: true }))}</td><td colspan="2"></td></tr></tfoot></table>
 <footer>Beløp i kroner.</footer></section>`);
 
+    const groups = ctx.bookGroups || [];
+    const bookPage = async g => {
+      const cards = [];
+      for (const b of g.books) {
+        const p = b.images.find(x => x.path);
+        let img = null;
+        if (p) { try { img = await X.shrink(await store.readBlob(p.path), 500); } catch (_) {} }
+        cards.push(`<div class="b">${img ? `<div class="c i"><img src="${img}" alt=""></div>` : `<div class="c"><span class="t">${esc(b.name)}</span><span class="a">${esc(b.authors[0] || '')}</span></div>`}<b>${esc(b.name)}</b><span class="soft">${esc([b.authors.join(', '), b.year].filter(Boolean).join(', '))}</span>${b.isbn ? `<span class="soft num">ISBN ${esc(b.isbn)}</span>` : ''}${!b.collection && b.value !== null ? `<span class="num">${esc(M.kr(b.value))}</span>` : ''}</div>`);
+      }
+      const read = g.books.filter(b => b.read).length;
+      return `<section class="books"><h2>${esc(g.item ? 'Bøker i ' + g.name : g.name)}</h2><div class="soft">${g.books.length} ${g.books.length === 1 ? 'bok' : 'bøker'}, ${read} lest${g.item ? '. Kjøpesummen og kvitteringen gjelder hele samlingen.' : ''}</div><div class="bg">${cards.join('')}</div></section>`;
+    };
     let done = 0;
     for (const i of list) {
       ctx.onProgress && ctx.onProgress(++done, list.length);
@@ -149,7 +169,10 @@ ${photos.length ? `<div class="photos${photos.length > 1 ? ' many' : ''}">${phot
 <dl class="facts num">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
 ${notes ? `<div class="notes">${notes}</div>` : ''}
 ${receipts.join('')}</section>`);
+      const g = groups.find(x => x.item === i && x.books.length);
+      if (g) parts.push(await bookPage(g));
     }
+    for (const g of groups) if (!g.item && g.books.length) parts.push(await bookPage(g));
 
     const css = await fontCss();
     const html = `<!doctype html><html lang="nb"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${css}\n${PRINT_CSS}</style></head><body>${parts.join('\n')}</body></html>`;

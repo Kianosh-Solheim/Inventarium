@@ -379,6 +379,12 @@ class MainActivity : ComponentActivity() {
       io.execute { emit("lookup", runCatching { BarcodeLookup.lookup(code) }.getOrElse { JSONObject().put("ok", false).put("error", netError(it)) }) }
     }
 
+    /** Looks an ISBN up online. Answers with the "book" event. */
+    @JavascriptInterface
+    fun lookupBook(isbn: String) {
+      io.execute { emit("book", runCatching { BookLookup.lookup(isbn) }.getOrElse { JSONObject().put("ok", false).put("error", netError(it)) }) }
+    }
+
     /** Prints a page (the insurance report, QR labels) through Android's print dialog, where "Lagre som PDF" is one choice. */
     @JavascriptInterface
     fun printHtml(html: String, title: String) {

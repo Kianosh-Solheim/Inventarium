@@ -85,6 +85,20 @@ og kan slås av under *Innstillinger → Oppdateringer*. Det er det eneste appen
   vises «Versjon X er klar» med en knapp, så ingenting lukkes midt i en redigering.
 - Bare signerte utgivelser (punkt 2) kan installeres slik. Test-APK-er fra Artifacts oppdateres ikke.
 
+## Bøker og samlinger
+
+Hver bok er et eget notat med taggen `Bok` (ikke `Inventarium`, så bøkene holder seg utenfor hovedlisten):
+
+```
+Inventarium/Bøker/<samling>/<tittel>.md    bøker i en samling
+Inventarium/Bøker/<tittel>.md              enkeltbøker
+```
+
+Egenskaper: `Forfatter`, `Utgitt`, `ISBN`, `Lest`, `Lest dato`, `Samling: "[[<eiendelen med kvitteringen>]]"`, `Photo` (omslag),
+og for enkeltbøker gjerne `Verdi (kr)` og `Anskaffelse`. Bøker i en samling telles ikke i totalen; samlingens kjøpesum dekker dem.
+ISBN kan skannes, og med nett hentes tittel, forfatter, år og omslag fra Open Library eller Google Books.
+Ved eksport velger du hvilke bøker i hver samling som skal være med; de vises på en egen side som et rutenett.
+
 ## Åpne i nettleser (PIN-kode)
 
 Under *Innstillinger → Åpne i nettleser* kan telefonen gjøre inventaret tilgjengelig for en nettleser på

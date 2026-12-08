@@ -143,3 +143,20 @@ test('timeline sums purchases month by month', () => {
   assert.equal(t[t.length - 1].estimated, 150);
   assert.equal(M.qrPath(M.qrText({ name: 'A b', path: 'Inventarium/A b.md' })), 'A b');
 });
+
+test('books: read from notes, kept out of items, written back', () => {
+  const idx = M.fileIndex(['Inventarium/Eiendeler/Dickens.md']);
+  const src = '---\nForfatter:\n  - Charles Dickens\nUtgitt: 1838\nLest: ja\nSamling: "[[Dickens]]"\ntags:\n  - Bok\n---\n';
+  assert.equal(M.item('Inventarium/Bøker/Dickens/Oliver Twist.md', src, idx), null);
+  const b = M.book('Inventarium/Bøker/Dickens/Oliver Twist.md', src, idx);
+  assert.equal(b.collection, 'Inventarium/Eiendeler/Dickens.md');
+  assert.equal(b.read, true);
+  assert.deepEqual(b.authors, ['Charles Dickens']);
+  const out = M.bookText(b, { authors: ['Charles Dickens'], year: '1838', isbn: '', read: false, readDate: '', collection: 'Dickens', images: [], value: null, date: '', places: [], body: '' });
+  assert.ok(out.includes('Forfatter:\n  - Charles Dickens'));
+  assert.ok(out.includes('Lest: false'));
+  assert.equal(M.bookPath('Inventarium/Bøker', 'Oliver Twist', 'Dickens'), 'Inventarium/Bøker/Dickens/Oliver Twist.md');
+  const loose = { collection: null, value: 199 }, inCol = { collection: 'x', value: 50 };
+  assert.equal(M.total(M.counted([{ value: 1000 }], [loose, inCol])), 1199);
+  assert.equal(M.isbn13('82-03-19353-7'), '9788203193538');
+});

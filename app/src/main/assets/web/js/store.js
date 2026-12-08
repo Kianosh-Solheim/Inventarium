@@ -67,6 +67,7 @@
       openExternally(path) { N.openExternally(path); },
       scan: N.scanBarcode ? async () => { const p = wait('barcode'); N.scanBarcode(); return p; } : null,
       async lookup(code) { const p = wait('lookup'); N.lookupBarcode(code); return p; },
+      async lookupBook(isbn) { const p = wait('book'); N.lookupBook(isbn); return p; },
       print: N.printHtml ? (html, title) => { N.printHtml(html, title); } : null,
       askNotifications() { if (N.ensureNotifications) N.ensureNotifications(); },
       backup: {
@@ -196,6 +197,7 @@
       async save(name, mime, blob) { download(name, blob); return { ok: true }; },
       openExternally(path) { this.urlAsync(path).then(u => root.open(u, '_blank')); },
       lookup: webLookup,
+      lookupBook: webBookLookup,
       backup: { native: false },
     };
   }
@@ -248,6 +250,7 @@
       async save(name, mime, blob) { download(name, blob); return { ok: true }; },
       openExternally(path) { root.open(this.url(path), '_blank'); },
       async lookup(code) { try { return await api('lookup?code=' + encodeURIComponent(code)); } catch (e) { return { ok: false, error: e.message }; } },
+      async lookupBook(isbn) { try { return await api('book?isbn=' + encodeURIComponent(isbn)); } catch (e) { return { ok: false, error: e.message }; } },
       backup: { native: false },
     };
   }
@@ -267,6 +270,28 @@
       if (o.status === 1 && o.product && o.product.product_name) return { ok: true, found: true, name: o.product.product_name, brand: o.product.brands || '', source: 'Open Products Facts' };
       return { ok: true, found: false };
     } catch (e) { return { ok: false, error: 'Ingen nettforbindelse, eller nettleseren stoppet oppslaget.' }; }
+  }
+
+  /** An ISBN looked up straight from the browser: Open Library, then Google Books. */
+  async function webBookLookup(isbn) {
+    const cover = async url => {
+      if (!url) return null;
+      try { const r = await fetch(url.replace('http://', 'https://')); if (!r.ok) return null; const b = await r.blob(); if (b.size < 1500 || !/^image\//.test(b.type)) return null; return await new Promise(res => { const f = new FileReader(); f.onload = () => res(f.result); f.onerror = () => res(null); f.readAsDataURL(b); }); } catch (_) { return null; }
+    };
+    let reached = false;
+    try {
+      const o = await (await fetch('https://openlibrary.org/api/books?bibkeys=ISBN:' + isbn + '&format=json&jscmd=data')).json();
+      reached = true;
+      const b = o['ISBN:' + isbn];
+      if (b && b.title) return { ok: true, found: true, title: b.title, subtitle: b.subtitle || '', authors: (b.authors || []).map(a => a.name).filter(Boolean), year: ((b.publish_date || '').match(/\d{4}/) || [''])[0], cover: await cover(b.cover && (b.cover.large || b.cover.medium)), source: 'Open Library' };
+    } catch (_) {}
+    try {
+      const o = await (await fetch('https://www.googleapis.com/books/v1/volumes?q=isbn:' + isbn)).json();
+      reached = true;
+      const v = o.items && o.items[0] && o.items[0].volumeInfo;
+      if (v && v.title) return { ok: true, found: true, title: v.title, subtitle: v.subtitle || '', authors: v.authors || [], year: ((v.publishedDate || '').match(/\d{4}/) || [''])[0], cover: await cover(v.imageLinks && (v.imageLinks.thumbnail || v.imageLinks.smallThumbnail)), source: 'Google Books' };
+    } catch (_) {}
+    return reached ? { ok: true, found: false } : { ok: false, error: 'Ingen nettforbindelse.' };
   }
 
   // ------------------------------------------------------------------ tests

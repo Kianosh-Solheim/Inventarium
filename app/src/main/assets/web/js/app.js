@@ -11,7 +11,8 @@
 
   const SETTINGS = '.inventarium/innstillinger.json';
   const S = {
-    store: null, files: [], fileMap: new Map(), idx: null, items: [], byPath: new Map(),
+    store: null, files: [], fileMap: new Map(), idx: null, items: [], byPath: new Map(), books: [], bookByPath: new Map(), booksOf: new Map(), booksDir: 'Inventarium/Bøker',
+    bookGroup: localStorage.getItem('inv.bookGroup') || 'collection', bookSort: localStorage.getItem('inv.bookSort') || 'author', bookView: localStorage.getItem('inv.bookView') || 'grid', bq: '',
     settings: { name: 'Inventarium', logo: null, rates: {}, warnDays: 60, lookup: true }, itemsDir: 'Inventarium', filesDir: 'Filer',
     view: localStorage.getItem('inv.view') || 'list', sort: localStorage.getItem('inv.sort') || 'value-desc',
     place: null, q: '', onlyMissing: false, loading: false, error: null, draft: null,
@@ -50,6 +51,7 @@
     check: '<path d="m5 12 5 5 9-10"/>',
     left: '<path d="m14 6-6 6 6 6"/>',
     scan: '<path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M7 9v6M10 9v6M13 9v6M16 9v6"/>',
+    book: '<path d="M5 4h9a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h9"/>',
     chart: '<path d="M4 20h16M7 16v-5M12 16V7M17 16v-8"/>',
     share: '<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.8 7.6-4.4M8.2 13.2l7.6 4.4"/>',
   };
@@ -101,19 +103,31 @@
       S.fileMap = new Map(S.files.map(f => [f.p, f]));
       S.idx = M.fileIndex(S.files.map(f => f.p));
       const notes = S.files.filter(f => /\.md$/i.test(f.p));
-      const items = [];
+      const items = [], books = [];
       let i = 0;
       async function next() {
         while (i < notes.length) {
           const f = notes[i++];
-          try { const it = M.item(f.p, await S.store.readText(f.p), S.idx); if (it) items.push(it); } catch (_) {}
+          try {
+            const text = await S.store.readText(f.p);
+            const it = M.item(f.p, text, S.idx);
+            if (it) items.push(it);
+            else { const b = M.book(f.p, text, S.idx); if (b) books.push(b); }
+          } catch (_) {}
         }
       }
       await Promise.all([next(), next(), next(), next()]);
       S.items = items;
       S.byPath = new Map(items.map(x => [x.path, x]));
+      S.books = books;
+      S.bookByPath = new Map(books.map(b => [b.path, b]));
+      S.booksOf = new Map();
+      for (const b of books) if (b.collection && S.byPath.has(b.collection)) { if (!S.booksOf.has(b.collection)) S.booksOf.set(b.collection, []); S.booksOf.get(b.collection).push(b); }
+      for (const list of S.booksOf.values()) list.sort(M.BOOK_SORTS.title);
       S.itemsDir = M.itemsFolder(items, guessItemsDir());
       S.filesDir = M.filesFolder(items, S.itemsDir);
+      const loose = books.filter(b => !b.collection).map(b => M.dirname(b.path));
+      S.booksDir = loose.length ? loose.sort((a, b) => a.length - b.length)[0] : M.join(M.dirname(S.itemsDir), 'Bøker');
       if (S.fileMap.has(SETTINGS)) {
         try { S.settings = Object.assign({ name: 'Inventarium', logo: null, rates: {}, warnDays: 60, lookup: true }, JSON.parse(await S.store.readText(SETTINGS))); } catch (_) {}
       }
@@ -150,7 +164,10 @@
       const r = route();
       if (document.querySelector('.overlay')) { document.querySelector('.overlay').remove(); return true; }
       if (r.kind === 'home') return false;
-      if (r.kind === 'e') go('i', r.arg); else go('');
+      if (r.kind === 'e') go('i', r.arg);
+      else if (r.kind === 'be') go('b', r.arg);
+      else if (r.kind === 'b' || r.kind === 'nybok') go('boker');
+      else go('');
       return true;
     },
     onNative(name, data) {
@@ -222,6 +239,12 @@
     if (r.kind === 'eksport') { main.classList.add('full'); main.append(exportPage()); }
     else if (r.kind === 'innstillinger') { main.classList.add('full'); main.append(settingsPage()); }
     else if (r.kind === 'statistikk') { main.classList.add('full'); main.append(statsPage()); }
+    else if (['boker', 'b', 'be', 'nybok'].includes(r.kind)) {
+      const b = S.bookByPath.get(r.arg);
+      const detail = r.kind === 'b' && b ? bookView(b, isWide) : (r.kind === 'be' && b) ? bookEdit(b, isWide) : r.kind === 'nybok' ? bookEdit(null, isWide, r.arg) : null;
+      if (isWide) { main.append(booksPage(r)); if (detail) panel.append(h('div', { class: 'pbox' }, detail)); }
+      else main.append(detail || booksPage(r));
+    }
     else if (isWide) {
       main.append(overview(r));
       if (r.kind === 'i' && it) panel.append(h('div', { class: 'pbox' }, itemView(it, true)));
@@ -235,7 +258,7 @@
     }
     shell.append(main, panel);
     app.append(shell);
-    const full = !isWide && (r.kind === 'i' || r.kind === 'e' || r.kind === 'ny');
+    const full = !isWide && ['i', 'e', 'ny', 'b', 'be', 'nybok'].includes(r.kind);
     if (!isWide && !full) app.append(bottomNav(r));
   }
 
@@ -290,22 +313,23 @@
   function bottomNav(r) {
     const a = (href, ic, label, on) => h('a', { href, 'aria-current': on ? 'page' : null }, icon(ic, 22), label);
     return h('nav', { class: 'nav', 'aria-label': 'Hovedmeny' },
-      a('#/', 'list', 'Eiendeler', r.kind === 'home'), a('#/statistikk', 'chart', 'Statistikk', r.kind === 'statistikk'), a('#/eksport', 'export', 'Eksport', r.kind === 'eksport'), a('#/innstillinger', 'gear', 'Innstillinger', r.kind === 'innstillinger'));
+      a('#/', 'list', 'Eiendeler', r.kind === 'home'), a('#/boker', 'book', 'Bøker', r.kind === 'boker'), a('#/statistikk', 'chart', 'Statistikk', r.kind === 'statistikk'), a('#/eksport', 'export', 'Eksport', r.kind === 'eksport'), a('#/innstillinger', 'gear', 'Innstillinger', r.kind === 'innstillinger'));
   }
 
   function side(r) {
     const pl = M.places(S.items);
     const nav = h('nav', { 'aria-label': 'Plasseringer' },
-      h('button', { 'aria-current': !S.place && !['eksport', 'innstillinger', 'statistikk'].includes(r.kind) ? 'true' : null, onclick: () => { S.place = null; if (['eksport', 'innstillinger', 'statistikk'].includes(r.kind)) go(''); else render(); } }, h('span', {}, 'Alle'), h('span', { class: 'n' }, String(S.items.length))));
-    for (const p of pl) nav.append(h('button', { 'aria-current': S.place === p.name ? 'true' : null, onclick: () => { S.place = p.name; if (['eksport', 'innstillinger', 'statistikk'].includes(r.kind)) go(''); else render(); } }, h('span', {}, p.name), h('span', { class: 'n' }, M.kr(p.value))));
+      h('button', { 'aria-current': !S.place && !['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok'].includes(r.kind) ? 'true' : null, onclick: () => { S.place = null; if (['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok'].includes(r.kind)) go(''); else render(); } }, h('span', {}, 'Alle'), h('span', { class: 'n' }, String(S.items.length))));
+    for (const p of pl) nav.append(h('button', { 'aria-current': S.place === p.name ? 'true' : null, onclick: () => { S.place = p.name; if (['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok'].includes(r.kind)) go(''); else render(); } }, h('span', {}, p.name), h('span', { class: 'n' }, M.kr(p.value))));
     return h('aside', { class: 'side' },
       h('div', { style: 'display:flex;flex-direction:column;gap:12px' }, crest(48), h('h1', {}, S.settings.name || 'Inventarium'),
-        h('div', {}, h('div', { class: 'soft', style: 'font-size:13px' }, 'Samlet verdi, ' + S.items.length + ' eiendeler'), h('div', { class: 'big' }, M.kr(M.total(S.items))),
-          h('div', { class: 'soft', style: 'font-size:13px;margin-top:2px' }, 'Anslått i dag ' + M.kr(Math.round(M.totalToday(S.items, S.settings.rates)))))),
+        h('div', {}, h('div', { class: 'soft', style: 'font-size:13px' }, 'Samlet verdi, ' + S.items.length + ' eiendeler'), h('div', { class: 'big' }, M.kr(M.total(M.counted(S.items, S.books)))),
+          h('div', { class: 'soft', style: 'font-size:13px;margin-top:2px' }, 'Anslått i dag ' + M.kr(Math.round(M.totalToday(M.counted(S.items, S.books), S.settings.rates)))))),
       h('a', { class: 'btn primary', href: '#/ny' }, icon('plus', 18), 'Ny eiendel'),
       h('div', {}, h('h2', { class: 'sec', style: 'margin:0 0 6px 2px' }, 'Plasseringer'), nav),
       h('nav', { class: 'tools', 'aria-label': 'Verktøy' },
         h('a', { href: '#/', 'aria-current': r.kind === 'home' || r.kind === 'i' || r.kind === 'e' ? 'page' : null }, 'Eiendeler'),
+        h('a', { href: '#/boker', 'aria-current': ['boker', 'b', 'be', 'nybok'].includes(r.kind) ? 'page' : null }, 'Bøker', h('span', { class: 'soft', style: 'margin-left:6px' }, String(S.books.length))),
         h('a', { href: '#/statistikk', 'aria-current': r.kind === 'statistikk' ? 'page' : null }, 'Statistikk'),
         h('a', { href: '#/eksport', 'aria-current': r.kind === 'eksport' ? 'page' : null }, 'Eksport'),
         h('a', { href: '#/innstillinger', 'aria-current': r.kind === 'innstillinger' ? 'page' : null }, 'Innstillinger og backup')),
@@ -329,7 +353,7 @@
         h('div', { class: 'soft', style: 'font-size:13px' }, S.items.length + ' eiendeler i ' + pl.length + (pl.length === 1 ? ' plassering' : ' plasseringer'))),
         S.store.scan ? h('button', { class: 'iconbtn', 'aria-label': 'Skann strekkode eller QR-etikett', onclick: () => scanToFind() }, icon('scan')) : null,
         h('button', { class: 'iconbtn', 'aria-label': 'Søk', onclick: () => { S.searchOpen = !S.searchOpen; render(); } }, icon('search'))),
-      h('div', { class: 'total' }, h('div', {}, h('div', { class: 'soft', style: 'font-size:13px' }, S.place ? 'Verdi i ' + S.place : 'Samlet verdi'), h('div', { class: 'big' }, M.kr(M.total(S.place ? S.items.filter(i => i.places.includes(S.place)) : S.items)))),
+      h('div', { class: 'total' }, h('div', {}, h('div', { class: 'soft', style: 'font-size:13px' }, S.place ? 'Verdi i ' + S.place : 'Samlet verdi'), h('div', { class: 'big' }, M.kr(M.total(M.counted(S.items, S.books).filter(i => !S.place || i.places.includes(S.place)))))),
         h('a', { class: 'btn primary', href: '#/ny' }, icon('plus', 18), 'Ny'))));
 
     const search = h('label', { class: 'search', style: wide.matches || S.searchOpen || S.q ? null : 'display:none' }, icon('search', 18), h('span', { class: 'sr' }, 'Søk'),
@@ -383,16 +407,16 @@
         else ph.append(h('span', { class: 'soft', style: 'display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px' }, icon('photo', 26), 'Uten bilde'));
         if (missingReceipt(i)) ph.append(h('span', { class: 'badge warn' }, 'Kvittering mangler'));
         return h('a', { class: 'card', href: itemHref(i.path), 'aria-current': cur === i.path ? 'true' : null }, ph,
-          h('span', { class: 'tx' }, h('b', {}, i.name), h('span', {}, h('strong', { class: 'num' }, M.kr(i.value)), h('span', { class: 'soft' }, i.places.join(', ')))));
+          h('span', { class: 'tx' }, h('b', {}, i.name), h('span', {}, h('strong', { class: 'num' }, M.kr(i.value)), h('span', { class: 'soft' }, S.booksOf.has(i.path) ? bookCount(S.booksOf.get(i.path).length) : i.places.join(', ')))));
       }));
     }
     const frag = document.createDocumentFragment();
     frag.append(h('ul', { class: 'list mob' }, list.map(i => h('li', {}, h('a', { href: itemHref(i.path), 'aria-current': cur === i.path ? 'true' : null }, thumb(i),
-      h('span', { class: 'nm' }, h('b', {}, i.name), h('span', {}, [i.places.join(', '), M.dateShort(i.date)].filter(Boolean).join(', '))),
+      h('span', { class: 'nm' }, h('b', {}, i.name), h('span', {}, [S.booksOf.has(i.path) ? bookCount(S.booksOf.get(i.path).length) : null, i.places.join(', '), M.dateShort(i.date)].filter(Boolean).join(', '))),
       h('span', { class: 'val' }, M.kr(i.value)))))));
     if (wide.matches) {
       const rows = list.map(i => h('tr', { 'aria-current': cur === i.path ? 'true' : null, tabindex: '0', onclick: () => go('i', i.path), onkeydown: e => { if (e.key === 'Enter') go('i', i.path); } },
-        h('td', {}, thumb(i)), h('td', { class: 'n' }, i.name), h('td', { class: 'r' }, i.value === null ? '–' : M.kr(i.value, { bare: true, decimals: true })),
+        h('td', {}, thumb(i)), h('td', { class: 'n' }, i.name, S.booksOf.has(i.path) ? h('span', { class: 'soft', style: 'display:block;font:400 12px var(--sans)' }, bookCount(S.booksOf.get(i.path).length)) : null), h('td', { class: 'r' }, i.value === null ? '–' : M.kr(i.value, { bare: true, decimals: true })),
         h('td', {}, i.places.join(', ')), h('td', { class: 'num', style: i.date ? null : 'color:var(--soft)' }, i.date ? M.dateShort(i.date) : 'Ikke oppgitt'),
         h('td', {}, i.receipts.length ? (missingReceipt(i) ? h('span', { class: 'badge warn' }, 'Fil mangler') : h('span', { class: 'badge pdf' }, M.isPdf(i.receipts[0].path) ? 'PDF' : 'Bilde')) : h('span', { class: 'soft' }, '–'))));
       frag.append(h('div', { class: 'tablebox' }, h('table', { class: 'inv' },
@@ -453,6 +477,18 @@
       const box = h('div', { class: 'box' });
       for (const r of it.receipts) box.append(fileRow(r));
       d.append(h('section', { style: 'display:flex;flex-direction:column;gap:8px' }, h('h2', { class: 'sec', style: 'margin:0' }, it.receipts.length > 1 ? 'Kvitteringer' : 'Kvittering'), box));
+    }
+    const inside = S.booksOf.get(it.path) || [];
+    if (inside.length || it.category === 'Bøker') {
+      const read = inside.filter(b => b.read).length;
+      d.append(h('section', { style: 'display:flex;flex-direction:column;gap:8px' },
+        h('div', { style: 'display:flex;justify-content:space-between;align-items:baseline' }, h('h2', { class: 'sec', style: 'margin:0' }, 'Bøker i samlingen'),
+          inside.length ? h('span', { class: 'hint' }, inside.length + ' bøker, ' + read + ' lest') : null),
+        inside.length ? bookGrid(inside, true) : h('p', { class: 'placeholder' }, 'Ingen bøker lagt inn ennå.'),
+        h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' },
+          h('a', { class: 'btn small', href: '#/nybok/' + it.path.split('/').map(encodeURIComponent).join('/') }, icon('plus', 16), 'Legg til bok'),
+          S.store.scan ? h('button', { class: 'btn small', onclick: () => scanBook(it.path) }, icon('scan', 16), 'Skann ISBN') : null,
+          inside.length ? h('a', { class: 'btn small ghost', href: '#/boker', onclick: () => { S.bookFilter = it.path; } }, 'Vis på Bøker-siden') : null)));
     }
     const body = bodyHtml(it);
     d.append(h('section', { style: 'display:flex;flex-direction:column;gap:8px' }, h('h2', { class: 'sec', style: 'margin:0' }, 'Notater'),
@@ -777,13 +813,14 @@
     page.append(h('div', { class: 'box' },
       h('label', { class: 'row' }, h('span', {}, 'Utvalg'), h('select', { style: 'border:0;background:transparent;color:var(--soft);font-size:14px;max-width:60%', onchange: e => { E.scope = e.target.value; render(); } }, scopes.map(([v, t]) => h('option', { value: v, selected: E.scope === v }, t)))),
       h('label', { class: 'row' }, h('span', {}, 'Ta med kvitteringer og bilder'), h('input', { type: 'checkbox', checked: E.files, style: 'width:20px;height:20px;accent-color:var(--azure)', onchange: e => { E.files = e.target.checked; } }))));
+    if (E.format !== 'labels') { const bc = bookChooser(); if (bc) page.append(bc); }
     const btn = h('button', { class: 'btn primary', style: 'height:50px;border-radius:25px', onclick: async () => {
       btn.disabled = true; progress.textContent = 'Lager eksport …';
       if (E.format === 'report' || E.format === 'labels') {
         try {
           const items = selected();
           const doc = E.format === 'report'
-            ? await R.insuranceHtml({ store: S.store, items, settings: S.settings, logoBlob: await logoBlob(), rates: S.settings.rates, renderBody: it => E.files ? bodyForPrint(it) : exportBody(it.body), onProgress: (a, b) => { progress.textContent = 'Henter bilder og kvitteringer: ' + a + ' av ' + b; } })
+            ? await R.insuranceHtml({ store: S.store, items, bookGroups: bookGroups(items), settings: S.settings, logoBlob: await logoBlob(), rates: S.settings.rates, renderBody: it => E.files ? bodyForPrint(it) : exportBody(it.body), onProgress: (a, b) => { progress.textContent = 'Henter bilder og kvitteringer: ' + a + ' av ' + b; } })
             : await R.labelsHtml({ items, settings: S.settings });
           progress.textContent = 'Åpner utskrift …';
           await printDoc(doc);
@@ -796,8 +833,8 @@
         const items = selected();
         const logo = await logoBlob();
         const res = E.format === 'html'
-          ? await X.html({ store: S.store, items, settings: S.settings, logoBlob: logo, includeFiles: E.files, renderBody: md => exportBody(md), onProgress: (a, b) => { progress.textContent = 'Henter bilder og kvitteringer: ' + a + ' av ' + b; } })
-          : await X.obsidian({ store: S.store, items, allPaths: S.files.map(f => f.p), settings: S.settings, logoBlob: logo, logoPath: S.settings.logo, filesDir: S.filesDir, includeFiles: E.files, embedsOf: embedsOf });
+          ? await X.html({ store: S.store, items, bookGroups: bookGroups(items), settings: S.settings, logoBlob: logo, includeFiles: E.files, renderBody: md => exportBody(md), onProgress: (a, b) => { progress.textContent = 'Henter bilder og kvitteringer: ' + a + ' av ' + b; } })
+          : await X.obsidian({ store: S.store, items, books: bookGroups(items).flatMap(g => g.books), booksDir: S.booksDir, allPaths: S.files.map(f => f.p), settings: S.settings, logoBlob: logo, logoPath: S.settings.logo, filesDir: S.filesDir, includeFiles: E.files, embedsOf: embedsOf });
         progress.textContent = 'Lagrer ' + res.name + ' …';
         const r = await S.store.save(res.name, E.format === 'html' ? 'text/html' : 'application/zip', res.blob);
         progress.textContent = r && r.ok ? 'Eksportert: ' + res.name : 'Eksporten ble ikke lagret.';
@@ -806,6 +843,60 @@
     } }, ({ html: 'Eksporter nettside', zip: 'Eksporter for Obsidian', report: 'Lag forsikringsrapport', labels: 'Skriv ut QR-etiketter' })[E.format]);
     page.append(btn, progress);
     return page;
+  }
+
+  /**
+   * The books that go with an export: for each collection in [items], the books ticked for it (all by default),
+   * and, when the whole inventory is exported, the books on their own. → [{ key, name, item, books }]
+   */
+  function bookGroups(items) {
+    const E = S.exportOpts || {};
+    const sel = E.bookSel || (E.bookSel = {});
+    const groups = [];
+    for (const it of items) {
+      const list = S.booksOf.get(it.path);
+      if (!list || !list.length) continue;
+      const pick = sel[it.path];
+      groups.push({ key: it.path, name: it.name, item: it, all: list, books: pick ? list.filter(b => pick.includes(b.path)) : list });
+    }
+    const loose = S.books.filter(b => !b.collection).sort(M.BOOK_SORTS.author);
+    if (loose.length && (E.scope || 'all') === 'all') {
+      const pick = sel.loose;
+      groups.push({ key: 'loose', name: 'Enkeltbøker', item: null, all: loose, books: pick ? loose.filter(b => pick.includes(b.path)) : loose });
+    }
+    return groups;
+  }
+
+  /** The "Bøker" part of the export page: per collection, take all its books, none, or pick them. */
+  function bookChooser() {
+    const groups = bookGroups(selected());
+    if (!groups.length) return null;
+    const E = S.exportOpts;
+    const box = h('div', { class: 'box' });
+    for (const g of groups) {
+      const n = g.books.length, all = g.all.length;
+      const open = E.bookOpen === g.key;
+      box.append(h('div', { class: 'row', style: 'gap:10px' },
+        h('label', { style: 'display:flex;align-items:center;gap:10px;flex:1;min-width:0' },
+          h('input', { type: 'checkbox', checked: n > 0, style: 'width:20px;height:20px;accent-color:var(--azure);flex:none', onchange: e => { E.bookSel[g.key] = e.target.checked ? g.all.map(b => b.path) : []; render(); } }),
+          h('span', { style: 'display:flex;flex-direction:column;min-width:0' }, h('span', { style: 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap' }, g.name),
+            h('span', { class: 'soft', style: 'font-size:13px' }, n === all ? (all === 1 ? '1 bok' : 'Alle ' + all + ' bøkene') : n === 0 ? 'Ingen bøker' : n + ' av ' + all + ' bøker'))),
+        h('button', { class: 'btn small ghost', 'aria-expanded': String(open), onclick: () => { E.bookOpen = open ? null : g.key; render(); } }, open ? 'Ferdig' : 'Velg')));
+      if (open) {
+        const chosen = new Set(g.books.map(b => b.path));
+        box.append(h('div', { class: 'pick' },
+          h('div', { style: 'display:flex;gap:8px;padding:4px 0 8px' },
+            h('button', { class: 'chip', onclick: () => { E.bookSel[g.key] = g.all.map(b => b.path); render(); } }, 'Velg alle'),
+            h('button', { class: 'chip', onclick: () => { E.bookSel[g.key] = []; render(); } }, 'Velg ingen')),
+          g.all.map(b => h('label', { class: 'pickrow' }, h('input', { type: 'checkbox', checked: chosen.has(b.path), style: 'width:18px;height:18px;accent-color:var(--azure)', onchange: e => {
+            const cur = new Set((E.bookSel[g.key] || g.all.map(x => x.path)));
+            if (e.target.checked) cur.add(b.path); else cur.delete(b.path);
+            E.bookSel[g.key] = g.all.map(x => x.path).filter(p => cur.has(p)); render();
+          } }), bookCover(b, 'bthumb'), h('span', { style: 'display:flex;flex-direction:column;min-width:0' }, h('b', { style: 'font:600 15px var(--serif)' }, b.name), h('span', { class: 'soft', style: 'font-size:12px' }, [b.authors.join(', '), b.year].filter(Boolean).join(', ')))))));
+      }
+    }
+    return h('section', { style: 'display:flex;flex-direction:column;gap:8px' }, h('h2', { class: 'sec', style: 'margin:0' }, 'Bøker i samlingene'), box,
+      h('p', { class: 'hint' }, 'De valgte bøkene vises på en egen side for hver samling, som et rutenett med omslag.'));
   }
 
   function selected() {
@@ -864,18 +955,280 @@
     }
   }
 
+  // ------------------------------------------------------------------ books
+
+  const bookCount = n => n + (n === 1 ? ' bok' : ' bøker');
+  const bookHref = p => '#/b/' + p.split('/').map(encodeURIComponent).join('/');
+
+  function bookCover(b, cls) {
+    const p = b.images.find(x => x.path);
+    const box = h('span', { class: cls || 'bcover' });
+    if (p) { const im = h('img', { alt: '', loading: 'lazy' }); setSrc(im, p.path); box.append(im); }
+    else box.append(h('span', { class: 'btitle' }, b.name), b.authors[0] ? h('span', { class: 'bauth' }, b.authors[0]) : null);
+    return box;
+  }
+
+  /** Books as a grid of covers (or as rows), each opening its own page. */
+  function bookGrid(list, small) {
+    const cur = route().arg;
+    return h('div', { class: 'bgrid' + (small ? ' small' : '') }, list.map(b => h('a', { class: 'bcard', href: bookHref(b.path), 'aria-current': cur === b.path ? 'true' : null },
+      bookCover(b), h('span', { class: 'bt' }, b.name), h('span', { class: 'ba soft' }, [b.authors.join(', '), b.year].filter(Boolean).join(', ')),
+      b.read ? h('span', { class: 'bread' }, icon('check', 12), 'Lest') : null)));
+  }
+
+  function bookRows(list) {
+    const cur = route().arg;
+    return h('ul', { class: 'list' }, list.map(b => h('li', {}, h('a', { href: bookHref(b.path), 'aria-current': cur === b.path ? 'true' : null },
+      bookCover(b, 'bthumb'),
+      h('span', { class: 'nm' }, h('b', {}, b.name), h('span', {}, [b.authors.join(', '), b.year, b.collection ? null : 'Enkeltbok'].filter(Boolean).join(', '))),
+      b.read ? h('span', { class: 'bread' }, icon('check', 12), 'Lest') : h('span', { class: 'soft', style: 'font-size:12px' }, 'Ikke lest')))));
+  }
+
+  function booksPage(r) {
+    const page = h('div', { class: 'page wide bookspage' });
+    const colName = p => (S.byPath.get(p) || { name: M.stem(p) }).name;
+    page.append(h('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap' },
+      h('h1', { class: 't' }, 'Bøker'),
+      h('div', { style: 'display:flex;gap:8px' },
+        S.store.scan ? h('button', { class: 'btn small', onclick: () => scanBook(S.bookFilter && S.bookFilter !== 'loose' ? S.bookFilter : null) }, icon('scan', 16), 'Skann ISBN') : null,
+        h('a', { class: 'btn small primary', href: '#/nybok' + (S.bookFilter && S.bookFilter !== 'loose' ? '/' + S.bookFilter.split('/').map(encodeURIComponent).join('/') : '') }, icon('plus', 16), 'Ny bok'))));
+    const read = S.books.filter(b => b.read).length;
+    page.append(h('p', { class: 'soft', style: 'margin:-6px 0 0;font-size:13px' }, S.books.length ? bookCount(S.books.length) + ', ' + read + ' lest, ' + S.booksOf.size + (S.booksOf.size === 1 ? ' samling' : ' samlinger') : 'Ingen bøker ennå.'));
+    const search = h('label', { class: 'search', style: 'flex:1 1 220px' }, icon('search', 18), h('span', { class: 'sr' }, 'Søk i bøker'),
+      h('input', { type: 'search', placeholder: 'Søk etter tittel, forfatter, ISBN', value: S.bq, oninput: e => { S.bq = e.target.value; refresh(); } }));
+    const sel = (cur, opts, on, label) => h('select', { class: 'select', 'aria-label': label, onchange: e => on(e.target.value) }, opts.map(([v, t]) => h('option', { value: v, selected: cur === v }, t)));
+    const filterOpts = [['', 'Alle bøker'], ['loose', 'Enkeltbøker']].concat([...S.booksOf.keys()].map(p => [p, colName(p)]));
+    page.append(h('div', { class: 'bfilters' }, search,
+      sel(S.bookFilter || '', filterOpts, v => { S.bookFilter = v || null; render(); }, 'Utvalg'),
+      sel(S.bookGroup, [['collection', 'Grupper etter samling'], ['author', 'Grupper etter forfatter'], ['read', 'Grupper etter lest'], ['none', 'Ingen gruppering']], v => { S.bookGroup = v; localStorage.setItem('inv.bookGroup', v); refresh(); }, 'Gruppering'),
+      sel(S.bookSort, [['author', 'Forfatter'], ['title', 'Tittel'], ['year', 'Utgitt']], v => { S.bookSort = v; localStorage.setItem('inv.bookSort', v); refresh(); }, 'Sortering'),
+      h('div', { class: 'seg', role: 'group', 'aria-label': 'Visning' },
+        h('button', { 'aria-pressed': String(S.bookView === 'grid'), onclick: () => { S.bookView = 'grid'; localStorage.setItem('inv.bookView', 'grid'); render(); } }, 'Omslag'),
+        h('button', { 'aria-pressed': String(S.bookView === 'list'), onclick: () => { S.bookView = 'list'; localStorage.setItem('inv.bookView', 'list'); render(); } }, 'Liste'))));
+    const holder = h('div', { id: 'bookholder' });
+    page.append(holder);
+    function refresh() {
+      const list = S.books.filter(b => (!S.bookFilter || (S.bookFilter === 'loose' ? !b.collection : b.collection === S.bookFilter)) && M.bookMatches(b, S.bq)).sort(M.BOOK_SORTS[S.bookSort] || M.BOOK_SORTS.author);
+      holder.innerHTML = '';
+      if (!S.books.length) { holder.append(h('div', { class: 'empty' }, h('h2', {}, 'Ingen bøker ennå'), h('p', {}, 'Legg til en bok for hånd, skann ISBN-koden, eller åpne en samling og legg bøkene inn der.'))); return; }
+      if (!list.length) { holder.append(h('p', { class: 'soft' }, 'Ingen bøker passer søket.')); return; }
+      const groups = new Map();
+      const keyOf = b => S.bookGroup === 'collection' ? (b.collection ? colName(b.collection) : 'Enkeltbøker')
+        : S.bookGroup === 'author' ? (b.authors[0] || 'Ukjent forfatter') : S.bookGroup === 'read' ? (b.read ? 'Lest' : 'Ikke lest') : '';
+      for (const b of list) { const k = keyOf(b); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(b); }
+      const keys = [...groups.keys()].sort((a, b) => S.bookGroup === 'read' ? (a === 'Lest' ? 1 : -1) : (a === 'Enkeltbøker' || a === 'Ukjent forfatter') ? 1 : (b === 'Enkeltbøker' || b === 'Ukjent forfatter') ? -1 : a.localeCompare(b, 'nb'));
+      for (const k of keys) {
+        const g = groups.get(k);
+        if (k) holder.append(h('h2', { class: 'sec bgroup' }, k, h('span', { style: 'font-weight:400' }, ', ' + bookCount(g.length) + (S.bookGroup === 'collection' || S.bookGroup === 'author' ? ', ' + g.filter(b => b.read).length + ' lest' : ''))));
+        holder.append(S.bookView === 'grid' ? bookGrid(g) : bookRows(g));
+      }
+    }
+    refresh();
+    return page;
+  }
+
+  function bookView(b, inPanel) {
+    const frag = document.createDocumentFragment();
+    const col = b.collection ? S.byPath.get(b.collection) : null;
+    frag.append(h('div', { class: 'topbar' },
+      inPanel ? h('span', { class: 'soft', style: 'padding-left:8px;font-size:13px' }, col ? col.name : 'Enkeltbok') : h('a', { class: 'back', href: '#/boker' }, icon('back'), 'Bøker'),
+      h('div', { style: 'display:flex;gap:4px' }, h('a', { class: 'btn small ghost', href: '#/be/' + b.path.split('/').map(encodeURIComponent).join('/'), style: 'font-weight:600;color:var(--azure)' }, 'Rediger'),
+        inPanel ? h('a', { class: 'iconbtn bare', href: '#/boker', 'aria-label': 'Lukk' }, icon('close')) : null)));
+    const d = h('div', { class: 'detail' });
+    const imgs = b.images.filter(x => x.path);
+    d.append(h('div', { class: 'bhead' }, h('button', { class: 'bbig', 'aria-label': 'Vis omslaget', onclick: () => imgs.length && openImages(imgs.map(x => x.path), 0, b.name) }, bookCover(b, 'bcover big')),
+      h('div', { style: 'display:flex;flex-direction:column;gap:6px;min-width:0' }, h('h2', { class: 'name' }, b.name),
+        b.authors.length ? h('div', { style: 'font:500 18px var(--serif);color:var(--ink2)' }, b.authors.join(', ')) : null,
+        h('label', { class: 'readtoggle' }, h('input', { type: 'checkbox', checked: b.read, onchange: async e => { await saveBookQuick(b, { read: e.target.checked, readDate: e.target.checked ? (b.readDate || new Date().toISOString().slice(0, 10)) : '' }); } }), b.read ? 'Lest' + (b.readDate ? ' ' + M.dateShort(b.readDate) : '') : 'Ikke lest'))));
+    d.append(h('dl', { class: 'facts box' },
+      h('dt', {}, 'Utgitt'), h('dd', { style: b.year ? null : 'color:var(--soft)' }, b.year || 'Ikke oppgitt'),
+      h('dt', {}, 'ISBN'), h('dd', { class: 'num', style: b.isbn ? null : 'color:var(--soft)' }, b.isbn || 'Ikke oppgitt'),
+      h('dt', {}, 'Samling'), h('dd', {}, col ? h('a', { href: itemHref(col.path) }, col.name) : (b.collectionLink ? b.collectionLink + ' (finnes ikke)' : 'Enkeltbok')),
+      !b.collection && b.value !== null ? [h('dt', {}, 'Verdi'), h('dd', {}, M.kr(b.value))] : null,
+      b.date ? [h('dt', {}, 'Anskaffet'), h('dd', {}, M.dateLong(b.date))] : null));
+    if (b.receipts.length) { const box = h('div', { class: 'box' }); for (const r of b.receipts) box.append(fileRow(r)); d.append(box); }
+    const body = bodyHtml(b);
+    d.append(h('section', { style: 'display:flex;flex-direction:column;gap:8px' }, h('h2', { class: 'sec', style: 'margin:0' }, 'Notater'),
+      body ? h('div', { class: 'md', html: body }) : h('p', { class: 'placeholder' }, 'Ingen notater ennå.')));
+    frag.append(d);
+    fillImages(d);
+    return frag;
+  }
+
+  async function saveBookQuick(b, change) {
+    const form = Object.assign({ authors: b.authors, year: b.year, isbn: b.isbn, read: b.read, readDate: b.readDate || '', collection: b.collection ? M.stem(b.collection) : b.collectionLink,
+      images: b.images.map(i => i.path ? M.basename(i.path) : i.link), value: b.value, date: b.date || '', places: b.places, body: b.body }, change);
+    try { await S.store.writeText(b.path, M.bookText(b, form)); await load(); render(); toast(change.read ? 'Merket som lest' : 'Lagret'); }
+    catch (e) { toast(e.message || String(e)); }
+  }
+
+  /** Scans an ISBN and opens a new book with it (in [collection] when given), looked up online when that is on. */
+  async function scanBook(collection) {
+    const r = await S.store.scan();
+    if (!r || !r.ok || !r.value) { if (r && r.error) toast(r.error); return; }
+    const isbn = M.isbn13(r.value);
+    if (!isbn) return toast('Koden ' + r.value + ' er ikke et ISBN-nummer.');
+    const have = S.books.find(b => b.isbn === isbn || M.isbn13(b.isbn) === isbn);
+    if (have && !await ask('«' + have.name + '» har allerede dette ISBN-nummeret. Legge den inn en gang til?', 'Legg til')) return go('b', have.path);
+    S.draft = null; S.newIsbn = isbn; S.autoBookLookup = S.settings.lookup !== false && !!S.store.lookupBook;
+    go('nybok', collection || '');
+  }
+
+  function bookEdit(b, inPanel, collectionArg) {
+    const key = b ? 'book:' + b.path : 'book:new:' + (collectionArg || '');
+    if (!S.draft || S.draft.key !== key) {
+      S.draft = {
+        key, title: b ? b.name : '', authors: b ? b.authors.join(', ') : '', year: b ? b.year : '', isbn: b ? b.isbn : (S.newIsbn || ''),
+        read: b ? b.read : false, readDate: b ? (b.readDate || '') : '', collection: b ? (b.collection || '') : (collectionArg && S.byPath.has(collectionArg) ? collectionArg : ''),
+        images: b ? b.images.map(i => ({ link: i.link, path: i.path })) : [], value: b && b.value !== null ? String(b.value).replace('.', ',') : '', date: b ? (b.date || '') : '',
+        body: b ? b.body : '', msg: '', error: null, saving: false,
+      };
+      S.newIsbn = null;
+    }
+    const D = S.draft;
+    const rerender = () => { const f = document.getElementById('bookform'); if (f) f.replaceWith(form()); };
+    const lookup = async () => {
+      const isbn = M.isbn13(D.isbn);
+      if (!isbn) { D.msg = 'Skriv inn et gyldig ISBN (10 eller 13 siffer).'; return rerender(); }
+      D.msg = 'Slår opp …'; rerender();
+      const r = await S.store.lookupBook(isbn);
+      if (!r.ok) D.msg = r.error || 'Oppslaget feilet.';
+      else if (!r.found) D.msg = 'Fant ikke ISBN-et hos Open Library eller Google Books. Fyll inn selv.';
+      else {
+        D.isbn = isbn;
+        if (!D.title.trim()) D.title = r.title + (r.subtitle ? ': ' + r.subtitle : '');
+        if (!D.authors.trim() && r.authors && r.authors.length) D.authors = r.authors.join(', ');
+        if (!D.year && r.year) D.year = r.year;
+        if (r.cover && !D.images.length) D.images.push({ dataUrl: r.cover, name: 'omslag.jpg' });
+        D.msg = 'Hentet fra ' + r.source + (r.cover ? ', med omslag.' : '.');
+      }
+      rerender();
+    };
+    if (S.autoBookLookup && D.isbn) { S.autoBookLookup = false; setTimeout(lookup); }
+
+    function form() {
+      const f = h('form', { class: 'form', id: 'bookform', onsubmit: e => { e.preventDefault(); save(); } });
+      // cover
+      const tiles = h('div', { class: 'imgs' });
+      D.images.forEach((im, k) => {
+        const t = h('span', { class: 'imgtile bk' + (k === 0 ? ' cover' : '') });
+        const x = h('img', { alt: 'Bilde ' + (k + 1) });
+        if (im.dataUrl) x.src = im.dataUrl; else if (im.blob) x.src = im.url || (im.url = URL.createObjectURL(im.blob)); else if (im.path) setSrc(x, im.path);
+        t.append(x);
+        if (k === 0) t.append(h('span', { class: 'cv' }, 'Omslag'));
+        t.append(h('button', { type: 'button', class: 'x', 'aria-label': 'Fjern bilde ' + (k + 1), onclick: () => { D.images.splice(k, 1); rerender(); } }, '×'));
+        tiles.append(t);
+      });
+      const pick = h('input', { type: 'file', accept: 'image/*', multiple: true, style: 'display:none', onchange: e => { for (const file of e.target.files) D.images.push({ blob: file, name: file.name }); rerender(); } });
+      const cam = h('input', { type: 'file', accept: 'image/*', capture: 'environment', style: 'display:none', onchange: e => { for (const file of e.target.files) D.images.push({ blob: file, name: 'omslag.jpg' }); rerender(); } });
+      tiles.append(h('button', { type: 'button', class: 'addtile bk', 'aria-label': 'Legg til omslag', onclick: () => pick.click() }, icon('plus'), 'Omslag'));
+      f.append(h('section', { 'aria-label': 'Omslag', style: 'display:flex;flex-direction:column;gap:8px' }, tiles, pick, cam,
+        h('div', { style: 'display:flex;gap:8px' }, h('button', { type: 'button', class: 'btn small', onclick: () => cam.click() }, icon('camera', 16), 'Ta bilde'), h('button', { type: 'button', class: 'btn small', onclick: () => pick.click() }, 'Velg fra galleriet'))));
+      // ISBN
+      const canLookup = S.settings.lookup !== false && S.store.lookupBook;
+      f.append(h('div', { class: 'f' }, h('label', { for: 'b-isbn' }, 'ISBN'),
+        h('div', { style: 'display:flex;gap:8px' }, h('input', { id: 'b-isbn', class: 'input num', inputmode: 'numeric', value: D.isbn, placeholder: '978…', oninput: e => { D.isbn = e.target.value.trim(); } }),
+          S.store.scan ? h('button', { type: 'button', class: 'btn small', style: 'height:44px', onclick: async () => {
+            const r = await S.store.scan();
+            if (r && r.ok && r.value) { const i = M.isbn13(r.value); if (!i) { D.msg = 'Koden ' + r.value + ' er ikke et ISBN-nummer.'; return rerender(); } D.isbn = i; rerender(); if (canLookup) lookup(); }
+            else if (r && r.error) toast(r.error);
+          } }, icon('scan', 16), 'Skann') : null,
+          canLookup ? h('button', { type: 'button', class: 'btn small ghost', style: 'height:44px', onclick: lookup }, 'Slå opp') : null),
+        D.msg ? h('p', { class: 'hint', role: 'status' }, D.msg) : null));
+      f.append(h('label', { class: 'f' }, 'Tittel', h('input', { class: 'input serif', style: 'font-size:19px;font-weight:600', required: true, value: D.title, oninput: e => { D.title = e.target.value; } })));
+      f.append(h('div', { class: 'two' },
+        h('label', { class: 'f' }, 'Forfatter', h('input', { class: 'input', value: D.authors, placeholder: 'Flere skilles med komma', oninput: e => { D.authors = e.target.value; } })),
+        h('label', { class: 'f' }, 'Utgitt', h('input', { class: 'input num', inputmode: 'numeric', value: D.year, placeholder: 'År', oninput: e => { D.year = e.target.value.trim(); } }))));
+      const cols = [...new Set([...S.booksOf.keys(), ...S.items.filter(i => i.category === 'Bøker').map(i => i.path), ...(D.collection ? [D.collection] : [])])].filter(p => S.byPath.has(p));
+      const others = S.items.filter(i => !cols.includes(i.path)).sort((a, b) => a.name.localeCompare(b.name, 'nb'));
+      f.append(h('label', { class: 'f' }, 'Samling',
+        h('select', { class: 'input', onchange: e => { D.collection = e.target.value; rerender(); } },
+          h('option', { value: '', selected: !D.collection }, 'Ingen, enkeltbok'),
+          cols.length ? h('optgroup', { label: 'Samlinger' }, cols.map(p => h('option', { value: p, selected: D.collection === p }, S.byPath.get(p).name))) : null,
+          others.length ? h('optgroup', { label: 'Andre eiendeler' }, others.map(i => h('option', { value: i.path, selected: D.collection === i.path }, i.name))) : null)));
+      f.append(h('div', { class: 'two' },
+        h('label', { class: 'f readrow' }, h('span', {}, 'Lest'), h('input', { type: 'checkbox', checked: D.read, style: 'width:22px;height:22px;accent-color:var(--azure)', onchange: e => { D.read = e.target.checked; if (D.read && !D.readDate) D.readDate = new Date().toISOString().slice(0, 10); rerender(); } })),
+        D.read ? h('label', { class: 'f' }, 'Lest dato', h('input', { class: 'input', type: 'date', value: D.readDate, oninput: e => { D.readDate = e.target.value; } })) : h('span')));
+      if (!D.collection) f.append(h('div', { class: 'two' },
+        h('label', { class: 'f' }, 'Verdi (kr)', h('input', { class: 'input num', inputmode: 'decimal', value: D.value, placeholder: 'Valgfritt', oninput: e => { D.value = e.target.value; } })),
+        h('label', { class: 'f' }, 'Anskaffet', h('input', { class: 'input', type: 'date', value: D.date, oninput: e => { D.date = e.target.value; } }))));
+      else f.append(h('p', { class: 'hint', style: 'margin-top:-6px' }, 'Verdien og kvitteringen ligger på samlingen.'));
+      f.append(h('label', { class: 'f' }, 'Notater', h('textarea', { class: 'input', rows: 4, placeholder: 'Utgave, tilstand, tanker om boken …', oninput: e => { D.body = e.target.value; } }, D.body)));
+      if (D.error) f.append(h('p', { class: 'err', role: 'alert' }, D.error));
+      if (b) f.append(h('button', { type: 'button', class: 'btn danger', style: 'align-self:flex-start;height:44px', onclick: async () => {
+        if (!await ask('Flytte «' + b.name + '» til papirkurven?', 'Flytt', true)) return;
+        try { await S.store.trash(b.path); S.draft = null; await load(); go('boker'); toast('Flyttet til papirkurven (.trash)'); } catch (e) { toast(e.message || String(e)); }
+      } }, 'Flytt til papirkurv'));
+      return f;
+    }
+
+    async function save() {
+      if (D.saving) return;
+      const title = M.safeName(D.title);
+      if (!D.title.trim()) { D.error = 'Gi boken en tittel.'; return rerender(); }
+      const value = D.collection || D.value.trim() === '' ? null : M.num(D.value);
+      if (!D.collection && D.value.trim() !== '' && value === null) { D.error = 'Verdien må være et tall.'; return rerender(); }
+      D.saving = true; D.error = null; saveBtn.disabled = true; saveBtn.textContent = 'Lagrer …';
+      try {
+        const taken = new Set(S.files.map(f => f.p));
+        const isTaken = p => taken.has(p);
+        const col = D.collection ? S.byPath.get(D.collection) : null;
+        const images = [];
+        let n = 0;
+        for (const im of D.images) {
+          if (!im.blob && !im.dataUrl) { images.push(im.path ? M.basename(im.path) : im.link); continue; }
+          n++;
+          const data = await X.shrink(im.blob || await (await fetch(im.dataUrl)).blob(), 1600);
+          const blob = await (await fetch(data)).blob();
+          const p = M.freePath(S.filesDir, title + (n > 1 ? ' ' + n : '') + ' (omslag).jpg', isTaken);
+          await S.store.writeBlob(p, blob); taken.add(p); images.push(M.basename(p));
+        }
+        const want = M.bookPath(S.booksDir, title, col ? col.name : null);
+        const text = M.bookText(b, { authors: D.authors.split(',').map(x => x.trim()).filter(Boolean), year: D.year, isbn: D.isbn ? (M.isbn13(D.isbn) || D.isbn) : '',
+          read: D.read, readDate: D.readDate, collection: col ? col.name : '', images, value, date: col ? '' : D.date, places: b ? b.places : [], body: D.body });
+        let path = b ? b.path : null;
+        if (!b) path = isTaken(want) ? M.freePath(M.dirname(want), title + '.md', isTaken) : want;
+        else if (want !== b.path) {
+          // New title or collection: the note moves to its folder; the old file goes to the trash, as Obsidian would keep it.
+          if (isTaken(want)) throw new Error('Det finnes allerede en bok som heter ' + title + ' der.');
+          path = want;
+        }
+        await S.store.writeText(path, text);
+        if (b && path !== b.path) await S.store.trash(b.path);
+        S.draft = null;
+        await load();
+        go('b', path);
+        toast('Lagret');
+      } catch (e) {
+        D.saving = false; D.error = e.message || String(e); rerender();
+        saveBtn.disabled = false; saveBtn.textContent = 'Lagre';
+      }
+    }
+
+    const back = b ? bookHref(b.path) : (collectionArg && S.byPath.has(collectionArg) ? itemHref(collectionArg) : '#/boker');
+    const saveBtn = h('button', { class: 'btn small primary', onclick: () => save() }, 'Lagre');
+    const frag = document.createDocumentFragment();
+    frag.append(h('div', { class: 'topbar', style: 'display:grid;grid-template-columns:1fr auto 1fr' },
+      h('a', { class: 'btn small ghost', href: back, style: 'justify-self:start', onclick: () => { S.draft = null; } }, 'Avbryt'),
+      h('h1', {}, b ? 'Rediger bok' : 'Ny bok'),
+      h('span', { style: 'justify-self:end' }, saveBtn)));
+    frag.append(form());
+    return frag;
+  }
+
   // ------------------------------------------------------------------ statistics
 
   function statsPage() {
     const rates = S.settings.rates;
-    const items = S.items;
+    const items = M.counted(S.items, S.books);
     const page = h('div', { class: 'page wide' });
     const total = M.total(items), today = M.totalToday(items, rates);
     page.append(h('h1', { class: 't' }, 'Statistikk'));
     page.append(h('div', { class: 'tiles' },
       h('div', { class: 'tile' }, h('span', { class: 'soft' }, 'Kjøpt for'), h('b', { class: 'num' }, M.kr(Math.round(total)))),
       h('div', { class: 'tile' }, h('span', { class: 'soft' }, 'Anslått verdi i dag'), h('b', { class: 'num' }, M.kr(Math.round(today)))),
-      h('div', { class: 'tile' }, h('span', { class: 'soft' }, 'Eiendeler'), h('b', { class: 'num' }, String(items.length)))));
+      h('div', { class: 'tile' }, h('span', { class: 'soft' }, 'Eiendeler'), h('b', { class: 'num' }, String(S.items.length))),
+      S.books.length ? h('div', { class: 'tile' }, h('span', { class: 'soft' }, 'Bøker, lest'), h('b', { class: 'num' }, S.books.length + ', ' + S.books.filter(b => b.read).length)) : null));
     const fmt = v => M.kr(Math.round(v));
     const groups = (title, rows, note) => h('section', { class: 'statsec' }, h('h2', { class: 'sec' }, title),
       R.bars(rows.map(g => ({ name: g.name, value: g.value, sub: g.count + (g.count === 1 ? ' eiendel' : ' eiendeler') + ', i dag ' + fmt(g.today) })), fmt),
@@ -1054,7 +1407,7 @@
     }
     if (S.store.info().vault || S.store.kind === 'memory') { S.loading = true; render(); await load(); }
     render();
-    window.addEventListener('hashchange', () => { if (route().kind !== 'e' && route().kind !== 'ny') S.draft = null; render(); window.scrollTo(0, 0); });
+    window.addEventListener('hashchange', () => { if (!['e', 'ny', 'be', 'nybok'].includes(route().kind)) S.draft = null; render(); window.scrollTo(0, 0); });
     wide.addEventListener('change', render);
     checkUpdateOnStart();
     document.addEventListener('visibilitychange', async () => {

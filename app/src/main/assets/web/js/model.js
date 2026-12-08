@@ -9,7 +9,10 @@
     place: 'Plassering', photo: 'Photo', images: 'Bilder', value: 'Verdi (kr)',
     date: 'Anskaffelse', receipt: 'Kvittering/Bankutskrift', tags: 'tags',
     category: 'Kategori', warranty: 'Garanti til', barcode: 'Strekkode',
+    author: 'Forfatter', year: 'Utgitt', isbn: 'ISBN', read: 'Lest', readDate: 'Lest dato', collection: 'Samling',
   };
+  /** Book notes carry this tag instead of Inventarium, so they stay out of the main list. */
+  const BOOK_TAG = 'Bok';
 
   /** Categories offered in the form, with the yearly loss of value used for "anslått verdi i dag" (percent). */
   const CATEGORIES = [
@@ -75,9 +78,11 @@
 
   const asList = v => v === null || v === undefined || v === '' ? [] : (Array.isArray(v) ? v : [v]);
 
-  function hasTag(props) {
-    return asList(props[K.tags]).some(t => String(t).replace(/^#/, '').toLowerCase() === TAG.toLowerCase());
+  function hasTag(props, tag) {
+    const want = (tag || TAG).toLowerCase();
+    return asList(props[K.tags]).some(t => String(t).replace(/^#/, '').toLowerCase() === want);
   }
+  const truthy = v => v === true || /^(true|ja|yes|x|1)$/i.test(String(v === null || v === undefined ? '' : v).trim());
 
   function num(v) {
     if (typeof v === 'number') return v;
@@ -110,6 +115,93 @@
       barcode: props[K.barcode] === null || props[K.barcode] === undefined ? '' : String(props[K.barcode]).trim(),
       images, receipts,
     };
+  }
+
+  /**
+   * One note → a book, or null. A book has the same shape as an item (so totals, value today and the report work
+   * on it), plus its own fields. [collection] is the path of the item it belongs to, when its link resolves.
+   */
+  function book(path, text, idx) {
+    const doc = FM.parse(text);
+    const props = FM.props(doc);
+    if (!hasTag(props, BOOK_TAG) || hasTag(props, TAG)) return null;
+    const imgsRaw = asList(props[K.images]).length ? asList(props[K.images]) : asList(props[K.photo]);
+    const images = imgsRaw.map(r => ({ link: linkTarget(r), path: idx ? idx.resolve(r, path) : null })).filter(x => x.link);
+    const receipts = asList(props[K.receipt]).map(r => ({ link: linkTarget(r), path: idx ? idx.resolve(r, path) : null })).filter(x => x.link);
+    const colLink = props[K.collection] ? linkTarget(asList(props[K.collection])[0]) : '';
+    const y = props[K.year] === null || props[K.year] === undefined ? '' : String(props[K.year]).trim();
+    return {
+      kind: 'book', path, name: stem(path), doc, props, body: doc.body,
+      authors: asList(props[K.author]).map(a => linkTarget(a) || String(a)).map(s => s.trim()).filter(Boolean),
+      year: /^\d{4}/.test(y) ? y.slice(0, 4) : y,
+      isbn: props[K.isbn] === null || props[K.isbn] === undefined ? '' : String(props[K.isbn]).replace(/[^0-9Xx]/g, '').toUpperCase(),
+      read: truthy(props[K.read]),
+      readDate: isoDate(props[K.readDate]),
+      collectionLink: colLink,
+      collection: colLink && idx ? idx.resolve(colLink, path) : null,
+      value: num(props[K.value]),
+      date: isoDate(props[K.date]),
+      places: asList(props[K.place]).map(String).filter(Boolean),
+      category: props[K.category] ? String(asList(props[K.category])[0]).trim() : 'Bøker',
+      warranty: null, barcode: '',
+      images, receipts,
+    };
+  }
+
+  /** Writes a book back to its note. [form]: title is the file name; the rest are the fields. */
+  function bookText(b, form) {
+    const doc = b ? b.doc : FM.parse('');
+    const had = b ? b.props : {};
+    const ch = {};
+    const opt = (key, v) => { ch[key] = v !== null && v !== undefined && v !== '' && !(Array.isArray(v) && !v.length) ? v : (key in had ? null : undefined); };
+    opt(K.author, form.authors.length > 1 || (Array.isArray(had[K.author]) && form.authors.length) ? form.authors : form.authors[0]);
+    opt(K.year, form.year && /^\d{4}$/.test(form.year) ? Number(form.year) : form.year);
+    opt(K.isbn, form.isbn ? String(form.isbn) : '');
+    ch[K.read] = !!form.read;
+    opt(K.readDate, form.read ? form.readDate : '');
+    opt(K.collection, form.collection ? wikilink(form.collection) : '');
+    const imgs = form.images.map(wikilink);
+    ch[K.photo] = imgs.length ? imgs[0] : undefined;
+    ch[K.images] = imgs.length > 1 || (K.images in had && imgs.length) ? imgs : undefined;
+    opt(K.value, form.value);
+    opt(K.date, form.date);
+    opt(K.place, form.places && form.places.length ? form.places : null);
+    const tags = asList(had[K.tags]).map(String);
+    if (!tags.some(t => t.replace(/^#/, '').toLowerCase() === BOOK_TAG.toLowerCase())) tags.push(BOOK_TAG);
+    ch[K.tags] = tags;
+    return FM.stringify(doc, ch, form.body);
+  }
+
+  /** Books that belong to no collection count in the totals; books in a collection are covered by its price. */
+  const counted = (items, books) => items.concat((books || []).filter(b => !b.collection && b.value !== null));
+
+  /** Where a book's note goes: Bøker/<collection>/<title>.md, or Bøker/<title>.md on its own. */
+  function bookPath(booksDir, title, collectionName) {
+    return join(collectionName ? join(booksDir, safeName(collectionName)) : booksDir, safeName(title) + '.md');
+  }
+
+  const BOOK_SORTS = {
+    title: (a, b) => a.name.localeCompare(b.name, 'nb'),
+    author: (a, b) => (lastName(a.authors[0]) || '~').localeCompare(lastName(b.authors[0]) || '~', 'nb') || a.name.localeCompare(b.name, 'nb'),
+    year: (a, b) => (a.year || '9999').localeCompare(b.year || '9999') || a.name.localeCompare(b.name, 'nb'),
+  };
+  function lastName(n) { if (!n) return ''; const p = String(n).trim().split(/\s+/); return p[p.length - 1] + ' ' + p.slice(0, -1).join(' '); }
+  function bookMatches(b, q) {
+    if (!q) return true;
+    const hay = (b.name + ' ' + b.authors.join(' ') + ' ' + b.year + ' ' + b.isbn + ' ' + (b.collectionLink || '') + ' ' + b.body).toLowerCase();
+    return q.toLowerCase().split(/\s+/).filter(Boolean).every(w => hay.includes(w));
+  }
+
+  /** ISBN-10 → ISBN-13, and a check that a scanned code is an ISBN (978/979). */
+  function isbn13(code) {
+    const c = String(code || '').replace(/[^0-9Xx]/g, '').toUpperCase();
+    if (/^97[89]\d{10}$/.test(c)) return c;
+    if (/^\d{9}[\dX]$/.test(c)) {
+      const core = '978' + c.slice(0, 9);
+      let sum = 0; for (let k = 0; k < 12; k++) sum += Number(core[k]) * (k % 2 ? 3 : 1);
+      return core + ((10 - sum % 10) % 10);
+    }
+    return null;
   }
 
   /** The folder most items are in, where new items go. */
@@ -308,6 +400,7 @@
   const qrPath = text => String(text || '').startsWith(QR_PREFIX) ? String(text).slice(QR_PREFIX.length) : null;
 
   const api = {
+    BOOK_TAG, book, bookText, counted, bookPath, BOOK_SORTS, bookMatches, isbn13, lastName,
     CATEGORIES, DEFAULT_RATES, FALLBACK_RATE, rateOf, valueAt, totalToday, warrantyDays, warrantySoon, addYears,
     byCategory, byPlace, timeline, qrText, qrPath, toDate,
     K, TAG, basename, dirname, stem, ext, isImage, isPdf, join, linkTarget, wikilink, fileIndex, item,
