@@ -5,6 +5,14 @@
   <uses-permission android:name="android.permission.INTERNET" />
   <!-- Lets the app install its own updates from GitHub (Updater.kt). Android asks the user once. -->
   <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+  <!-- "Inventarium i nettleseren" (Share.kt): a web server on the local network, run as a foreground service. -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+  <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 
   <application
     android:allowBackup="false"
@@ -36,5 +44,14 @@
     </provider>
 
     <receiver android:name=".UpdateReceiver" android:exported="false" />
+
+    <service
+      android:name=".ShareService"
+      android:exported="false"
+      android:foregroundServiceType="specialUse">
+      <property
+        android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+        android:value="Local network server so the user can open their own inventory from a browser on the same Wi-Fi" />
+    </service>
   </application>
 </manifest>

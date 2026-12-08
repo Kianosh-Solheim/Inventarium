@@ -86,6 +86,8 @@ class MainActivity : ComponentActivity() {
     }
   }
 
+  private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { Share.start(this) }
+
   private val chooseFiles = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r -> deliverFiles(r) }
 
   @SuppressLint("SetJavaScriptEnabled")
@@ -148,6 +150,7 @@ class MainActivity : ComponentActivity() {
     })
 
     Updater.listener = { emit("update", it) }
+    Share.listener = { emit("share", JSONObject(Share.stateJson(this))) }
     Updater.schedule(this)
 
     if (savedInstanceState != null) web.restoreState(savedInstanceState)
@@ -158,7 +161,8 @@ class MainActivity : ComponentActivity() {
   override fun onPause() { super.onPause(); Updater.foreground = false }
 
   override fun onDestroy() {
-    if (Updater.listener != null) Updater.listener = null
+    Updater.listener = null
+    Share.listener = null
     super.onDestroy()
   }
 
@@ -335,6 +339,27 @@ class MainActivity : ComponentActivity() {
         emit("backup", r)
       }
     }
+
+    @JavascriptInterface
+    fun shareState(): String = Share.stateJson(this@MainActivity)
+
+    /** Starts the web server. Answers with "share" events as its state changes. */
+    @JavascriptInterface
+    fun shareStart() {
+      runOnUiThread {
+        // The notification carries the address, the PIN and "Slå av"; Android 13+ asks before showing it.
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+          askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        } else Share.start(this@MainActivity)
+      }
+    }
+
+    @JavascriptInterface
+    fun shareStop() { Share.stop(this@MainActivity) }
+
+    /** Signs out every browser that was remembered. */
+    @JavascriptInterface
+    fun shareForget(): String { Sessions.clear(this@MainActivity); return Share.stateJson(this@MainActivity) }
 
     @JavascriptInterface
     fun updateConfig(): String = Updater.configJson(this@MainActivity)

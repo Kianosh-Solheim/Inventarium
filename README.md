@@ -65,6 +65,14 @@ og kan slås av under *Innstillinger → Oppdateringer*. Det er det eneste appen
   vises «Versjon X er klar» med en knapp, så ingenting lukkes midt i en redigering.
 - Bare signerte utgivelser (punkt 2) kan installeres slik. Test-APK-er fra Artifacts oppdateres ikke.
 
+## Åpne i nettleser (PIN-kode)
+
+Under *Innstillinger → Åpne i nettleser* kan telefonen gjøre inventaret tilgjengelig for en nettleser på
+samme Wi-Fi, som i Marginalia Lectoris. Telefonen viser en adresse (`http://inventarium.local:8080` eller
+en IP-adresse) og en sekskifret PIN-kode, også i varselet. Nettleseren husker innloggingen i 30 dager.
+Alt går over det lokale nettet; serveren slås av etter en time uten bruk, eller fra varselet.
+Fem feil PIN-koder på rad låser i ett minutt.
+
 ## På datamaskinen
 
 Pakk ut `Inventarium-web-<versjon>.zip`, åpne `index.html` i Chrome eller Edge og velg hvelvmappen.

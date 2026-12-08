@@ -2,6 +2,8 @@
  *
  * AndroidStore: the app's own folder access (window.InvNative); files load from /vault/<path>.
  * BrowserStore: Chrome or Edge on a computer, through the File System Access API.
+ * RemoteStore:  any browser on the same Wi-Fi as the phone, through the phone's web server (Share.kt),
+ *               signed in with the PIN shown on the phone.
  * MemoryStore:  files held in memory, for the tests.
  * All three answer the same calls, so the rest of the page does not know which one it has.
  */
@@ -77,6 +79,13 @@
         setConfig(c) { check(N.setUpdateConfig(JSON.stringify(c))); },
         async check() { const p = wait('updateCheck'); N.checkUpdate(); return p; },
         install() { N.installUpdate(); },
+      } : null,
+      // The phone's web server, for browsers on the same Wi-Fi. State changes arrive as 'share' events.
+      share: N.shareState ? {
+        state() { return JSON.parse(N.shareState()); },
+        start() { N.shareStart(); },
+        stop() { N.shareStop(); },
+        forget() { return JSON.parse(N.shareForget()); },
       } : null,
     };
   }
@@ -186,6 +195,57 @@
     };
   }
 
+  // ------------------------------------------------------------------ a browser talking to the phone
+
+  /** Asks the server that sent the page whether it is the phone. Null when it is not (a plain file or web host). */
+  async function probeRemote() {
+    if (!/^https?:$/.test(location.protocol)) return null;
+    try {
+      const r = await fetch('api/session', { cache: 'no-store', credentials: 'same-origin' });
+      if (!r.ok) return null;
+      const o = await r.json();
+      return o && o.inventarium ? o : null;
+    } catch (_) { return null; }
+  }
+
+  function RemoteStore(session) {
+    let S = session;
+    const api = async (path, opts) => {
+      const r = await fetch('api/' + path, Object.assign({ cache: 'no-store', credentials: 'same-origin' }, opts || {}));
+      let o = {}; try { o = await r.json(); } catch (_) {}
+      if (r.status === 401 && path !== 'login') { S.authed = false; if (root.inv && root.inv.signedOut) root.inv.signedOut(); }
+      if (!r.ok || o.ok === false) throw new Error(o.error || 'Telefonen svarte ' + r.status);
+      return o;
+    };
+    const post = (path, body) => api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const get = async path => {
+      const r = await fetch('vault/' + encodePath(path), { cache: 'no-store', credentials: 'same-origin' });
+      if (!r.ok) throw new Error('Fant ikke ' + path);
+      return r;
+    };
+    async function writeBlob(path, blob) { await api('file?path=' + encodeURIComponent(path), { method: 'PUT', body: blob }); }
+    return {
+      kind: 'remote',
+      get authed() { return !!S.authed; },
+      info() { return { platform: 'remote', vault: S.authed ? S.vault : null, version: S.version }; },
+      async login(pin) { await post('login', { pin }); S = (await probeRemote()) || S; return S; },
+      async logout() { await post('logout', {}).catch(() => {}); S.authed = false; },
+      async pick() { throw new Error('Velg mappe i appen på telefonen.'); },
+      async list() { return (await api('list')).files; },
+      url(path, v) { return 'vault/' + encodePath(path) + (v ? '?v=' + v : ''); },
+      async readText(path) { return (await get(path)).text(); },
+      async readBlob(path) { return (await get(path)).blob(); },
+      async writeText(path, text) { await writeBlob(path, new Blob([text], { type: 'text/plain;charset=utf-8' })); },
+      writeBlob,
+      async exists(path) { return (await api('exists?path=' + encodeURIComponent(path))).exists; },
+      async trash(path) { return (await post('trash', { path })).path; },
+      async rename(path, name) { return (await post('rename', { path, name })).path; },
+      async save(name, mime, blob) { download(name, blob); return { ok: true }; },
+      openExternally(path) { root.open(this.url(path), '_blank'); },
+      backup: { native: false },
+    };
+  }
+
   // ------------------------------------------------------------------ tests
 
   function MemoryStore(files) {
@@ -212,5 +272,5 @@
     };
   }
 
-  root.Stores = { AndroidStore, BrowserStore, MemoryStore, mimeOf, download, blobToBase64 };
+  root.Stores = { AndroidStore, BrowserStore, RemoteStore, probeRemote, MemoryStore, mimeOf, download, blobToBase64 };
 })(window);

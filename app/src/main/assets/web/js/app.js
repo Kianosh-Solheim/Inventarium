@@ -150,7 +150,12 @@
       if (r.kind === 'e') go('i', r.arg); else go('');
       return true;
     },
-    onNative(name, data) { if (name === 'update') onUpdate(data); },
+    onNative(name, data) {
+      if (name === 'update') onUpdate(data);
+      if (name === 'share' && route().kind === 'innstillinger') render();
+    },
+    /** The phone no longer knows this browser (signed out there, or the session ran out). */
+    signedOut() { if (!S.signedOutShown) { S.signedOutShown = true; render(); } },
   };
 
   // ------------------------------------------------------------------ updates (Android)
@@ -231,6 +236,7 @@
   }
 
   function welcome() {
+    if (S.store.kind === 'remote') return remoteWelcome();
     const browserNoFs = S.store.kind === 'browser' && !S.store.supported;
     const box = h('div', { class: 'empty', style: 'min-height:80vh;justify-content:center' },
       crest(64), h('h2', {}, 'Inventarium'),
@@ -239,6 +245,32 @@
         : 'Velg mappen med Obsidian-hvelvet ditt. Appen leser og skriver notatene direkte der, og ingenting sendes noe sted.'));
     if (!browserNoFs) box.append(h('button', { class: 'btn primary', onclick: pickVault }, 'Velg hvelvmappe'));
     if (S.store.kind === 'browser' && S.reopen) box.append(h('button', { class: 'btn', onclick: async () => { if (await S.store.restore(true) === true) { await load(); render(); } } }, 'Åpne «' + S.reopen + '» igjen'));
+    return box;
+  }
+
+  /** A browser opening the inventory from the phone: the PIN, or why there is nothing to show. */
+  function remoteWelcome() {
+    const box = h('div', { class: 'empty', style: 'min-height:80vh;justify-content:center' }, crest(64), h('h2', {}, S.settings.name || 'Inventarium'));
+    if (S.store.authed) {
+      box.append(h('p', {}, 'Ingen hvelvmappe er valgt i appen på telefonen ennå. Velg mappen der, og last inn siden på nytt.'),
+        h('button', { class: 'btn', onclick: () => location.reload() }, 'Last inn på nytt'));
+      return box;
+    }
+    const msg = h('p', { class: 'soft', role: 'status', style: 'min-height:1.4em;margin:0' });
+    const input = h('input', { class: 'input pin', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '7', placeholder: '000 000', 'aria-label': 'PIN-kode',
+      style: 'max-width:220px;text-align:center;font-size:24px;letter-spacing:.2em;height:52px' });
+    const form = h('form', { style: 'display:flex;flex-direction:column;align-items:center;gap:12px;width:100%', onsubmit: async e => {
+      e.preventDefault();
+      const pin = input.value.replace(/\D/g, '');
+      if (pin.length < 6) { msg.textContent = 'Skriv inn alle seks sifrene.'; return; }
+      btn.disabled = true; msg.textContent = 'Logger inn …';
+      try { await S.store.login(pin); S.signedOutShown = false; S.loading = true; render(); await load(); render(); }
+      catch (err) { msg.textContent = err.message || String(err); btn.disabled = false; input.select(); }
+    } });
+    const btn = h('button', { class: 'btn primary', type: 'submit' }, 'Logg inn');
+    form.append(input, btn, msg);
+    box.append(h('p', {}, 'Skriv inn PIN-koden som vises i Inventarium på telefonen, under Innstillinger og i varselet.'), form);
+    setTimeout(() => input.focus(), 50);
     return box;
   }
 
@@ -784,6 +816,28 @@
         } }, 'Last ned backup'),
         h('button', { class: 'btn', onclick: () => restoreInput.click() }, 'Gjenopprett')), restoreInput, status);
     }
+    const SH = S.store.share;
+    if (SH) {
+      const st = SH.state();
+      page.append(h('h2', { class: 'sec' }, 'Åpne i nettleser'), h('div', { class: 'box' },
+        h('div', { class: 'row' }, h('span', {}, 'Tilgjengelig på Wi-Fi'),
+          h('div', { class: 'seg', role: 'radiogroup' }, [[true, 'På'], [false, 'Av']].map(([v, t]) => h('button', { role: 'radio', 'aria-checked': String(st.running === v), 'aria-pressed': String(st.running === v),
+            onclick: () => { if (v !== st.running) { if (v) SH.start(); else SH.stop(); } } }, t)))),
+        st.running ? h('div', { class: 'row' }, h('span', {}, 'PIN-kode'), h('span', { class: 'v', style: 'font-size:22px;letter-spacing:.12em;color:var(--ink);font-variant-numeric:tabular-nums' }, st.pin.replace(/(\d{3})(\d{3})/, '$1 $2'))) : null,
+        st.running ? st.addresses.map((a, i) => h('div', { class: 'row' }, h('span', {}, i === 0 ? 'Adresse' : ''), h('span', { class: 'v', style: 'user-select:all;color:var(--ink)' }, a))) : null,
+        st.browsers ? h('button', { class: 'row', onclick: async () => { if (await ask('Logge ut alle nettlesere? De må skrive inn PIN-koden på nytt.', 'Logg ut alle')) { SH.forget(); render(); } } },
+          h('span', {}, 'Innloggede nettlesere'), h('span', { class: 'v' }, String(st.browsers), ' · Logg ut alle')) : null));
+      page.append(h('p', { class: 'hint' }, st.error ? st.error + ' ' : '',
+        st.running
+          ? 'Åpne adressen i en nettleser på samme Wi-Fi, og skriv inn PIN-koden. Nettleseren husker innloggingen i 30 dager. Slås av etter en time uten bruk.'
+          : 'Gjør inventaret tilgjengelig for en nettleser på samme Wi-Fi, for eksempel på datamaskinen, med PIN-kode. Ingenting går ut på internett.'));
+    }
+    if (S.store.kind === 'remote') {
+      page.append(h('h2', { class: 'sec' }, 'Tilkobling'), h('div', { class: 'box' },
+        h('div', { class: 'row' }, h('span', {}, 'Koblet til telefonen'), h('span', { class: 'v' }, S.store.info().vault || '')),
+        h('button', { class: 'row', onclick: async () => { await S.store.logout(); location.hash = ''; location.reload(); } }, h('span', {}, 'Logg ut av denne nettleseren'), icon('next', 16))));
+    }
+
     const U = S.store.update;
     if (U) {
       const c = U.config();
@@ -821,8 +875,10 @@
   // ------------------------------------------------------------------ start
 
   async function start() {
+    let remote = null;
     if (window.__invTestFiles) S.store = window.Stores.MemoryStore(window.__invTestFiles);
     else if (window.InvNative) S.store = window.Stores.AndroidStore();
+    else if ((remote = await window.Stores.probeRemote())) S.store = window.Stores.RemoteStore(remote);
     else S.store = window.Stores.BrowserStore();
     window.inv.state = S;
     if (S.store.kind === 'browser') {
