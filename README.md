@@ -1,0 +1,60 @@
+# Inventarium
+
+Et inventarregister for Android og datamaskin, bygd rundt et Obsidian-hvelv. Hver eiendel er ett
+Markdown-notat med taggen `Inventarium`, og appen leser og skriver de samme filene som Obsidian.
+
+## Hva appen gjør
+
+- Oversikt som liste, tabell (datamaskin) eller kort, med totalverdi, søk, sortering og filter på plassering.
+- Eiendelside med bildegalleri, felter, kvittering (PDF vises i appen) og notater.
+- Ny eiendel og redigering: bilder fra kamera eller galleri, rekkefølge, plassering, kvitteringer, notater.
+- Eksport til en interaktiv nettside i én HTML-fil, eller til en zip for Obsidian. Begge med logo, navn og
+  eksporttidspunkt på forsiden.
+- Backup av hele hvelvet som zip-fil eller speilet mappe, manuelt eller automatisk, og gjenoppretting.
+- Slettede eiendeler flyttes til `.trash` i hvelvet, som i Obsidian.
+
+## Feltene i notatene
+
+| Felt | Innhold |
+| --- | --- |
+| `Plassering` | Liste, for eksempel `Fantoft` |
+| `Photo` | Forsidebildet, `"[[fil.jpg]]"` (brukes av `Inventarium.base`) |
+| `Bilder` | Alle bildene når det er flere enn ett |
+| `Verdi (kr)` | Tall |
+| `Anskaffelse` | Dato, `2025-10-17` |
+| `Kvittering/Bankutskrift` | `"[[kvittering.pdf]]"` |
+| `tags` | Må inneholde `Inventarium` |
+
+Felt appen ikke kjenner, blir stående urørt. Nye bilder og kvitteringer legges i mappen der vedleggene
+allerede ligger (i dag `Inventarium/Filer`). Navn og logo for samlingen lagres i `.inventarium/` i hvelvet.
+
+## Oppbygning
+
+- `app/src/main/assets/web/` – hele grensesnittet (HTML, CSS, JavaScript). Samme kode kjører i appen og
+  i nettleseren.
+- `app/src/main/java/no/kianosh/inventarium/` – Android-skallet: én WebView, mappetilgang (SAF),
+  filvelger og kamera, lagring av eksporter og backup.
+- `web-tests/` – tester av notatlesingen: `node --test web-tests/*.test.js`.
+
+## Bygg og installasjon
+
+GitHub Actions bygger appen ved hver push til `main`.
+
+1. Uten signeringsnøkkel lages en test-APK (signert med en debug-nøkkel). Den ligger under
+   *Actions → siste kjøring → Artifacts* og kan installeres direkte.
+2. For ordentlige versjoner som Obtainium kan oppdatere, legg inn tre secrets under
+   *Settings → Secrets and variables → Actions*: `KEYSTORE_BASE64`, `STORE_PASSWORD` og `KEY_PASSWORD`.
+   Lag nøkkelen slik, og ta vare på `.jks`-filen og passordene:
+
+   ```sh
+   keytool -genkeypair -v -keystore release.jks -alias upload -keyalg RSA -keysize 4096 -validity 10000
+   base64 -w0 release.jks   # dette er KEYSTORE_BASE64
+   ```
+
+   Da lages en GitHub Release med `Inventarium-<versjon>.apk` og `Inventarium-web-<versjon>.zip`.
+   Test-APK-en og den signerte appen har ulik signatur, så avinstaller test-versjonen før du installerer den signerte.
+
+## På datamaskinen
+
+Pakk ut `Inventarium-web-<versjon>.zip`, åpne `index.html` i Chrome eller Edge og velg hvelvmappen.
+Nettleseren spør om lov til å lese og skrive i mappen. Backup lastes ned som en zip-fil.

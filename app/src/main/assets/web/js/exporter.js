@@ -1,0 +1,322 @@
+/* Inventarium — exports: an interactive web page in one HTML file, a zip for Obsidian, and (on a
+ * computer) a backup zip of the whole vault.
+ */
+(function (root) {
+  'use strict';
+  const M = root.Model;
+
+  const fileStamp = d => { const p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()); };
+
+  function blobToDataUrl(blob) {
+    return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(blob); });
+  }
+
+  /** A picture made smaller for the export: at most [max] px on its longest side, as JPEG (PNG keeps transparency). */
+  async function shrink(blob, max, keepAlpha) {
+    try {
+      const url = URL.createObjectURL(blob);
+      const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+      URL.revokeObjectURL(url);
+      const k = Math.min(1, max / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+      const g = c.getContext('2d');
+      if (!keepAlpha) { g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); }
+      g.drawImage(img, 0, 0, c.width, c.height);
+      return c.toDataURL(keepAlpha ? 'image/png' : 'image/jpeg', 0.84);
+    } catch (_) {
+      return blobToDataUrl(blob);
+    }
+  }
+
+  async function fontData() {
+    const out = {};
+    for (const f of ['eb-garamond-latin-500-normal', 'eb-garamond-latin-600-normal', 'eb-garamond-latin-500-italic', 'inter-latin-400-normal', 'inter-latin-600-normal']) {
+      try { const r = await fetch('fonts/' + f + '.woff2'); if (r.ok) out[f] = await blobToDataUrl(await r.blob()); } catch (_) {}
+    }
+    return out;
+  }
+
+  // ------------------------------------------------------------------ interactive web page
+
+  /**
+   * [ctx]: { store, items, settings, logoBlob, includeFiles, renderBody(md) → html, onProgress(done, total) }
+   */
+  async function html(ctx) {
+    const { store, items } = ctx;
+    const now = new Date();
+    const data = { title: ctx.settings.name || 'Inventarium', stamp: M.stamp(now), logo: null, items: [] };
+    if (ctx.logoBlob) data.logo = await shrink(ctx.logoBlob, 400, true);
+    let done = 0;
+    for (const it of items) {
+      const o = {
+        name: it.name, value: it.value, valueText: M.kr(it.value), date: it.date || '', dateText: M.dateLong(it.date),
+        places: it.places, images: [], receipts: [], body: ctx.renderBody(it.body),
+      };
+      if (ctx.includeFiles) {
+        for (const im of it.images) if (im.path) {
+          try { o.images.push(await shrink(await store.readBlob(im.path), 1400)); } catch (_) {}
+        }
+        for (const r of it.receipts) if (r.path) {
+          try {
+            const b = await store.readBlob(r.path);
+            o.receipts.push({ name: M.basename(r.path), kind: M.isPdf(r.path) ? 'pdf' : 'image', data: M.isPdf(r.path) ? await blobToDataUrl(new Blob([b], { type: 'application/pdf' })) : await shrink(b, 1800) });
+          } catch (_) {}
+        } else o.receipts.push({ name: r.link, kind: 'missing', data: null });
+      }
+      data.items.push(o);
+      ctx.onProgress && ctx.onProgress(++done, items.length);
+    }
+    const fonts = await fontData();
+    const fontCss = Object.entries(fonts).map(([k, u]) => {
+      const fam = k.startsWith('inter') ? 'Inter' : 'EB Garamond';
+      const w = /-(\d{3})-/.exec(k)[1], st = k.endsWith('italic') ? 'italic' : 'normal';
+      return `@font-face{font-family:'${fam}';font-style:${st};font-weight:${w};font-display:swap;src:url(${u}) format('woff2')}`;
+    }).join('\n');
+    // Replaced with functions, so a "$" in the data is never read as a replacement pattern.
+    const page = PAGE
+      .replace('/*FONTS*/', () => fontCss)
+      .replace('__TITLE__', () => escapeHtml(data.title))
+      .replace('/*DATA*/null', () => JSON.stringify(data).replace(/</g, '\\u003c'));
+    return { blob: new Blob([page], { type: 'text/html' }), name: M.safeName(data.title) + ' ' + fileStamp(now) + '.html' };
+  }
+
+  const escapeHtml = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+  // ------------------------------------------------------------------ Obsidian zip
+
+  /** [ctx]: { store, items, allPaths, settings, logoBlob, logoPath, filesDir, includeFiles, embedsOf(item) → paths } */
+  async function obsidian(ctx) {
+    const { store, items } = ctx;
+    const zip = new root.JSZip();
+    const now = new Date();
+    const added = new Set();
+    const add = async p => { if (!p || added.has(p)) return; added.add(p); try { zip.file(p, await store.readBlob(p)); } catch (_) {} };
+    for (const it of items) {
+      await add(it.path);
+      if (ctx.includeFiles) {
+        for (const f of [...it.images, ...it.receipts]) await add(f.path);
+        for (const p of ctx.embedsOf(it)) await add(p);
+      }
+    }
+    const bases = ctx.allPaths.filter(p => /\.base$/i.test(p));
+    for (const b of bases) await add(b);
+    const title = ctx.settings.name || 'Inventarium';
+    const dir = M.dirname(ctx.items.length ? M.dirname(ctx.items[0].path) : '');
+    let logoLine = '';
+    if (ctx.logoBlob) {
+      const lp = M.join(ctx.filesDir, M.safeName(title) + '-logo.' + (M.ext(ctx.logoPath || '') || 'png'));
+      zip.file(lp, ctx.logoBlob); logoLine = '![[' + M.basename(lp) + '|160]]\n\n';
+    }
+    const total = M.kr(M.total(items));
+    const iso = now.toISOString().slice(0, 16);
+    const cover = '---\ntags:\n  - Inventarium-eksport\neksportert: ' + iso + '\n---\n' + logoLine +
+      '# ' + title + '\n\n*Eksportert ' + M.stamp(now) + '*\n\n' + items.length + ' eiendeler, samlet verdi ' + total + '.\n\n' +
+      (bases.length ? '![[' + M.basename(bases[0]) + ']]\n' : items.map(i => '- [[' + i.name + ']]').join('\n') + '\n');
+    zip.file(M.join(dir, M.safeName(title) + ' - eksport.md'), cover);
+    const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+    return { blob, name: M.safeName(title) + ' for Obsidian ' + fileStamp(now) + '.zip' };
+  }
+
+  // ------------------------------------------------------------------ backup on a computer
+
+  async function backupZip(store, onProgress) {
+    const files = await store.list();
+    const zip = new root.JSZip();
+    let n = 0;
+    for (const f of files) {
+      zip.file(f.p, await store.readBlob(f.p), f.m ? { date: new Date(f.m) } : undefined);
+      onProgress && onProgress(++n, files.length);
+    }
+    const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+    return { blob, name: 'Inventarium-backup-' + fileStamp(new Date()) + '.zip', files: files.length };
+  }
+
+  async function restoreZip(store, file) {
+    const zip = await root.JSZip.loadAsync(file);
+    let n = 0;
+    for (const e of Object.values(zip.files)) {
+      const p = e.name.replace(/\\/g, '/').replace(/^\/+/, '');
+      if (e.dir || !p || p.split('/').some(s => s === '..' || s === '')) continue;
+      await store.writeBlob(p, await e.async('blob'));
+      n++;
+    }
+    return n;
+  }
+
+  // ------------------------------------------------------------------ the exported page
+
+  const PAGE = `<!doctype html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<style>
+/*FONTS*/
+:root{--ground:#F1F2F0;--paper:#fff;--ink:#15191E;--soft:#5E6670;--rule:#DADDDA;--azure:#1F4A86;--tint:#E8EEF6;--warn:#8A4310;--warnbg:#F6E6D8}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ground);color:var(--ink);font:15px/1.45 Inter,system-ui,sans-serif}
+.serif{font-family:'EB Garamond',Georgia,serif}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--azure);outline-offset:2px}
+.cover{background:var(--paper);border-bottom:1px solid var(--rule);padding:40px 24px 28px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:6px}
+.cover img{max-width:120px;max-height:140px}
+.cover h1{margin:8px 0 0;font:600 44px/1 'EB Garamond',Georgia,serif}
+.cover .when{font:italic 500 20px 'EB Garamond',Georgia,serif;color:#3E464F}
+.cover .sum{color:var(--soft);font-size:14px}
+.wrap{max-width:1180px;margin:0 auto;padding:20px 20px 60px}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px}
+.search{flex:1 1 240px;height:42px;padding:0 16px;border:1px solid #C9CDC9;border-radius:21px;background:var(--paper)}
+select{height:42px;border:1px solid #C9CDC9;border-radius:21px;background:var(--paper);padding:0 12px}
+.seg{display:flex;padding:3px;border-radius:21px;background:#E3E5E2}
+.seg button{height:36px;padding:0 14px;border:0;border-radius:18px;background:transparent}
+.seg button[aria-pressed=true]{background:var(--paper);font-weight:600}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:16px}
+.chip{height:34px;padding:0 14px;border-radius:17px;border:1px solid #C9CDC9;background:var(--paper)}
+.chip[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
+.count{color:var(--soft);font-size:13px;margin:0 0 12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:14px}
+.card{display:flex;flex-direction:column;background:var(--paper);border:1px solid var(--rule);border-radius:14px;overflow:hidden;text-align:left;padding:0}
+.card .ph{height:160px;display:flex;align-items:center;justify-content:center;border-bottom:1px solid #ECEDEB;position:relative}
+.card .ph img{max-width:88%;max-height:88%;object-fit:contain}
+.card .nm{padding:10px 12px 4px;font:600 17px/1.15 'EB Garamond',Georgia,serif;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.card .mt{padding:0 12px 12px;display:flex;justify-content:space-between;font-size:13px}
+.card .mt b{font-variant-numeric:tabular-nums}
+.muted{color:var(--soft)}
+table{width:100%;border-collapse:collapse;background:var(--paper);border:1px solid var(--rule);border-radius:14px;overflow:hidden}
+th{text-align:left;font-size:12px;color:var(--soft);padding:10px 12px;border-bottom:1px solid var(--rule)}
+td{padding:8px 12px;border-bottom:1px solid #ECEDEB;vertical-align:middle}
+td.n{font:600 17px 'EB Garamond',Georgia,serif}
+td.v,th.v{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.row{cursor:pointer}tr.row:hover{background:#F7F8F6}
+.tablebox{overflow-x:auto}
+.places{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;margin:28px 0 0}
+.places div{background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:12px 14px}
+.places b{display:block;font:600 18px 'EB Garamond',Georgia,serif}
+dialog{border:0;border-radius:16px;padding:0;max-width:760px;width:calc(100% - 24px);max-height:calc(100% - 24px)}
+dialog::backdrop{background:rgba(21,25,30,.55)}
+.dlg{display:flex;flex-direction:column}
+.dlg .top{display:flex;justify-content:space-between;align-items:center;padding:8px 8px 8px 20px;border-bottom:1px solid var(--rule)}
+.close{width:44px;height:44px;border:0;background:transparent;font-size:26px;line-height:1}
+.gal{background:#fff;display:flex;flex-direction:column;align-items:center;padding:12px 0}
+.gal .big{height:340px;max-width:100%;display:flex;align-items:center;justify-content:center}
+.gal .big img{max-height:340px;max-width:100%;object-fit:contain}
+.thumbs{display:flex;gap:8px;padding:10px 16px 0;flex-wrap:wrap}
+.thumbs button{width:56px;height:56px;padding:0;border:1px solid var(--rule);border-radius:9px;background:#fff;overflow:hidden}
+.thumbs button[aria-current=true]{border:2px solid var(--azure)}
+.thumbs img{width:100%;height:100%;object-fit:contain}
+.info{padding:18px 20px 22px;display:flex;flex-direction:column;gap:14px}
+.info h2{margin:0;font:600 30px/1.1 'EB Garamond',Georgia,serif}
+.info .val{font:500 24px 'EB Garamond',Georgia,serif}
+dl{margin:0;display:grid;grid-template-columns:120px 1fr;row-gap:8px}
+dt{color:var(--soft)}dd{margin:0}
+.rc{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--rule);border-radius:12px;background:#fff;text-decoration:none;color:inherit}
+.rc .tag{width:36px;height:44px;border-radius:6px;background:var(--tint);color:var(--azure);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;flex:none}
+.rc.missing .tag{background:var(--warnbg);color:var(--warn)}
+.body{font:18px/1.5 'EB Garamond',Georgia,serif}
+.body img{max-width:100%}
+iframe.pdf{width:100%;height:70vh;border:1px solid var(--rule);border-radius:10px}
+.foot{margin-top:40px;color:var(--soft);font-size:12px;text-align:center}
+@media (max-width:600px){.cover h1{font-size:36px}.gal .big{height:240px}.gal .big img{max-height:240px}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media print{.bar,.chips{display:none}body{background:#fff}.card{break-inside:avoid}}
+</style>
+</head>
+<body>
+<header class="cover" id="cover"></header>
+<main class="wrap">
+  <div class="bar">
+    <input class="search" id="q" type="search" placeholder="Søk i eiendeler" aria-label="Søk">
+    <select id="sort" aria-label="Sortering">
+      <option value="value-desc">Verdi, høyest først</option><option value="value-asc">Verdi, lavest først</option>
+      <option value="name">Navn, A–Å</option><option value="date-desc">Anskaffet, nyeste først</option>
+    </select>
+    <div class="seg" role="group" aria-label="Visning"><button id="vCards" aria-pressed="true">Kort</button><button id="vTable" aria-pressed="false">Tabell</button></div>
+  </div>
+  <div class="chips" id="chips"></div>
+  <p class="count" id="count"></p>
+  <div id="list"></div>
+  <div class="places" id="places"></div>
+  <p class="foot" id="foot"></p>
+</main>
+<dialog id="dlg"></dialog>
+<script>
+const D = /*DATA*/null;
+const $ = s => document.querySelector(s);
+const el = (t, a, ...k) => { const e = document.createElement(t); for (const x in a || {}) { if (x === 'class') e.className = a[x]; else if (x.startsWith('on')) e.addEventListener(x.slice(2), a[x]); else if (a[x] !== null && a[x] !== undefined) e.setAttribute(x, a[x]); } for (const c of k.flat()) if (c !== null && c !== undefined) e.append(c.nodeType ? c : document.createTextNode(c)); return e; };
+const nf = new Intl.NumberFormat('nb-NO', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+const nf2 = new Intl.NumberFormat('nb-NO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const kr = n => n === null || n === undefined ? '–' : (Number.isInteger(n) ? nf.format(n) : nf2.format(n)) + '\\u00a0kr';
+const S = { q: '', place: null, sort: 'value-desc', view: 'cards' };
+const total = D.items.reduce((s, i) => s + (i.value || 0), 0);
+const shield = () => { const s = document.createElement('div'); s.innerHTML = '<svg viewBox="0 0 40 48" width="64" height="77" role="img" aria-label="Våpenskjold"><path d="M2 2h36v20c0 13-8 20-18 24C10 42 2 35 2 22z" fill="#1F4A86"/><path d="M2 30 20 14l18 16" fill="none" stroke="#fff" stroke-width="5"/><path d="M2 2h36v20c0 13-8 20-18 24C10 42 2 35 2 22z" fill="none" stroke="#A27F2A" stroke-width="2"/></svg>'; return s.firstChild; };
+$('#cover').append(D.logo ? el('img', { src: D.logo, alt: '' }) : shield(), el('h1', {}, D.title), el('div', { class: 'when' }, 'eksportert ' + D.stamp), el('div', { class: 'sum' }, D.items.length + ' eiendeler, samlet verdi ' + kr(total)));
+$('#foot').textContent = 'Laget med Inventarium, ' + D.stamp + '.';
+const places = {}; for (const i of D.items) for (const p of i.places) { places[p] = places[p] || { n: 0, v: 0 }; places[p].n++; places[p].v += i.value || 0; }
+function chips() {
+  const c = $('#chips'); c.innerHTML = '';
+  c.append(el('button', { class: 'chip', 'aria-pressed': String(!S.place), onclick: () => { S.place = null; draw(); } }, 'Alle ' + D.items.length));
+  for (const p of Object.keys(places)) c.append(el('button', { class: 'chip', 'aria-pressed': String(S.place === p), onclick: () => { S.place = p; draw(); } }, p + ' ' + places[p].n));
+  const pl = $('#places'); pl.innerHTML = '';
+  for (const p of Object.keys(places)) pl.append(el('div', {}, el('span', { class: 'muted' }, p + ', ' + places[p].n + ' eiendeler'), el('b', {}, kr(places[p].v))));
+}
+const SORT = { 'value-desc': (a, b) => (b.value ?? -1) - (a.value ?? -1), 'value-asc': (a, b) => (a.value ?? 1e15) - (b.value ?? 1e15), name: (a, b) => a.name.localeCompare(b.name, 'nb'), 'date-desc': (a, b) => (b.date || '').localeCompare(a.date || '') };
+function shown() {
+  const q = S.q.toLowerCase().split(/\\s+/).filter(Boolean);
+  return D.items.filter(i => (!S.place || i.places.includes(S.place)) && q.every(w => (i.name + ' ' + i.places.join(' ')).toLowerCase().includes(w))).sort(SORT[S.sort]);
+}
+function draw() {
+  chips();
+  const list = shown(), box = $('#list'); box.innerHTML = '';
+  $('#count').textContent = list.length + ' av ' + D.items.length + ' eiendeler, ' + kr(list.reduce((s, i) => s + (i.value || 0), 0));
+  $('#vCards').setAttribute('aria-pressed', String(S.view === 'cards')); $('#vTable').setAttribute('aria-pressed', String(S.view === 'table'));
+  if (S.view === 'cards') {
+    const g = el('div', { class: 'grid' });
+    for (const i of list) g.append(el('button', { class: 'card', onclick: () => open(i) }, el('span', { class: 'ph' }, i.images[0] ? el('img', { src: i.images[0], alt: '' }) : el('span', { class: 'muted' }, 'Uten bilde')), el('span', { class: 'nm' }, i.name), el('span', { class: 'mt' }, el('b', {}, kr(i.value)), el('span', { class: 'muted' }, i.places.join(', ')))));
+    box.append(g);
+  } else {
+    const t = el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, 'Navn'), el('th', { class: 'v' }, 'Verdi (kr)'), el('th', {}, 'Plassering'), el('th', {}, 'Anskaffet'))));
+    const tb = el('tbody');
+    for (const i of list) tb.append(el('tr', { class: 'row', tabindex: '0', onclick: () => open(i), onkeydown: e => { if (e.key === 'Enter') open(i); } }, el('td', { class: 'n' }, i.name), el('td', { class: 'v' }, i.value === null ? '–' : (Number.isInteger(i.value) ? nf.format(i.value) : nf2.format(i.value))), el('td', {}, i.places.join(', ')), el('td', {}, i.dateText || '–')));
+    t.append(tb); box.append(el('div', { class: 'tablebox' }, t));
+  }
+}
+function pdfUrl(d) { const b = atob(d.split(',')[1]); const u = new Uint8Array(b.length); for (let k = 0; k < b.length; k++) u[k] = b.charCodeAt(k); return URL.createObjectURL(new Blob([u], { type: 'application/pdf' })); }
+function open(i) {
+  const d = $('#dlg'); d.innerHTML = '';
+  let cur = 0;
+  const big = el('div', { class: 'big' });
+  const th = el('div', { class: 'thumbs' });
+  const show = k => { cur = k; big.innerHTML = ''; if (i.images[k]) big.append(el('img', { src: i.images[k], alt: i.name + ', bilde ' + (k + 1) })); [...th.children].forEach((b, n) => b.setAttribute('aria-current', String(n === k))); };
+  i.images.forEach((src, k) => th.append(el('button', { 'aria-label': 'Bilde ' + (k + 1), onclick: () => show(k) }, el('img', { src, alt: '' }))));
+  const rc = el('div', { style: 'display:flex;flex-direction:column;gap:8px' });
+  for (const r of i.receipts) {
+    if (r.kind === 'missing') { rc.append(el('div', { class: 'rc missing' }, el('span', { class: 'tag' }, 'Mangler'), el('span', {}, r.name))); continue; }
+    const view = el('div');
+    const a = el('a', { class: 'rc', href: '#', onclick: e => { e.preventDefault(); if (view.childNodes.length) { view.innerHTML = ''; return; } view.append(r.kind === 'pdf' ? el('iframe', { class: 'pdf', src: pdfUrl(r.data), title: r.name }) : el('img', { src: r.data, alt: r.name, style: 'max-width:100%' })); } }, el('span', { class: 'tag' }, r.kind === 'pdf' ? 'PDF' : 'Bilde'), el('span', {}, r.name));
+    const dl = el('a', { href: r.data, download: r.name, style: 'font-size:13px' }, 'Last ned');
+    rc.append(a, dl, view);
+  }
+  const body = el('div', { class: 'body' }); body.innerHTML = i.body;
+  d.append(el('div', { class: 'dlg' },
+    el('div', { class: 'top' }, el('span', { class: 'muted' }, D.title), el('button', { class: 'close', 'aria-label': 'Lukk', onclick: () => d.close() }, '×')),
+    i.images.length ? el('div', { class: 'gal' }, big, i.images.length > 1 ? th : '') : '',
+    el('div', { class: 'info' }, el('h2', {}, i.name), el('div', { class: 'val' }, kr(i.value)),
+      el('dl', {}, el('dt', {}, 'Plassering'), el('dd', {}, i.places.join(', ') || '–'), el('dt', {}, 'Anskaffet'), el('dd', {}, i.dateText || 'Ikke oppgitt')),
+      i.receipts.length ? el('div', {}, el('div', { class: 'muted', style: 'font-size:13px;margin-bottom:6px' }, 'Kvittering'), rc) : '',
+      i.body.trim() ? body : '')));
+  if (i.images.length) show(0);
+  d.showModal();
+}
+$('#q').addEventListener('input', e => { S.q = e.target.value; draw(); });
+$('#sort').addEventListener('change', e => { S.sort = e.target.value; draw(); });
+$('#vCards').addEventListener('click', () => { S.view = 'cards'; draw(); });
+$('#vTable').addEventListener('click', () => { S.view = 'table'; draw(); });
+draw();
+</` + `script>
+</body>
+</html>`;
+
+  root.Exporter = { html, obsidian, backupZip, restoreZip, shrink, fileStamp };
+})(window);

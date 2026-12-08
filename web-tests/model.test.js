@@ -1,0 +1,106 @@
+// Tests for the page's logic that needs no browser: front matter and the inventory model.
+// Run with: node --test web-tests/
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const FM = require('../app/src/main/assets/web/js/frontmatter.js');
+const M = require('../app/src/main/assets/web/js/model.js');
+
+const SONY = `---
+Plassering:
+  - Fantoft
+Photo: "[[Sony WH-1000XM6.jpeg]]"
+Verdi (kr): 5490
+Anskaffelse: 2025-10-17
+Kvittering/Bankutskrift: "[[Kvittering for Sony.pdf]]"
+tags:
+  - Inventarium
+---
+![[Kvittering for Sony.pdf]]`;
+
+test('reads the properties Obsidian writes', () => {
+  const p = FM.props(FM.parse(SONY));
+  assert.deepEqual(p.Plassering, ['Fantoft']);
+  assert.equal(p.Photo, '[[Sony WH-1000XM6.jpeg]]');
+  assert.equal(p['Verdi (kr)'], 5490);
+  assert.equal(p.Anskaffelse, '2025-10-17');
+  assert.equal(p['Kvittering/Bankutskrift'], '[[Kvittering for Sony.pdf]]');
+  assert.deepEqual(p.tags, ['Inventarium']);
+});
+
+test('writing back without changes keeps the note byte for byte', () => {
+  const doc = FM.parse(SONY);
+  assert.equal(FM.stringify(doc, {}), SONY);
+  assert.equal(FM.stringify(doc, { 'Verdi (kr)': 5490, Plassering: ['Fantoft'] }), SONY);
+});
+
+test('a changed key is rewritten, the rest keeps its lines', () => {
+  const doc = FM.parse(SONY);
+  const out = FM.stringify(doc, { 'Verdi (kr)': 4990.5, Ukjent: undefined, Bilder: ['[[a.jpg]]', '[[b.jpg]]'] });
+  assert.match(out, /Verdi \(kr\): 4990\.5\n/);
+  assert.match(out, /Photo: "\[\[Sony WH-1000XM6\.jpeg\]\]"/);
+  assert.match(out, /Bilder:\n  - "\[\[a\.jpg\]\]"\n  - "\[\[b\.jpg\]\]"\n---/);
+  const back = FM.props(FM.parse(out));
+  assert.deepEqual(back.Bilder, ['[[a.jpg]]', '[[b.jpg]]']);
+});
+
+test('unknown keys and odd lines survive an edit', () => {
+  const src = '---\ncssclasses:\n  - wide\nNote: "a: b"\nVerdi (kr): 1\ntags: [Inventarium, Annet]\n---\nTekst';
+  const out = FM.stringify(FM.parse(src), { 'Verdi (kr)': 2 });
+  assert.equal(out, src.replace('Verdi (kr): 1', 'Verdi (kr): 2'));
+  assert.deepEqual(FM.props(FM.parse(src)).tags, ['Inventarium', 'Annet']);
+});
+
+test('a note without front matter gets one', () => {
+  const out = FM.stringify(FM.parse('Bare tekst'), { tags: ['Inventarium'] });
+  assert.equal(out, '---\ntags:\n  - Inventarium\n---\nBare tekst');
+});
+
+test('links resolve by name anywhere in the vault, as in Obsidian', () => {
+  const idx = M.fileIndex(['Inventarium/Filer/Sony WH-1000XM6.jpeg', 'Inventarium/Inventarium - alle eiendeler/Sony.md', 'Inventarium/Inventarium - alle eiendeler/Byste.png']);
+  assert.equal(idx.resolve('[[Sony WH-1000XM6.jpeg]]'), 'Inventarium/Filer/Sony WH-1000XM6.jpeg');
+  assert.equal(idx.resolve('Byste.png'), 'Inventarium/Inventarium - alle eiendeler/Byste.png');
+  assert.equal(idx.resolve('[[Sony]]'), 'Inventarium/Inventarium - alle eiendeler/Sony.md');
+  assert.equal(idx.resolve('[[Mangler.pdf]]'), null);
+  assert.equal(M.linkTarget('![[Bilde.png|200]]'), 'Bilde.png');
+});
+
+test('an item has its value, places, pictures and receipt', () => {
+  const idx = M.fileIndex(['Inventarium/Filer/Sony WH-1000XM6.jpeg', 'Inventarium/Inventarium - alle eiendeler/Sony WH-1000XM6.md']);
+  const it = M.item('Inventarium/Inventarium - alle eiendeler/Sony WH-1000XM6.md', SONY, idx);
+  assert.equal(it.name, 'Sony WH-1000XM6');
+  assert.equal(it.value, 5490);
+  assert.equal(it.date, '2025-10-17');
+  assert.deepEqual(it.places, ['Fantoft']);
+  assert.equal(it.images[0].path, 'Inventarium/Filer/Sony WH-1000XM6.jpeg');
+  assert.equal(it.receipts[0].path, null);
+  assert.equal(M.item('x.md', '---\ntags:\n  - Annet\n---\n', idx), null);
+});
+
+test('the gallery is written as Bilder, with the first picture as Photo', () => {
+  const idx = M.fileIndex([]);
+  const it = M.item('I/Sony.md', SONY, idx);
+  const out = M.noteText(it, { places: ['Fantoft', 'Lesesalen'], images: ['Sony WH-1000XM6.jpeg', 'Sony 2.jpg'], value: 5490, date: '2025-10-17', receipts: ['Kvittering for Sony.pdf'], body: it.body });
+  const p = FM.props(FM.parse(out));
+  assert.equal(p.Photo, '[[Sony WH-1000XM6.jpeg]]');
+  assert.deepEqual(p.Bilder, ['[[Sony WH-1000XM6.jpeg]]', '[[Sony 2.jpg]]']);
+  assert.deepEqual(p.Plassering, ['Fantoft', 'Lesesalen']);
+  assert.match(out, /Photo: "\[\[Sony WH-1000XM6\.jpeg\]\]"\nVerdi/);
+  const fresh = M.noteText(null, { places: [], images: [], value: null, date: null, receipts: [], body: 'Hei' });
+  assert.equal(fresh, '---\ntags:\n  - Inventarium\n---\nHei');
+});
+
+test('kroner and dates in Norwegian', () => {
+  assert.equal(M.kr(16990), '16 990 kr');
+  assert.equal(M.kr(1341.88), '1 341,88 kr');
+  assert.equal(M.kr(64232.82), '64 232,82 kr');
+  assert.equal(M.dateLong('2025-10-17'), '17. oktober 2025');
+  assert.equal(M.dateShort('2025-10-17'), '17.10.2025');
+  assert.equal(M.stamp(new Date(2026, 11, 8, 14, 12)), '8. desember 2026 kl. 14.12');
+  assert.equal(M.num('1 341,88'), 1341.88);
+});
+
+test('file names are safe and never taken', () => {
+  assert.equal(M.safeName('Hylle: eik/bjørk [2]'), 'Hylle eik bjørk 2');
+  const taken = new Set(['F/Sony.jpg', 'F/Sony 2.jpg']);
+  assert.equal(M.freePath('F', 'Sony.jpg', p => taken.has(p)), 'F/Sony 3.jpg');
+});

@@ -1,0 +1,333 @@
+package no.kianosh.inventarium
+
+import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.provider.MediaStore
+import android.util.Base64
+import android.view.ViewGroup
+import android.webkit.JavascriptInterface
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.ActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.webkit.WebViewAssetLoader
+import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.Executors
+
+/**
+ * One full-screen WebView. The page (assets/web) is the whole app; this class gives it the vault folder,
+ * the file picker and camera, saving of exports and the backup.
+ *
+ * The page is served from https://appassets.androidplatform.net/assets/web/, and the vault's files from
+ * https://appassets.androidplatform.net/vault/<path>, so images and PDFs load like any web file.
+ */
+class MainActivity : ComponentActivity() {
+  private lateinit var web: WebView
+  private var vault: Vault? = null
+  private val io = Executors.newSingleThreadExecutor()
+
+  private var fileCallback: ValueCallback<Array<Uri>>? = null
+  private var cameraUri: Uri? = null
+  private var pendingSave: ByteArray? = null
+
+  private val prefs by lazy { getSharedPreferences("inventarium", MODE_PRIVATE) }
+
+  private val pickVault = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+    val uri = treeResult(r) ?: return@registerForActivityResult emit("vault", JSONObject().put("ok", false))
+    prefs.edit().putString("vault", uri.toString()).apply()
+    vault = Vault(this, uri)
+    io.execute { emit("vault", JSONObject().put("ok", true).put("name", vault?.name())) }
+  }
+
+  private val pickBackupTarget = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+    val uri = treeResult(r) ?: return@registerForActivityResult emit("backupTarget", JSONObject().put("ok", false))
+    io.execute {
+      val name = Vault(this, uri).name()
+      Backup.setTarget(this, uri, name)
+      emit("backupTarget", JSONObject().put("ok", true).put("name", name))
+    }
+  }
+
+  private val pickRestore = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+    val uri = r.data?.data
+    val v = vault
+    if (r.resultCode != RESULT_OK || uri == null || v == null) return@registerForActivityResult emit("restore", JSONObject().put("ok", false))
+    io.execute {
+      val res = runCatching { Backup.restore(this, v, uri) }.getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "Feil") }
+      emit("restore", res)
+    }
+  }
+
+  private val saveDocument = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+    val uri = r.data?.data
+    val bytes = pendingSave
+    pendingSave = null
+    if (r.resultCode != RESULT_OK || uri == null || bytes == null) return@registerForActivityResult emit("saved", JSONObject().put("ok", false))
+    io.execute {
+      val ok = runCatching { contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) } != null }.getOrDefault(false)
+      emit("saved", JSONObject().put("ok", ok))
+    }
+  }
+
+  private val chooseFiles = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r -> deliverFiles(r) }
+
+  @SuppressLint("SetJavaScriptEnabled")
+  override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+    WindowCompat.setDecorFitsSystemWindows(window, false)
+    prefs.getString("vault", null)?.let { s ->
+      val uri = Uri.parse(s)
+      // The permission may have been taken back (folder deleted, app data cleared on another device).
+      if (contentResolver.persistedUriPermissions.any { it.uri == uri && it.isWritePermission }) vault = Vault(this, uri)
+    }
+
+    val frame = FrameLayout(this)
+    frame.setBackgroundColor(0xFFF1F2F0.toInt())
+    web = WebView(this)
+    frame.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    setContentView(frame)
+    ViewCompat.setOnApplyWindowInsetsListener(frame) { v, insets ->
+      val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime() or WindowInsetsCompat.Type.displayCutout())
+      v.setPadding(b.left, b.top, b.right, b.bottom)
+      WindowInsetsCompat.CONSUMED
+    }
+
+    val loader = WebViewAssetLoader.Builder()
+      .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+      .addPathHandler("/vault/") { path -> serveVaultFile(path) }
+      .build()
+
+    web.settings.apply {
+      javaScriptEnabled = true
+      domStorageEnabled = true
+      allowFileAccess = false
+      allowContentAccess = false
+      setSupportZoom(false)
+      mediaPlaybackRequiresUserGesture = true
+    }
+    web.webViewClient = object : WebViewClient() {
+      override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+        loader.shouldInterceptRequest(request.url)
+
+      override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+        if (request.url.host == "appassets.androidplatform.net") return false
+        // Links out of the app open in the browser.
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, request.url)) }
+        return true
+      }
+    }
+    web.webChromeClient = object : WebChromeClient() {
+      override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean =
+        showFileChooser(callback, params)
+    }
+    web.addJavascriptInterface(Bridge(), "InvNative")
+
+    onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+      override fun handleOnBackPressed() {
+        web.evaluateJavascript("(window.inv && inv.back && inv.back()) ? 'yes' : 'no'") { handled ->
+          if (handled?.contains("yes") != true) finish()
+        }
+      }
+    })
+
+    if (savedInstanceState != null) web.restoreState(savedInstanceState)
+    else web.loadUrl("https://appassets.androidplatform.net/assets/web/index.html")
+  }
+
+  override fun onSaveInstanceState(outState: Bundle) {
+    super.onSaveInstanceState(outState)
+    web.saveState(outState)
+  }
+
+  private fun serveVaultFile(rawPath: String): WebResourceResponse? {
+    val v = vault ?: return null
+    // The loader hands over the URL's path already decoded.
+    val path = rawPath
+    val stream = runCatching { v.open(path) }.getOrNull() ?: return WebResourceResponse("text/plain", "utf-8", 404, "Not found", emptyMap(), null)
+    val mime = Vault.mimeOf(path)
+    return WebResourceResponse(mime, if (mime.startsWith("text/")) "utf-8" else null, 200, "OK", mapOf("Cache-Control" to "no-store"), stream)
+  }
+
+  private fun treeResult(r: ActivityResult): Uri? {
+    val uri = r.data?.data ?: return null
+    if (r.resultCode != RESULT_OK) return null
+    contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+    return uri
+  }
+
+  private fun openTree(launcher: androidx.activity.result.ActivityResultLauncher<Intent>) {
+    val i = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
+      Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+    )
+    launcher.launch(i)
+  }
+
+  /** Sends an event to the page: window.invNative.emit(name, data). */
+  private fun emit(event: String, data: JSONObject) {
+    val js = "window.invNative && window.invNative.emit(${JSONObject.quote(event)}, $data)"
+    web.post { web.evaluateJavascript(js, null) }
+  }
+
+  // ------------------------------------------------------------------ file picker and camera
+
+  private fun showFileChooser(callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams): Boolean {
+    fileCallback?.onReceiveValue(null)
+    fileCallback = callback
+    cameraUri = null
+    val accept = params.acceptTypes.flatMap { it.split(',') }.map { it.trim() }.filter { it.isNotEmpty() }
+    val wantsImages = accept.isEmpty() || accept.any { it.startsWith("image") }
+
+    val camera = if (wantsImages) cameraIntent() else null
+    if (params.isCaptureEnabled && camera != null) {
+      return launchChooser(camera)
+    }
+    val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+      addCategory(Intent.CATEGORY_OPENABLE)
+      type = "*/*"
+      if (accept.isNotEmpty()) putExtra(Intent.EXTRA_MIME_TYPES, accept.map { if (it.startsWith(".")) "application/octet-stream" else it }.toTypedArray())
+      putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE)
+    }
+    return launchChooser(pick)
+  }
+
+  private fun launchChooser(intent: Intent): Boolean = try {
+    chooseFiles.launch(intent); true
+  } catch (_: ActivityNotFoundException) {
+    fileCallback?.onReceiveValue(null); fileCallback = null; false
+  }
+
+  private fun cameraIntent(): Intent? {
+    val dir = File(cacheDir, "camera").apply { mkdirs() }
+    dir.listFiles()?.forEach { if (System.currentTimeMillis() - it.lastModified() > 86_400_000) it.delete() }
+    val file = File(dir, "bilde-${System.currentTimeMillis()}.jpg")
+    val uri = FileProvider.getUriForFile(this, "$packageName.files", file)
+    cameraUri = uri
+    return Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, uri)
+      .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+  }
+
+  private fun deliverFiles(r: ActivityResult) {
+    val cb = fileCallback ?: return
+    fileCallback = null
+    val uris = ArrayList<Uri>()
+    if (r.resultCode == RESULT_OK) {
+      val data = r.data
+      val clip = data?.clipData
+      if (clip != null) for (i in 0 until clip.itemCount) uris.add(clip.getItemAt(i).uri)
+      else data?.data?.let { uris.add(it) }
+      if (uris.isEmpty()) cameraUri?.let { uris.add(it) }
+    }
+    cb.onReceiveValue(if (uris.isEmpty()) null else uris.toTypedArray())
+  }
+
+  // ------------------------------------------------------------------ the page's bridge
+
+  inner class Bridge {
+    private fun err(e: Throwable) = JSONObject().put("ok", false).put("error", e.message ?: e.javaClass.simpleName).toString()
+    private fun ok() = JSONObject().put("ok", true).toString()
+
+    @JavascriptInterface
+    fun info(): String = JSONObject()
+      .put("platform", "android")
+      .put("version", BuildConfig.VERSION_NAME)
+      .put("vault", vault?.let { runCatching { it.name() }.getOrNull() } ?: JSONObject.NULL)
+      .toString()
+
+    @JavascriptInterface
+    fun pickVault() { runOnUiThread { openTree(pickVault) } }
+
+    @JavascriptInterface
+    fun list(): String = try {
+      val v = vault ?: throw IllegalStateException("Ingen mappe valgt")
+      JSONObject().put("ok", true).put("files", org.json.JSONArray(v.listJson(setOf(".trash", ".git", ".obsidian")))).toString()
+    } catch (e: Exception) { err(e) }
+
+    @JavascriptInterface
+    fun writeText(path: String, text: String): String = try {
+      (vault ?: throw IllegalStateException("Ingen mappe valgt")).writeBytes(path, text.toByteArray(Charsets.UTF_8)); ok()
+    } catch (e: Exception) { err(e) }
+
+    @JavascriptInterface
+    fun writeBase64(path: String, b64: String): String = try {
+      (vault ?: throw IllegalStateException("Ingen mappe valgt")).writeBytes(path, Base64.decode(b64, Base64.DEFAULT)); ok()
+    } catch (e: Exception) { err(e) }
+
+    @JavascriptInterface
+    fun exists(path: String): Boolean = vault?.exists(path) ?: false
+
+    @JavascriptInterface
+    fun trash(path: String): String = try {
+      JSONObject().put("ok", true).put("path", (vault ?: throw IllegalStateException("Ingen mappe valgt")).trash(path)).toString()
+    } catch (e: Exception) { err(e) }
+
+    @JavascriptInterface
+    fun rename(path: String, newName: String): String = try {
+      JSONObject().put("ok", true).put("path", (vault ?: throw IllegalStateException("Ingen mappe valgt")).rename(path, newName)).toString()
+    } catch (e: Exception) { err(e) }
+
+    /** Asks where to save a file (an export), then writes it there. Answers with the "saved" event. */
+    @JavascriptInterface
+    fun saveFile(name: String, mime: String, b64: String) {
+      pendingSave = Base64.decode(b64, Base64.DEFAULT)
+      val i = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(mime).putExtra(Intent.EXTRA_TITLE, name)
+      runOnUiThread { saveDocument.launch(i) }
+    }
+
+    /** Opens a file of the vault (a receipt) in another app, such as a PDF reader. */
+    @JavascriptInterface
+    fun openExternally(path: String) {
+      val v = vault ?: return
+      io.execute {
+        try {
+          val bytes = v.readBytes(path) ?: return@execute
+          val dir = File(cacheDir, "camera").apply { mkdirs() }
+          val f = File(dir, path.substringAfterLast('/'))
+          f.writeBytes(bytes)
+          val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.files", f)
+          val i = Intent(Intent.ACTION_VIEW).setDataAndType(uri, Vault.mimeOf(path)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+          runOnUiThread { runCatching { startActivity(Intent.createChooser(i, null)) } }
+        } catch (_: Exception) { }
+      }
+    }
+
+    @JavascriptInterface
+    fun backupConfig(): String = Backup.configJson(this@MainActivity)
+
+    @JavascriptInterface
+    fun setBackupConfig(json: String): String = try { Backup.setConfig(this@MainActivity, json); ok() } catch (e: Exception) { err(e) }
+
+    @JavascriptInterface
+    fun pickBackupTarget() { runOnUiThread { openTree(pickBackupTarget) } }
+
+    @JavascriptInterface
+    fun backupNow() {
+      val v = vault ?: return emit("backup", JSONObject().put("ok", false).put("error", "Ingen mappe valgt"))
+      io.execute {
+        val r = runCatching { Backup.run(this@MainActivity, v) }.getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "Feil") }
+        emit("backup", r)
+      }
+    }
+
+    @JavascriptInterface
+    fun restore() {
+      val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip")
+        .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+      runOnUiThread { pickRestore.launch(i) }
+    }
+  }
+}

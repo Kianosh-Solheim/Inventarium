@@ -1,0 +1,209 @@
+/* Inventarium — where the vault's files are read and written.
+ *
+ * AndroidStore: the app's own folder access (window.InvNative); files load from /vault/<path>.
+ * BrowserStore: Chrome or Edge on a computer, through the File System Access API.
+ * MemoryStore:  files held in memory, for the tests.
+ * All three answer the same calls, so the rest of the page does not know which one it has.
+ */
+(function (root) {
+  'use strict';
+
+  const encodePath = p => String(p).split('/').map(encodeURIComponent).join('/');
+
+  function blobToBase64(blob) {
+    return new Promise((res, rej) => {
+      const r = new FileReader();
+      r.onload = () => res(String(r.result).replace(/^data:[^,]*,/, ''));
+      r.onerror = () => rej(r.error);
+      r.readAsDataURL(blob);
+    });
+  }
+
+  function mimeOf(path) {
+    const e = (/\.([^./]+)$/.exec(path) || [])[1];
+    return ({
+      md: 'text/markdown', base: 'text/plain', txt: 'text/plain', json: 'application/json', png: 'image/png',
+      jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', avif: 'image/avif',
+      svg: 'image/svg+xml', pdf: 'application/pdf', zip: 'application/zip',
+    })[(e || '').toLowerCase()] || 'application/octet-stream';
+  }
+
+  /** Downloads a blob in a browser. */
+  function download(name, blob) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+
+  // ------------------------------------------------------------------ Android
+
+  function AndroidStore() {
+    const N = root.InvNative;
+    const waiting = {};
+    root.invNative = {
+      emit(name, data) { const w = waiting[name]; delete waiting[name]; if (w) w(data); else if (root.inv && root.inv.onNative) root.inv.onNative(name, data); },
+    };
+    const wait = name => new Promise(res => { waiting[name] = res; });
+    const check = s => { const o = JSON.parse(s); if (!o.ok) throw new Error(o.error || 'Feil'); return o; };
+    const base = 'https://appassets.androidplatform.net/vault/';
+    return {
+      kind: 'android',
+      info() { return JSON.parse(N.info()); },
+      async pick() { const p = wait('vault'); N.pickVault(); return p; },
+      async list() { return check(N.list()).files; },
+      url(path, v) { return base + encodePath(path) + (v ? '?v=' + v : ''); },
+      async readText(path) { const r = await fetch(base + encodePath(path), { cache: 'no-store' }); if (!r.ok) throw new Error('Fant ikke ' + path); return r.text(); },
+      async readBlob(path) { const r = await fetch(base + encodePath(path), { cache: 'no-store' }); if (!r.ok) throw new Error('Fant ikke ' + path); return r.blob(); },
+      async writeText(path, text) { check(N.writeText(path, text)); },
+      async writeBlob(path, blob) { check(N.writeBase64(path, await blobToBase64(blob))); },
+      async exists(path) { return N.exists(path); },
+      async trash(path) { return check(N.trash(path)).path; },
+      async rename(path, name) { return check(N.rename(path, name)).path; },
+      async save(name, mime, blob) { const p = wait('saved'); N.saveFile(name, mime, await blobToBase64(blob)); return p; },
+      openExternally(path) { N.openExternally(path); },
+      backup: {
+        native: true,
+        config() { return JSON.parse(N.backupConfig()); },
+        setConfig(c) { check(N.setBackupConfig(JSON.stringify(c))); },
+        async pickTarget() { const p = wait('backupTarget'); N.pickBackupTarget(); return p; },
+        async run() { const p = wait('backup'); N.backupNow(); return p; },
+        async restore() { const p = wait('restore'); N.restore(); return p; },
+      },
+    };
+  }
+
+  // ------------------------------------------------------------------ Chrome / Edge on a computer
+
+  const DB = 'inventarium', OS = 'handles';
+  function idb(mode, fn) {
+    return new Promise((res, rej) => {
+      const open = indexedDB.open(DB, 1);
+      open.onupgradeneeded = () => open.result.createObjectStore(OS);
+      open.onerror = () => rej(open.error);
+      open.onsuccess = () => {
+        const tx = open.result.transaction(OS, mode);
+        const req = fn(tx.objectStore(OS));
+        req.onsuccess = () => res(req.result);
+        req.onerror = () => rej(req.error);
+      };
+    });
+  }
+
+  function BrowserStore() {
+    let rootDir = null;
+    const urls = new Map();
+    const SKIP = new Set(['.trash', '.git', '.obsidian']);
+
+    async function dirOf(path, create) {
+      const parts = path.split('/'); parts.pop();
+      let d = rootDir;
+      for (const p of parts) d = await d.getDirectoryHandle(p, { create: !!create });
+      return d;
+    }
+    async function fileHandle(path, create) {
+      const d = await dirOf(path, create);
+      return d.getFileHandle(path.split('/').pop(), { create: !!create });
+    }
+    async function walk(dir, prefix, out) {
+      for await (const [name, h] of dir.entries()) {
+        const p = prefix ? prefix + '/' + name : name;
+        if (h.kind === 'directory') { if (!(prefix === '' && SKIP.has(name))) await walk(h, p, out); }
+        else { const f = await h.getFile(); out.push({ p, s: f.size, m: f.lastModified }); }
+      }
+    }
+    async function writeBlob(path, blob) {
+      const h = await fileHandle(path, true);
+      const w = await h.createWritable();
+      await w.write(blob); await w.close();
+      const old = urls.get(path); if (old) { URL.revokeObjectURL(old); urls.delete(path); }
+    }
+    async function exists(path) { try { await fileHandle(path, false); return true; } catch (_) { return false; } }
+    async function readBlob(path) { return (await fileHandle(path, false)).getFile(); }
+
+    const supported = typeof root.showDirectoryPicker === 'function';
+    return {
+      kind: 'browser',
+      supported,
+      info() { return { platform: 'browser', vault: rootDir ? rootDir.name : null }; },
+      /** Opens the folder chosen last time, when the browser still allows it without asking. */
+      async restore(ask) {
+        if (!supported) return false;
+        const h = await idb('readonly', s => s.get('vault')).catch(() => null);
+        if (!h) return false;
+        let perm = await h.queryPermission({ mode: 'readwrite' });
+        if (perm !== 'granted' && ask) perm = await h.requestPermission({ mode: 'readwrite' });
+        if (perm !== 'granted') return h.name;
+        rootDir = h; return true;
+      },
+      async pick() {
+        const h = await root.showDirectoryPicker({ id: 'inventarium', mode: 'readwrite' });
+        rootDir = h;
+        await idb('readwrite', s => s.put(h, 'vault')).catch(() => {});
+        return { ok: true, name: h.name };
+      },
+      async list() { const out = []; await walk(rootDir, '', out); return out; },
+      url(path) { return urls.get(path) || null; },
+      async urlAsync(path) {
+        if (urls.has(path)) return urls.get(path);
+        const u = URL.createObjectURL(await readBlob(path));
+        urls.set(path, u); return u;
+      },
+      async readText(path) { return (await readBlob(path)).text(); },
+      readBlob,
+      async writeText(path, text) { await writeBlob(path, new Blob([text], { type: 'text/plain' })); },
+      writeBlob,
+      exists,
+      async trash(path) {
+        const blob = await readBlob(path);
+        const name = path.split('/').pop();
+        let target = '.trash/' + name, n = 1;
+        while (await exists(target)) { n++; target = '.trash/' + name.replace(/(\.[^.]+)?$/, ' ' + n + '$1'); }
+        await writeBlob(target, blob);
+        await (await dirOf(path)).removeEntry(name);
+        return target;
+      },
+      async rename(path, newName) {
+        const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+        const target = (dir ? dir + '/' : '') + newName;
+        if (target === path) return path;
+        if (await exists(target)) throw new Error('Det finnes allerede en fil som heter ' + newName);
+        await writeBlob(target, await readBlob(path));
+        await (await dirOf(path)).removeEntry(path.split('/').pop());
+        return target;
+      },
+      async save(name, mime, blob) { download(name, blob); return { ok: true }; },
+      openExternally(path) { this.urlAsync(path).then(u => root.open(u, '_blank')); },
+      backup: { native: false },
+    };
+  }
+
+  // ------------------------------------------------------------------ tests
+
+  function MemoryStore(files) {
+    const F = new Map(Object.entries(files || {}).map(([p, v]) => [p, v instanceof Blob ? v : new Blob([v], { type: mimeOf(p) })]));
+    const urls = new Map();
+    const saved = [];
+    return {
+      kind: 'memory', files: F, saved,
+      info() { return { platform: 'memory', vault: 'Testhvelv' }; },
+      async pick() { return { ok: true, name: 'Testhvelv' }; },
+      async list() { return [...F.entries()].filter(([p]) => !p.startsWith('.trash/')).map(([p, b]) => ({ p, s: b.size, m: 0 })); },
+      url(path) { if (!F.has(path)) return null; if (!urls.has(path)) urls.set(path, URL.createObjectURL(F.get(path))); return urls.get(path); },
+      async urlAsync(path) { return this.url(path); },
+      async readText(path) { if (!F.has(path)) throw new Error('Fant ikke ' + path); return F.get(path).text(); },
+      async readBlob(path) { if (!F.has(path)) throw new Error('Fant ikke ' + path); return F.get(path); },
+      async writeText(path, text) { F.set(path, new Blob([text], { type: mimeOf(path) })); urls.delete(path); },
+      async writeBlob(path, blob) { F.set(path, blob); urls.delete(path); },
+      async exists(path) { return F.has(path); },
+      async trash(path) { const t = '.trash/' + path.split('/').pop(); F.set(t, F.get(path)); F.delete(path); return t; },
+      async rename(path, name) { const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : ''; F.set(dir + name, F.get(path)); F.delete(path); return dir + name; },
+      async save(name, mime, blob) { saved.push({ name, mime, blob }); return { ok: true }; },
+      openExternally() {},
+      backup: { native: false },
+    };
+  }
+
+  root.Stores = { AndroidStore, BrowserStore, MemoryStore, mimeOf, download, blobToBase64 };
+})(window);
