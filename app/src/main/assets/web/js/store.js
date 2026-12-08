@@ -71,6 +71,13 @@
         async run() { const p = wait('backup'); N.backupNow(); return p; },
         async restore() { const p = wait('restore'); N.restore(); return p; },
       },
+      // Updates from GitHub releases. Progress arrives through inv.onNative('update', …).
+      update: N.updateConfig ? {
+        config() { return JSON.parse(N.updateConfig()); },
+        setConfig(c) { check(N.setUpdateConfig(JSON.stringify(c))); },
+        async check() { const p = wait('updateCheck'); N.checkUpdate(); return p; },
+        install() { N.installUpdate(); },
+      } : null,
     };
   }
 

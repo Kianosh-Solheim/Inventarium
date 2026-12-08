@@ -13,6 +13,8 @@ android {
     // GitHub builds set these (see .github/workflows/release.yml); local builds stay 1 / "1.0".
     versionCode = (System.getenv("APP_VERSION_CODE") ?: "1").toInt()
     versionName = System.getenv("APP_VERSION_NAME") ?: "1.0"
+    // Where the app looks for updates: the releases of this GitHub repository.
+    buildConfigField("String", "UPDATE_REPO", "\"${System.getenv("GITHUB_REPOSITORY") ?: "Kianosh-Solheim/inventarium"}\"")
   }
 
   signingConfigs {

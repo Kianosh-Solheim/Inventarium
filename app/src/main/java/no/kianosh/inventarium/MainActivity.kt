@@ -4,7 +4,9 @@ import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.provider.MediaStore
 import android.util.Base64
 import android.view.ViewGroup
@@ -145,8 +147,19 @@ class MainActivity : ComponentActivity() {
       }
     })
 
+    Updater.listener = { emit("update", it) }
+    Updater.schedule(this)
+
     if (savedInstanceState != null) web.restoreState(savedInstanceState)
     else web.loadUrl("https://appassets.androidplatform.net/assets/web/index.html")
+  }
+
+  override fun onResume() { super.onResume(); Updater.foreground = true }
+  override fun onPause() { super.onPause(); Updater.foreground = false }
+
+  override fun onDestroy() {
+    if (Updater.listener != null) Updater.listener = null
+    super.onDestroy()
   }
 
   override fun onSaveInstanceState(outState: Bundle) {
@@ -321,6 +334,40 @@ class MainActivity : ComponentActivity() {
         val r = runCatching { Backup.run(this@MainActivity, v) }.getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "Feil") }
         emit("backup", r)
       }
+    }
+
+    @JavascriptInterface
+    fun updateConfig(): String = Updater.configJson(this@MainActivity)
+
+    @JavascriptInterface
+    fun setUpdateConfig(json: String): String = try { Updater.setConfig(this@MainActivity, json); ok() } catch (e: Exception) { err(e) }
+
+    /** Looks for a newer release. Answers with the "updateCheck" event. */
+    @JavascriptInterface
+    fun checkUpdate() {
+      io.execute {
+        emit("updateCheck", runCatching { Updater.check(this@MainActivity) }.getOrElse { JSONObject().put("ok", false).put("error", netError(it)) })
+      }
+    }
+
+    /** Downloads and installs the newer release. Progress comes as "update" events. */
+    @JavascriptInterface
+    fun installUpdate() {
+      if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+        // Android asks once whether this app may install apps; the page tries again when the user is back.
+        emit("update", JSONObject().put("state", "allow"))
+        runOnUiThread { runCatching { startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))) } }
+        return
+      }
+      io.execute {
+        runCatching { Updater.downloadAndInstall(this@MainActivity) }
+          .onFailure { emit("update", JSONObject().put("state", "error").put("error", netError(it))) }
+      }
+    }
+
+    private fun netError(e: Throwable): String = when (e) {
+      is java.net.UnknownHostException, is java.net.ConnectException, is java.net.SocketTimeoutException -> "Ingen nettforbindelse"
+      else -> e.message ?: e.javaClass.simpleName
     }
 
     @JavascriptInterface

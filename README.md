@@ -42,7 +42,7 @@ GitHub Actions bygger appen ved hver push til `main`.
 
 1. Uten signeringsnøkkel lages en test-APK (signert med en debug-nøkkel). Den ligger under
    *Actions → siste kjøring → Artifacts* og kan installeres direkte.
-2. For ordentlige versjoner som Obtainium kan oppdatere, legg inn tre secrets under
+2. For ordentlige versjoner som appen kan oppdatere selv, legg inn tre secrets under
    *Settings → Secrets and variables → Actions*: `KEYSTORE_BASE64`, `STORE_PASSWORD` og `KEY_PASSWORD`.
    Lag nøkkelen slik, og ta vare på `.jks`-filen og passordene:
 
@@ -53,6 +53,17 @@ GitHub Actions bygger appen ved hver push til `main`.
 
    Da lages en GitHub Release med `Inventarium-<versjon>.apk` og `Inventarium-web-<versjon>.zip`.
    Test-APK-en og den signerte appen har ulik signatur, så avinstaller test-versjonen før du installerer den signerte.
+
+### Oppdateringer i appen
+
+Appen ser selv etter nye versjoner blant utgivelsene i dette repoet (én gang om dagen, og når den åpnes),
+og kan slås av under *Innstillinger → Oppdateringer*. Det er det eneste appen bruker nettet til.
+
+- Den nye APK-en lastes ned, og appen sjekker at den er signert med samme nøkkel som appen som er installert.
+- Første gang spør Android om Inventarium får installere apper, og du bekrefter installasjonen.
+- Fra Android 12 går senere oppdateringer uten spørsmål, så lenge appen er lukket. Er appen åpen,
+  vises «Versjon X er klar» med en knapp, så ingenting lukkes midt i en redigering.
+- Bare signerte utgivelser (punkt 2) kan installeres slik. Test-APK-er fra Artifacts oppdateres ikke.
 
 ## På datamaskinen
 

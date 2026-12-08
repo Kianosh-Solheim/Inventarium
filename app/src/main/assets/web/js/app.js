@@ -150,8 +150,48 @@
       if (r.kind === 'e') go('i', r.arg); else go('');
       return true;
     },
-    onNative() {},
+    onNative(name, data) { if (name === 'update') onUpdate(data); },
   };
+
+  // ------------------------------------------------------------------ updates (Android)
+
+  /** The bar that offers a new version. One at a time; "Senere" hides it until the next start. */
+  function updateBar(version) {
+    document.querySelector('.updbar')?.remove();
+    if (S.updateDismissed) return;
+    const bar = h('div', { class: 'updbar', role: 'status' },
+      h('span', {}, 'Versjon ' + version + ' er klar.'),
+      h('button', { class: 'btn small ghost', onclick: () => { S.updateDismissed = true; bar.remove(); } }, 'Senere'),
+      h('button', { class: 'btn small primary', onclick: () => installUpdate() }, 'Installer'));
+    document.body.append(bar);
+  }
+
+  async function installUpdate() {
+    if (S.draft && !await ask('Appen starter på nytt under installasjonen. Endringer som ikke er lagret går tapt.', 'Installer')) return;
+    document.querySelector('.updbar')?.remove();
+    S.store.update.install();
+  }
+
+  function onUpdate(d) {
+    S.update = d;
+    if (d.state === 'downloading') toast('Laster ned versjon ' + d.version + ' …');
+    else if (d.state === 'installing') toast('Installerer versjon ' + d.version + ' …');
+    else if (d.state === 'allow') toast('Slå på «Tillat fra denne kilden» for Inventarium, og trykk Installer igjen.');
+    else if (d.state === 'error') toast('Oppdatering: ' + d.error);
+    if (route().kind === 'innstillinger') render();
+  }
+
+  async function checkUpdateOnStart() {
+    const U = S.store.update;
+    if (!U) return;
+    const c = U.config();
+    if (c.updatedFrom) { toast('Oppdatert til versjon ' + c.current); U.setConfig({ seenUpdated: true }); }
+    if (!c.auto) return;
+    if (c.available) { updateBar(c.available); return; }
+    if (Date.now() - c.last < 12 * 3600e3) return;
+    const r = await U.check().catch(() => null);
+    if (r && r.ok && r.state === 'available') updateBar(r.version);
+  }
 
   // ------------------------------------------------------------------ rendering
 
@@ -744,6 +784,35 @@
         } }, 'Last ned backup'),
         h('button', { class: 'btn', onclick: () => restoreInput.click() }, 'Gjenopprett')), restoreInput, status);
     }
+    const U = S.store.update;
+    if (U) {
+      const c = U.config();
+      const ust = h('p', { class: 'progress', role: 'status' });
+      const st = S.update && S.update.state;
+      if (st === 'downloading') ust.textContent = 'Laster ned versjon ' + S.update.version + ' …';
+      else if (st === 'installing' || st === 'confirm') ust.textContent = 'Installerer versjon ' + S.update.version + ' …';
+      else if (st === 'error') ust.textContent = 'Feil: ' + S.update.error;
+      const yesNo = (cur, key) => h('div', { class: 'seg', role: 'radiogroup' }, [[true, 'På'], [false, 'Av']].map(([v, t]) => h('button', { role: 'radio', 'aria-checked': String(cur === v), 'aria-pressed': String(cur === v), onclick: () => { U.setConfig({ [key]: v }); render(); } }, t)));
+      page.append(h('h2', { class: 'sec' }, 'Oppdateringer'), h('div', { class: 'box' },
+        h('div', { class: 'row' }, h('span', {}, 'Versjon'), h('span', { class: 'v' }, c.current)),
+        h('div', { class: 'row' }, h('span', {}, 'Se etter nye versjoner'), yesNo(c.auto, 'auto')),
+        c.auto ? h('div', { class: 'row' }, h('span', {}, 'Installer av seg selv'), yesNo(c.install, 'install')) : null));
+      page.append(h('p', { class: 'hint' },
+        c.auto ? 'Appen ser etter nye versjoner på GitHub én gang om dagen når telefonen er på nett.' + (c.install ? ' Nye versjoner installeres mens appen er lukket.' : '') : 'Appen bruker ikke nettet.',
+        c.last ? ' Sist sjekket ' + M.stamp(new Date(c.last)) + '.' : ''));
+      const actions = h('div', { class: 'two' },
+        h('button', { class: 'btn', onclick: async e => {
+          e.target.disabled = true; ust.textContent = 'Ser etter oppdatering …';
+          const r = await U.check();
+          if (!r.ok) ust.textContent = 'Feil: ' + r.error;
+          else if (r.state === 'available') { ust.textContent = 'Versjon ' + r.version + ' er tilgjengelig.'; render(); return; }
+          else ust.textContent = 'Du har nyeste versjon.';
+          e.target.disabled = false;
+        } }, 'Se etter oppdatering'),
+        c.available ? h('button', { class: 'btn primary', onclick: () => installUpdate() }, 'Installer ' + c.available) : null);
+      page.append(actions, ust);
+    }
+
     const info = S.store.info();
     page.append(h('p', { class: 'hint', style: 'margin-top:12px' }, 'Inventarium' + (info.version ? ' ' + info.version : '') + '. Slettede eiendeler ligger i mappen .trash i hvelvet.'));
     return page;
@@ -764,6 +833,7 @@
     render();
     window.addEventListener('hashchange', () => { if (route().kind !== 'e' && route().kind !== 'ny') S.draft = null; render(); window.scrollTo(0, 0); });
     wide.addEventListener('change', render);
+    checkUpdateOnStart();
     document.addEventListener('visibilitychange', async () => {
       // Back in the app: files may have changed in Obsidian meanwhile.
       if (document.visibilityState === 'visible' && !S.draft && (S.store.info().vault)) { await load(); render(); }
