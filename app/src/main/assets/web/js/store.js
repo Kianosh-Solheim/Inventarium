@@ -65,6 +65,10 @@
       async rename(path, name) { return check(N.rename(path, name)).path; },
       async save(name, mime, blob) { const p = wait('saved'); N.saveFile(name, mime, await blobToBase64(blob)); return p; },
       openExternally(path) { N.openExternally(path); },
+      scan: N.scanBarcode ? async () => { const p = wait('barcode'); N.scanBarcode(); return p; } : null,
+      async lookup(code) { const p = wait('lookup'); N.lookupBarcode(code); return p; },
+      print: N.printHtml ? (html, title) => { N.printHtml(html, title); } : null,
+      askNotifications() { if (N.ensureNotifications) N.ensureNotifications(); },
       backup: {
         native: true,
         config() { return JSON.parse(N.backupConfig()); },
@@ -191,6 +195,7 @@
       },
       async save(name, mime, blob) { download(name, blob); return { ok: true }; },
       openExternally(path) { this.urlAsync(path).then(u => root.open(u, '_blank')); },
+      lookup: webLookup,
       backup: { native: false },
     };
   }
@@ -242,8 +247,26 @@
       async rename(path, name) { return (await post('rename', { path, name })).path; },
       async save(name, mime, blob) { download(name, blob); return { ok: true }; },
       openExternally(path) { root.open(this.url(path), '_blank'); },
+      async lookup(code) { try { return await api('lookup?code=' + encodeURIComponent(code)); } catch (e) { return { ok: false, error: e.message }; } },
       backup: { native: false },
     };
+  }
+
+  /** Looks a barcode up straight from the browser (a computer with the vault folder open). */
+  async function webLookup(code) {
+    try {
+      const r = await fetch('https://api.upcitemdb.com/prod/trial/lookup?upc=' + encodeURIComponent(code));
+      if (r.status === 429) return { ok: false, error: 'Dagens grense for oppslag er nådd.' };
+      const o = await r.json();
+      const it = o.items && o.items[0];
+      if (it && it.title) return { ok: true, found: true, name: it.title, brand: it.brand || '', source: 'UPCitemdb' };
+    } catch (_) {}
+    try {
+      const r = await fetch('https://world.openproductsfacts.org/api/v2/product/' + encodeURIComponent(code) + '.json?fields=product_name,brands');
+      const o = await r.json();
+      if (o.status === 1 && o.product && o.product.product_name) return { ok: true, found: true, name: o.product.product_name, brand: o.product.brands || '', source: 'Open Products Facts' };
+      return { ok: true, found: false };
+    } catch (e) { return { ok: false, error: 'Ingen nettforbindelse, eller nettleseren stoppet oppslaget.' }; }
   }
 
   // ------------------------------------------------------------------ tests

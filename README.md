@@ -28,6 +28,26 @@ Markdown-notat med taggen `Inventarium`, og appen leser og skriver de samme file
 Felt appen ikke kjenner, blir stående urørt. Nye bilder og kvitteringer legges i mappen der vedleggene
 allerede ligger (i dag `Inventarium/Filer`). Navn og logo for samlingen lagres i `.inventarium/` i hvelvet.
 
+
+Nye felt (valgfrie, vises som vanlige egenskaper i Obsidian):
+
+| Egenskap | Eksempel | Brukes til |
+|---|---|---|
+| `Kategori` | `Lyd og bilde` | Verdifall per kategori og statistikk |
+| `Garanti til` | `2027-10-17` | Garantivarsel i appen og på telefonen |
+| `Strekkode` | `"4548736132597"` | Skanning og oppslag av navn |
+
+## Statistikk, verdifall, garantier og rapport
+
+- **Anslått verdi i dag:** kjøpesum minus en fast prosent per år for kategorien (avtagende, aldri under 10 %).
+  Prosentene endres under *Innstillinger → Verdifall* og lagres i `.inventarium/innstillinger.json`.
+- **Statistikk:** verdi per kategori, plassering og år, og kjøpt verdi og anslått verdi over tid.
+- **Garantier:** varsel i oversikten, og på telefonen et varsel når garantien nærmer seg og igjen en uke før.
+- **Strekkode:** skann med telefonen (Googles skanner, ingen kameratilgang for appen). Med nett slås navnet opp
+  hos UPCitemdb (gratis, 100 oppslag i døgnet) og ellers Open Products Facts. Kan slås av.
+- **QR-etiketter:** *Eksport → QR-etiketter*, ark med 3 × 8 etiketter (70 × 37 mm). Skann en etikett for å åpne eiendelen.
+- **Forsikringsrapport:** *Eksport → Forsikringsrapport*, velg «Lagre som PDF» i utskriftsvinduet.
+
 ## Oppbygning
 
 - `app/src/main/assets/web/` – hele grensesnittet (HTML, CSS, JavaScript). Samme kode kjører i appen og

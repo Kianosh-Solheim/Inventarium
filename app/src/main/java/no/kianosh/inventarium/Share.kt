@@ -128,6 +128,7 @@ object Share {
       val v = vault(c) ?: return HttpResponse.error(409, "Ingen mappe er valgt i appen på telefonen.")
       return try {
         when {
+          api == "lookup" -> HttpResponse.json(BarcodeLookup.lookup(req.query["code"].orEmpty()).toString())
           api == "list" && req.method == "GET" -> HttpResponse.json(JSONObject().put("ok", true).put("files", JSONArray(v.listJson(setOf(".trash", ".git", ".obsidian")))).toString())
           api == "exists" -> { v.list(); HttpResponse.json(JSONObject().put("exists", v.exists(req.query["path"].orEmpty())).toString()) }
           api == "file" && req.method == "PUT" -> {

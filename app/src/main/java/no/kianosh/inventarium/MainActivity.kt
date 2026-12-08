@@ -39,6 +39,11 @@ import java.util.concurrent.Executors
  * https://appassets.androidplatform.net/vault/<path>, so images and PDFs load like any web file.
  */
 class MainActivity : ComponentActivity() {
+  companion object {
+    /** A page address (#/i/…) to open, from a notification. */
+    const val EXTRA_ROUTE = "route"
+  }
+
   private lateinit var web: WebView
   private var vault: Vault? = null
   private val io = Executors.newSingleThreadExecutor()
@@ -86,6 +91,9 @@ class MainActivity : ComponentActivity() {
     }
   }
 
+  /** Keeps the print view alive until the print dialog has its pages. */
+  private var printing: WebView? = null
+  private val askNotificationsOnly = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
   private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { Share.start(this) }
 
   private val chooseFiles = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r -> deliverFiles(r) }
@@ -153,8 +161,18 @@ class MainActivity : ComponentActivity() {
     Share.listener = { emit("share", JSONObject(Share.stateJson(this))) }
     Updater.schedule(this)
 
+    Warranty.schedule(this)
+
     if (savedInstanceState != null) web.restoreState(savedInstanceState)
-    else web.loadUrl("https://appassets.androidplatform.net/assets/web/index.html")
+    else web.loadUrl("https://appassets.androidplatform.net/assets/web/index.html" + routeOf(intent))
+  }
+
+  private fun routeOf(i: Intent?): String = i?.getStringExtra(EXTRA_ROUTE)?.takeIf { it.startsWith("#/") }.orEmpty()
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    val r = routeOf(intent)
+    if (r.isNotEmpty()) web.evaluateJavascript("location.hash = ${JSONObject.quote(r)}", null)
   }
 
   override fun onResume() { super.onResume(); Updater.foreground = true }
@@ -337,6 +355,57 @@ class MainActivity : ComponentActivity() {
       io.execute {
         val r = runCatching { Backup.run(this@MainActivity, v) }.getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "Feil") }
         emit("backup", r)
+      }
+    }
+
+    /** Opens Google's barcode scanner. Answers with the "barcode" event: {ok, value} or {ok: false}. */
+    @JavascriptInterface
+    fun scanBarcode() {
+      runOnUiThread {
+        try {
+          com.google.mlkit.vision.codescanner.GmsBarcodeScanning.getClient(this@MainActivity).startScan()
+            .addOnSuccessListener { b -> emit("barcode", JSONObject().put("ok", true).put("value", b.rawValue ?: "").put("format", b.format)) }
+            .addOnCanceledListener { emit("barcode", JSONObject().put("ok", false)) }
+            .addOnFailureListener { e -> emit("barcode", JSONObject().put("ok", false).put("error", e.message ?: "Skanneren kunne ikke startes")) }
+        } catch (e: Exception) {
+          emit("barcode", JSONObject().put("ok", false).put("error", e.message ?: "Skanneren finnes ikke på denne telefonen"))
+        }
+      }
+    }
+
+    /** Looks a barcode up online. Answers with the "lookup" event. */
+    @JavascriptInterface
+    fun lookupBarcode(code: String) {
+      io.execute { emit("lookup", runCatching { BarcodeLookup.lookup(code) }.getOrElse { JSONObject().put("ok", false).put("error", netError(it)) }) }
+    }
+
+    /** Prints a page (the insurance report, QR labels) through Android's print dialog, where "Lagre som PDF" is one choice. */
+    @JavascriptInterface
+    fun printHtml(html: String, title: String) {
+      runOnUiThread {
+        val pw = WebView(this@MainActivity)
+        pw.settings.javaScriptEnabled = false
+        pw.webViewClient = object : WebViewClient() {
+          override fun onPageFinished(view: WebView, url: String?) {
+            val pm = getSystemService(android.print.PrintManager::class.java)
+            val attrs = android.print.PrintAttributes.Builder().setMediaSize(android.print.PrintAttributes.MediaSize.ISO_A4).build()
+            pm.print(title, view.createPrintDocumentAdapter(title), attrs)
+          }
+        }
+        printing = pw
+        pw.loadDataWithBaseURL("https://appassets.androidplatform.net/assets/web/", html, "text/html", "utf-8", null)
+      }
+    }
+
+    /** Asks (once, on Android 13+) to show notifications: for warranties that run out. */
+    @JavascriptInterface
+    fun ensureNotifications() {
+      runOnUiThread {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
+          !prefs.getBoolean("asked_notifications", false)) {
+          prefs.edit().putBoolean("asked_notifications", true).apply()
+          askNotificationsOnly.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
       }
     }
 

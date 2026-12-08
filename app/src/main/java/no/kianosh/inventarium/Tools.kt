@@ -1,0 +1,158 @@
+package no.kianosh.inventarium
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.Worker
+import androidx.work.WorkerParameters
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+
+/**
+ * A product's name from its barcode, when the phone is online and the lookup is turned on in the settings.
+ * Only the code is sent. UPCitemdb's free trial (no account, 100 lookups a day) first, then Open Products Facts.
+ */
+object BarcodeLookup {
+  fun lookup(code: String): JSONObject {
+    val clean = code.filter { it.isLetterOrDigit() }.take(32)
+    if (clean.isEmpty()) return JSONObject().put("ok", false).put("error", "Tom kode")
+    var lastError: String? = null
+    runCatching { upcItemDb(clean) }.onSuccess { if (it != null) return it }.onFailure { lastError = it.message }
+    runCatching { openProductsFacts(clean) }.onSuccess { if (it != null) return it }.onFailure { lastError = lastError ?: it.message }
+    return if (lastError != null) JSONObject().put("ok", false).put("error", lastError)
+    else JSONObject().put("ok", true).put("found", false)
+  }
+
+  private fun get(url: String): Pair<Int, String> {
+    val con = URL(url).openConnection() as HttpURLConnection
+    con.connectTimeout = 8000; con.readTimeout = 10000
+    con.setRequestProperty("Accept", "application/json")
+    con.setRequestProperty("User-Agent", "Inventarium-app/${BuildConfig.VERSION_NAME}")
+    return try {
+      val code = con.responseCode
+      code to (if (code in 200..299) con.inputStream else con.errorStream)?.bufferedReader()?.readText().orEmpty()
+    } finally { con.disconnect() }
+  }
+
+  private fun upcItemDb(code: String): JSONObject? {
+    val (status, body) = get("https://api.upcitemdb.com/prod/trial/lookup?upc=" + URLEncoder.encode(code, "UTF-8"))
+    if (status == 429) throw IllegalStateException("Dagens grense for oppslag er nådd. Prøv igjen i morgen.")
+    if (status !in 200..299) return null
+    val items = JSONObject(body).optJSONArray("items") ?: return null
+    if (items.length() == 0) return null
+    val it = items.getJSONObject(0)
+    val title = it.optString("title").trim()
+    if (title.isEmpty()) return null
+    return JSONObject().put("ok", true).put("found", true).put("name", title).put("brand", it.optString("brand"))
+      .put("category", it.optString("category")).put("source", "UPCitemdb")
+  }
+
+  private fun openProductsFacts(code: String): JSONObject? {
+    val (status, body) = get("https://world.openproductsfacts.org/api/v2/product/" + URLEncoder.encode(code, "UTF-8") + ".json?fields=product_name,brands")
+    if (status !in 200..299) return null
+    val o = JSONObject(body)
+    if (o.optInt("status") != 1) return null
+    val p = o.optJSONObject("product") ?: return null
+    val name = p.optString("product_name").trim()
+    if (name.isEmpty()) return null
+    val brand = p.optString("brands").split(',').firstOrNull()?.trim().orEmpty()
+    return JSONObject().put("ok", true).put("found", true).put("name", if (brand.isNotEmpty() && !name.contains(brand, true)) "$brand $name" else name)
+      .put("brand", brand).put("source", "Open Products Facts")
+  }
+}
+
+/**
+ * Daily look through the vault for warranties ("Garanti til") that run out soon, with a notification for each:
+ * once when it comes within the warning period from the settings (60 days by default), and again a week before.
+ */
+object Warranty {
+  private const val WORK = "warranty-check"
+  private const val CHANNEL = "warranty"
+
+  fun schedule(c: Context) {
+    WorkManager.getInstance(c).enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.KEEP,
+      PeriodicWorkRequestBuilder<WarrantyWorker>(1, TimeUnit.DAYS).build())
+  }
+
+  data class Soon(val path: String, val name: String, val date: LocalDate, val days: Long)
+
+  /** The items whose warranty runs out within [warnDays] days. */
+  fun soon(v: Vault, warnDays: Int, today: LocalDate = LocalDate.now()): List<Soon> {
+    val out = ArrayList<Soon>()
+    for (e in v.list(setOf(".trash", ".git", ".obsidian"))) {
+      if (!e.path.endsWith(".md", true) || e.size > 512 * 1024) continue
+      val text = runCatching { v.readBytes(e.path)?.toString(Charsets.UTF_8) }.getOrNull() ?: continue
+      if (!text.startsWith("---")) continue
+      val fm = text.removePrefix("---").substringBefore("\n---")
+      if (!Regex("(?im)^\\s*(tags:.*inventarium|-\\s*#?inventarium\\s*$)").containsMatchIn(fm)) continue
+      val m = Regex("(?m)^Garanti til:\\s*[\"']?(\\d{4}-\\d{2}-\\d{2})").find(fm) ?: continue
+      val date = runCatching { LocalDate.parse(m.groupValues[1]) }.getOrNull() ?: continue
+      val days = ChronoUnit.DAYS.between(today, date)
+      if (days in 0..warnDays.toLong()) out.add(Soon(e.path, e.path.substringAfterLast('/').removeSuffix(".md"), date, days))
+    }
+    return out
+  }
+
+  fun warnDays(v: Vault): Int = runCatching {
+    JSONObject(v.readBytes(".inventarium/innstillinger.json")!!.toString(Charsets.UTF_8)).optInt("warnDays", 60)
+  }.getOrDefault(60)
+
+  fun notify(c: Context, s: Soon) {
+    if (Build.VERSION.SDK_INT >= 33 && c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+    val nm = c.getSystemService(NotificationManager::class.java)
+    if (nm.getNotificationChannel(CHANNEL) == null) {
+      nm.createNotificationChannel(NotificationChannel(CHANNEL, "Garantier", NotificationManager.IMPORTANCE_DEFAULT).apply {
+        description = "Varsel når garantien på en eiendel snart går ut"
+      })
+    }
+    val route = "#/i/" + s.path.split('/').joinToString("/") { Uri.encode(it) }
+    val open = Intent(c, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, route).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    val pi = PendingIntent.getActivity(c, s.path.hashCode(), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    val date = s.date.format(DateTimeFormatter.ofPattern("d. MMMM yyyy", Locale.forLanguageTag("nb")))
+    val text = when (s.days) { 0L -> "Garantien går ut i dag ($date)."; 1L -> "Garantien går ut i morgen ($date)."; else -> "Garantien går ut om ${s.days} dager, $date." }
+    nm.notify(s.path.hashCode(), NotificationCompat.Builder(c, CHANNEL)
+      .setSmallIcon(android.R.drawable.ic_dialog_info)
+      .setContentTitle(s.name).setContentText(text)
+      .setContentIntent(pi).setAutoCancel(true).build())
+  }
+
+  fun run(c: Context) {
+    val v = Backup.vaultFromPrefs(c) ?: return
+    val prefs = c.getSharedPreferences("inventarium", Context.MODE_PRIVATE)
+    val done = prefs.getStringSet("warranty_notified", emptySet()).orEmpty().toMutableSet()
+    val warn = warnDays(v)
+    if (warn <= 0) return
+    val now = soon(v, warn)
+    for (s in now) {
+      val stage = if (s.days <= 7) "week" else "early"
+      val key = "${s.path}|${s.date}|$stage"
+      if (key in done) continue
+      notify(c, s)
+      done.add(key)
+    }
+    // Forget warranties that have passed, so the list stays small.
+    val keep = done.filter { k -> runCatching { !LocalDate.parse(k.split('|')[1]).isBefore(LocalDate.now()) }.getOrDefault(false) }.toSet()
+    prefs.edit().putStringSet("warranty_notified", keep).apply()
+  }
+}
+
+class WarrantyWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
+  override fun doWork(): Result = try { Warranty.run(applicationContext); Result.success() } catch (_: Exception) { Result.retry() }
+}

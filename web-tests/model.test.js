@@ -104,3 +104,42 @@ test('file names are safe and never taken', () => {
   const taken = new Set(['F/Sony.jpg', 'F/Sony 2.jpg']);
   assert.equal(M.freePath('F', 'Sony.jpg', p => taken.has(p)), 'F/Sony 3.jpg');
 });
+
+test('value today falls by the category rate, never below 10 %', () => {
+  const at = new Date(2026, 11, 8);
+  const it = { value: 1000, date: '2024-12-08', category: 'Elektronikk' };
+  assert.ok(Math.abs(M.valueAt(it, {}, at) - 640) < 2);
+  assert.equal(Math.round(M.valueAt({ value: 1000, date: '1990-01-01', category: 'Elektronikk' }, {}, at)), 100);
+  assert.equal(M.valueAt({ value: 1000, date: '2010-01-01', category: 'Kunst og samleobjekter' }, {}, at), 1000);
+  assert.equal(M.valueAt({ value: 500, date: null }, {}, at), 500);
+  assert.ok(Math.abs(M.valueAt(it, { Elektronikk: 50 }, at) - 250) < 2);
+});
+
+test('warranty: days left, soon list and +2 years', () => {
+  const at = new Date(2026, 11, 8);
+  const a = { name: 'A', warranty: '2026-12-20' }, b = { name: 'B', warranty: '2027-06-01' }, c = { name: 'C', warranty: '2026-01-01' };
+  assert.equal(M.warrantyDays(a, at), 12);
+  assert.deepEqual(M.warrantySoon([b, a, c], 60, at).map(x => x.item.name), ['A']);
+  assert.equal(M.addYears('2025-10-17', 2), '2027-10-17');
+});
+
+test('new fields are read and written without touching the rest', () => {
+  const src = '---\nPlassering:\n  - Fantoft\nVerdi (kr): 100\ntags:\n  - Inventarium\n---\nTekst\n';
+  const it = M.item('Inventarium/Lampe.md', src, M.fileIndex([]));
+  assert.equal(it.category, '');
+  const out = M.noteText(it, { places: ['Fantoft'], images: [], value: 100, date: null, receipts: [], body: it.body, category: 'Belysning', warranty: '2027-01-01', barcode: '7038010009457' });
+  const back = M.item('Inventarium/Lampe.md', out, M.fileIndex([]));
+  assert.equal(back.category, 'Belysning');
+  assert.equal(back.warranty, '2027-01-01');
+  assert.equal(back.barcode, '7038010009457');
+  assert.ok(out.includes('Plassering:\n  - Fantoft'));
+});
+
+test('timeline sums purchases month by month', () => {
+  const items = [{ value: 100, date: '2026-01-15', category: 'Kunst og samleobjekter' }, { value: 50, date: '2026-03-02', category: 'Kunst og samleobjekter' }];
+  const t = M.timeline(items, {}, new Date(2026, 3, 10));
+  assert.equal(t[0].bought, 100);
+  assert.equal(t[t.length - 1].bought, 150);
+  assert.equal(t[t.length - 1].estimated, 150);
+  assert.equal(M.qrPath(M.qrText({ name: 'A b', path: 'Inventarium/A b.md' })), 'A b');
+});

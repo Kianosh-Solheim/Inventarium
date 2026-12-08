@@ -8,7 +8,20 @@
   const K = {
     place: 'Plassering', photo: 'Photo', images: 'Bilder', value: 'Verdi (kr)',
     date: 'Anskaffelse', receipt: 'Kvittering/Bankutskrift', tags: 'tags',
+    category: 'Kategori', warranty: 'Garanti til', barcode: 'Strekkode',
   };
+
+  /** Categories offered in the form, with the yearly loss of value used for "anslått verdi i dag" (percent). */
+  const CATEGORIES = [
+    ['Elektronikk', 20], ['Data og tilbehør', 25], ['Mobil og nettbrett', 30], ['Lyd og bilde', 20],
+    ['Hvitevarer', 10], ['Kjøkkenutstyr', 10], ['Møbler', 10], ['Belysning', 10], ['Klær og sko', 30],
+    ['Sport og fritid', 15], ['Verktøy', 10], ['Bøker', 5], ['Kunst og samleobjekter', 0], ['Smykker og klokker', 0], ['Annet', 15],
+  ];
+  const DEFAULT_RATES = Object.fromEntries(CATEGORIES);
+  /** An item without a category loses this much a year. */
+  const FALLBACK_RATE = 15;
+  /** No item is estimated below this share of what it cost. */
+  const FLOOR = 0.1;
   const TAG = 'Inventarium';
   const IMAGE = /\.(png|jpe?g|webp|gif|avif|heic|bmp|svg)$/i;
 
@@ -92,6 +105,9 @@
       value: num(props[K.value]),
       date: isoDate(props[K.date]),
       places: asList(props[K.place]).map(String).filter(Boolean),
+      category: props[K.category] ? String(asList(props[K.category])[0]).trim() : '',
+      warranty: isoDate(props[K.warranty]),
+      barcode: props[K.barcode] === null || props[K.barcode] === undefined ? '' : String(props[K.barcode]).trim(),
       images, receipts,
     };
   }
@@ -185,7 +201,7 @@
 
   function matches(i, q) {
     if (!q) return true;
-    const hay = (i.name + ' ' + i.places.join(' ') + ' ' + i.body).toLowerCase();
+    const hay = (i.name + ' ' + i.places.join(' ') + ' ' + (i.category || '') + ' ' + (i.barcode || '') + ' ' + i.body).toLowerCase();
     return q.toLowerCase().split(/\s+/).filter(Boolean).every(w => hay.includes(w));
   }
 
@@ -200,6 +216,10 @@
     ch[K.images] = imgs.length > 1 || (K.images in had && imgs.length) ? imgs : undefined;
     ch[K.value] = form.value === null ? (K.value in had ? null : undefined) : form.value;
     ch[K.date] = form.date || (K.date in had ? null : undefined);
+    const opt = (key, v) => { ch[key] = v ? v : (key in had ? null : undefined); };
+    if ('category' in form) opt(K.category, form.category);
+    if ('warranty' in form) opt(K.warranty, form.warranty);
+    if ('barcode' in form) opt(K.barcode, form.barcode);
     ch[K.receipt] = form.receipts.length === 0 ? (K.receipt in had ? undefined : undefined)
       : form.receipts.length === 1 ? wikilink(form.receipts[0]) : form.receipts.map(wikilink);
     const tags = asList(had[K.tags]).map(String);
@@ -208,7 +228,88 @@
     return FM.stringify(doc, ch, form.body);
   }
 
+  // ------------------------------------------------------------------ value today, warranty, statistics
+
+  const DAY = 86400000;
+  const toDate = iso => { const d = isoDate(iso); if (!d) return null; const [y, m, dd] = d.split('-').map(Number); return new Date(y, m - 1, dd); };
+  const todayDate = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); };
+
+  /** The yearly loss of value (percent) for an item, from the settings' rates or the defaults. */
+  function rateOf(i, rates) {
+    const r = Object.assign({}, DEFAULT_RATES, rates || {});
+    return i.category && i.category in r ? Number(r[i.category]) : (rates && 'Uten kategori' in rates ? Number(rates['Uten kategori']) : FALLBACK_RATE);
+  }
+
+  /** What the item is worth on [at] (default today): its price, less [rate]% a year (declining), never below 10 %. */
+  function valueAt(i, rates, at) {
+    if (i.value === null || i.value === undefined) return null;
+    const bought = toDate(i.date);
+    if (!bought) return i.value;
+    const when = at || todayDate();
+    if (when < bought) return 0;
+    const years = (when - bought) / (365.25 * DAY);
+    const r = Math.min(Math.max(rateOf(i, rates), 0), 100) / 100;
+    return Math.max(i.value * Math.pow(1 - r, years), r > 0 ? i.value * FLOOR : i.value);
+  }
+  const totalToday = (items, rates) => items.reduce((s, i) => s + (valueAt(i, rates) || 0), 0);
+
+  /** Days until the warranty runs out (negative when it has), or null without a warranty date. */
+  function warrantyDays(i, at) {
+    const w = toDate(i.warranty);
+    if (!w) return null;
+    return Math.round((w - (at || todayDate())) / DAY);
+  }
+  /** Items whose warranty runs out within [days] days (and has not run out), soonest first. */
+  function warrantySoon(items, days, at) {
+    return items.map(i => [i, warrantyDays(i, at)]).filter(([, d]) => d !== null && d >= 0 && d <= days)
+      .sort((a, b) => a[1] - b[1]).map(([i, d]) => ({ item: i, days: d }));
+  }
+  /** "+2 år" from a date: the Norwegian complaint period is 2 years, or 5 for things meant to last. */
+  function addYears(iso, n) {
+    const d = toDate(iso); if (!d) return null;
+    d.setFullYear(d.getFullYear() + n);
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+
+  /** Sums by a key: [{ name, count, value, today }], largest value first. */
+  function groupBy(items, keyOf, rates) {
+    const m = new Map();
+    for (const i of items) for (const k of [].concat(keyOf(i))) {
+      if (!m.has(k)) m.set(k, { name: k, count: 0, value: 0, today: 0 });
+      const e = m.get(k); e.count++; e.value += i.value || 0; e.today += valueAt(i, rates) || 0;
+    }
+    return [...m.values()].sort((a, b) => b.value - a.value || a.name.localeCompare(b.name, 'nb'));
+  }
+  const byCategory = (items, rates) => groupBy(items, i => i.category || 'Uten kategori', rates);
+  const byPlace = (items, rates) => groupBy(items, i => i.places.length ? i.places : ['Uten plassering'], rates);
+
+  /**
+   * Value over time, from the purchase dates: for each month from the first purchase to now, what had been
+   * bought so far ("kjøpt") and what it was estimated to be worth then ("anslått"). Items without a date are left out.
+   */
+  function timeline(items, rates, at) {
+    const dated = items.filter(i => i.date && i.value !== null).sort((a, b) => a.date.localeCompare(b.date));
+    if (!dated.length) return [];
+    const end = at || todayDate();
+    const first = toDate(dated[0].date);
+    const out = [];
+    for (let d = new Date(first.getFullYear(), first.getMonth() + 1, 0); ; d = new Date(d.getFullYear(), d.getMonth() + 2, 0)) {
+      const when = d > end ? end : d;
+      const owned = dated.filter(i => toDate(i.date) <= when);
+      out.push({ date: when, bought: owned.reduce((s, i) => s + i.value, 0), estimated: owned.reduce((s, i) => s + (valueAt(i, rates, when) || 0), 0) });
+      if (d >= end) break;
+    }
+    return out;
+  }
+
+  /** What an inventory QR label holds (the item's name, kept short so the code stays easy to scan), and back. */
+  const QR_PREFIX = 'inventarium:';
+  const qrText = i => QR_PREFIX + i.name;
+  const qrPath = text => String(text || '').startsWith(QR_PREFIX) ? String(text).slice(QR_PREFIX.length) : null;
+
   const api = {
+    CATEGORIES, DEFAULT_RATES, FALLBACK_RATE, rateOf, valueAt, totalToday, warrantyDays, warrantySoon, addYears,
+    byCategory, byPlace, timeline, qrText, qrPath, toDate,
     K, TAG, basename, dirname, stem, ext, isImage, isPdf, join, linkTarget, wikilink, fileIndex, item,
     itemsFolder, filesFolder, kr, dateLong, dateShort, stamp, safeName, freePath, SORTS, SORT_NAMES,
     total, places, matches, noteText, num, isoDate, asList,

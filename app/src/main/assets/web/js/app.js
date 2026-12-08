@@ -7,11 +7,12 @@
   const M = window.Model;
   const FM = window.Frontmatter;
   const X = window.Exporter;
+  const R = window.Report;
 
   const SETTINGS = '.inventarium/innstillinger.json';
   const S = {
     store: null, files: [], fileMap: new Map(), idx: null, items: [], byPath: new Map(),
-    settings: { name: 'Inventarium', logo: null }, itemsDir: 'Inventarium', filesDir: 'Filer',
+    settings: { name: 'Inventarium', logo: null, rates: {}, warnDays: 60, lookup: true }, itemsDir: 'Inventarium', filesDir: 'Filer',
     view: localStorage.getItem('inv.view') || 'list', sort: localStorage.getItem('inv.sort') || 'value-desc',
     place: null, q: '', onlyMissing: false, loading: false, error: null, draft: null,
   };
@@ -48,6 +49,8 @@
     close: '<path d="M6 6l12 12M18 6 6 18"/>',
     check: '<path d="m5 12 5 5 9-10"/>',
     left: '<path d="m14 6-6 6 6 6"/>',
+    scan: '<path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M7 9v6M10 9v6M13 9v6M16 9v6"/>',
+    chart: '<path d="M4 20h16M7 16v-5M12 16V7M17 16v-8"/>',
     share: '<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.8 7.6-4.4M8.2 13.2l7.6 4.4"/>',
   };
   const icon = (name, size) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', 'i'); s.setAttribute('aria-hidden', 'true'); if (size) { s.style.width = size + 'px'; s.style.height = size + 'px'; } s.innerHTML = ICONS[name]; return s; };
@@ -112,7 +115,7 @@
       S.itemsDir = M.itemsFolder(items, guessItemsDir());
       S.filesDir = M.filesFolder(items, S.itemsDir);
       if (S.fileMap.has(SETTINGS)) {
-        try { S.settings = Object.assign({ name: 'Inventarium', logo: null }, JSON.parse(await S.store.readText(SETTINGS))); } catch (_) {}
+        try { S.settings = Object.assign({ name: 'Inventarium', logo: null, rates: {}, warnDays: 60, lookup: true }, JSON.parse(await S.store.readText(SETTINGS))); } catch (_) {}
       }
       S.error = null;
     } catch (e) {
@@ -218,6 +221,7 @@
 
     if (r.kind === 'eksport') { main.classList.add('full'); main.append(exportPage()); }
     else if (r.kind === 'innstillinger') { main.classList.add('full'); main.append(settingsPage()); }
+    else if (r.kind === 'statistikk') { main.classList.add('full'); main.append(statsPage()); }
     else if (isWide) {
       main.append(overview(r));
       if (r.kind === 'i' && it) panel.append(h('div', { class: 'pbox' }, itemView(it, true)));
@@ -286,28 +290,31 @@
   function bottomNav(r) {
     const a = (href, ic, label, on) => h('a', { href, 'aria-current': on ? 'page' : null }, icon(ic, 22), label);
     return h('nav', { class: 'nav', 'aria-label': 'Hovedmeny' },
-      a('#/', 'list', 'Eiendeler', r.kind === 'home'), a('#/eksport', 'export', 'Eksport', r.kind === 'eksport'), a('#/innstillinger', 'gear', 'Innstillinger', r.kind === 'innstillinger'));
+      a('#/', 'list', 'Eiendeler', r.kind === 'home'), a('#/statistikk', 'chart', 'Statistikk', r.kind === 'statistikk'), a('#/eksport', 'export', 'Eksport', r.kind === 'eksport'), a('#/innstillinger', 'gear', 'Innstillinger', r.kind === 'innstillinger'));
   }
 
   function side(r) {
     const pl = M.places(S.items);
     const nav = h('nav', { 'aria-label': 'Plasseringer' },
-      h('button', { 'aria-current': !S.place && r.kind !== 'eksport' && r.kind !== 'innstillinger' ? 'true' : null, onclick: () => { S.place = null; if (r.kind === 'eksport' || r.kind === 'innstillinger') go(''); else render(); } }, h('span', {}, 'Alle'), h('span', { class: 'n' }, String(S.items.length))));
-    for (const p of pl) nav.append(h('button', { 'aria-current': S.place === p.name ? 'true' : null, onclick: () => { S.place = p.name; if (r.kind === 'eksport' || r.kind === 'innstillinger') go(''); else render(); } }, h('span', {}, p.name), h('span', { class: 'n' }, M.kr(p.value))));
+      h('button', { 'aria-current': !S.place && !['eksport', 'innstillinger', 'statistikk'].includes(r.kind) ? 'true' : null, onclick: () => { S.place = null; if (['eksport', 'innstillinger', 'statistikk'].includes(r.kind)) go(''); else render(); } }, h('span', {}, 'Alle'), h('span', { class: 'n' }, String(S.items.length))));
+    for (const p of pl) nav.append(h('button', { 'aria-current': S.place === p.name ? 'true' : null, onclick: () => { S.place = p.name; if (['eksport', 'innstillinger', 'statistikk'].includes(r.kind)) go(''); else render(); } }, h('span', {}, p.name), h('span', { class: 'n' }, M.kr(p.value))));
     return h('aside', { class: 'side' },
       h('div', { style: 'display:flex;flex-direction:column;gap:12px' }, crest(48), h('h1', {}, S.settings.name || 'Inventarium'),
-        h('div', {}, h('div', { class: 'soft', style: 'font-size:13px' }, 'Samlet verdi, ' + S.items.length + ' eiendeler'), h('div', { class: 'big' }, M.kr(M.total(S.items))))),
+        h('div', {}, h('div', { class: 'soft', style: 'font-size:13px' }, 'Samlet verdi, ' + S.items.length + ' eiendeler'), h('div', { class: 'big' }, M.kr(M.total(S.items))),
+          h('div', { class: 'soft', style: 'font-size:13px;margin-top:2px' }, 'Anslått i dag ' + M.kr(Math.round(M.totalToday(S.items, S.settings.rates)))))),
       h('a', { class: 'btn primary', href: '#/ny' }, icon('plus', 18), 'Ny eiendel'),
       h('div', {}, h('h2', { class: 'sec', style: 'margin:0 0 6px 2px' }, 'Plasseringer'), nav),
       h('nav', { class: 'tools', 'aria-label': 'Verktøy' },
         h('a', { href: '#/', 'aria-current': r.kind === 'home' || r.kind === 'i' || r.kind === 'e' ? 'page' : null }, 'Eiendeler'),
+        h('a', { href: '#/statistikk', 'aria-current': r.kind === 'statistikk' ? 'page' : null }, 'Statistikk'),
         h('a', { href: '#/eksport', 'aria-current': r.kind === 'eksport' ? 'page' : null }, 'Eksport'),
         h('a', { href: '#/innstillinger', 'aria-current': r.kind === 'innstillinger' ? 'page' : null }, 'Innstillinger og backup')),
       h('p', { class: 'soft', style: 'font-size:12px;margin:0' }, 'Hvelv: ' + (S.store.info().vault || '')));
   }
 
   function shown() {
-    return S.items.filter(i => (!S.place || i.places.includes(S.place)) && M.matches(i, S.q) && (!S.onlyMissing || missingReceipt(i)))
+    const soon = S.onlyWarranty ? new Set(M.warrantySoon(S.items, S.settings.warnDays || 60).map(x => x.item)) : null;
+    return S.items.filter(i => (!S.place || i.places.includes(S.place)) && M.matches(i, S.q) && (!S.onlyMissing || missingReceipt(i)) && (!soon || soon.has(i)))
       .sort(M.SORTS[S.sort] || M.SORTS['value-desc']);
   }
   const missingReceipt = i => i.receipts.some(r => !r.path);
@@ -320,6 +327,7 @@
     frag.append(h('header', { class: 'head' },
       h('div', { class: 'brand' }, crest(), h('div', { style: 'flex:1;min-width:0' }, h('h1', {}, S.settings.name || 'Inventarium'),
         h('div', { class: 'soft', style: 'font-size:13px' }, S.items.length + ' eiendeler i ' + pl.length + (pl.length === 1 ? ' plassering' : ' plasseringer'))),
+        S.store.scan ? h('button', { class: 'iconbtn', 'aria-label': 'Skann strekkode eller QR-etikett', onclick: () => scanToFind() }, icon('scan')) : null,
         h('button', { class: 'iconbtn', 'aria-label': 'Søk', onclick: () => { S.searchOpen = !S.searchOpen; render(); } }, icon('search'))),
       h('div', { class: 'total' }, h('div', {}, h('div', { class: 'soft', style: 'font-size:13px' }, S.place ? 'Verdi i ' + S.place : 'Samlet verdi'), h('div', { class: 'big' }, M.kr(M.total(S.place ? S.items.filter(i => i.places.includes(S.place)) : S.items)))),
         h('a', { class: 'btn primary', href: '#/ny' }, icon('plus', 18), 'Ny'))));
@@ -342,6 +350,11 @@
     const miss = S.items.filter(missingReceipt).length;
     if (miss) frag.append(h('p', { class: 'notice' }, miss + (miss === 1 ? ' eiendel lenker' : ' eiendeler lenker') + ' til en kvittering som ikke finnes i hvelvet. ',
       h('button', { onclick: () => { S.onlyMissing = !S.onlyMissing; render(); } }, S.onlyMissing ? 'Vis alle' : 'Vis bare disse')));
+    const warn = M.warrantySoon(S.items, S.settings.warnDays || 60);
+    if (warn.length) frag.append(h('p', { class: 'notice' }, warn.length === 1
+      ? 'Garantien for «' + warn[0].item.name + '» går ut ' + whenText(warn[0].days) + '. '
+      : warn.length + ' garantier går ut innen ' + (S.settings.warnDays || 60) + ' dager. ',
+      warn.length === 1 ? h('a', { href: itemHref(warn[0].item.path) }, 'Vis') : h('button', { onclick: () => { S.onlyWarranty = !S.onlyWarranty; render(); } }, S.onlyWarranty ? 'Vis alle' : 'Vis bare disse')));
     const holder = h('div', { id: 'listholder' });
     holder.append(listBody(list, r));
     frag.append(holder);
@@ -426,9 +439,15 @@
     const g = gallery(it); if (g) frag.append(g);
     const d = h('div', { class: 'detail' });
     d.append(h('div', { style: 'display:flex;flex-direction:column;gap:4px' }, h('h2', { class: 'name' }, it.name), h('div', { class: 'value' }, it.value === null ? 'Verdi ikke oppgitt' : M.kr(it.value))));
+    const today = M.valueAt(it, S.settings.rates);
+    const wd = M.warrantyDays(it);
     d.append(h('dl', { class: 'facts box' },
       h('dt', {}, 'Plassering'), h('dd', {}, it.places.join(', ') || '–'),
       h('dt', {}, 'Anskaffet'), h('dd', { style: it.date ? null : 'color:var(--soft)' }, it.date ? M.dateLong(it.date) : 'Ikke oppgitt'),
+      h('dt', {}, 'Kategori'), h('dd', { style: it.category ? null : 'color:var(--soft)' }, it.category || 'Ingen'),
+      it.value !== null ? [h('dt', {}, 'Anslått verdi i dag'), h('dd', {}, M.kr(Math.round(today)), h('span', { class: 'soft' }, it.date ? ' (' + M.rateOf(it, S.settings.rates) + ' % i året)' : ' (uten dato)'))] : null,
+      it.warranty ? [h('dt', {}, 'Garanti til'), h('dd', { class: wd !== null && wd >= 0 && wd <= (S.settings.warnDays || 60) ? 'warnText' : null }, M.dateLong(it.warranty), h('span', { class: 'soft' }, wd < 0 ? ' (utløpt)' : ' (' + whenText(wd) + ')'))] : null,
+      it.barcode ? [h('dt', {}, 'Strekkode'), h('dd', { class: 'num' }, it.barcode)] : null,
       h('dt', {}, 'Tagger'), h('dd', {}, M.asList(it.props[M.K.tags]).join(', '))));
     if (it.receipts.length) {
       const box = h('div', { class: 'box' });
@@ -569,6 +588,10 @@
       images: it ? it.images.map(i => ({ link: i.link, path: i.path })) : [],
       receipts: it ? it.receipts.map(r => ({ link: r.link, path: r.path })) : [],
       body: it ? it.body : '',
+      category: it ? it.category : '',
+      warranty: it ? (it.warranty || '') : '',
+      barcode: it ? it.barcode : (S.newBarcode || ''),
+      lookupMsg: '',
       error: null, saving: false,
     };
   }
@@ -603,10 +626,47 @@
         tiles, pickImgs, camera,
         h('div', { style: 'display:flex;gap:8px' }, h('button', { type: 'button', class: 'btn small', onclick: () => camera.click() }, icon('camera', 16), 'Ta bilde'), h('button', { type: 'button', class: 'btn small', onclick: () => pickImgs.click() }, 'Velg fra galleriet'))));
 
-      f.append(h('label', { class: 'f' }, 'Navn', h('input', { class: 'input serif', style: 'font-size:19px;font-weight:600', required: true, value: D.name, oninput: e => { D.name = e.target.value; } })));
+      f.append(h('label', { class: 'f' }, 'Navn', h('input', { id: 'f-name', class: 'input serif', style: 'font-size:19px;font-weight:600', required: true, value: D.name, oninput: e => { D.name = e.target.value; } })));
+
+      // barcode, scanned or typed, and looked up online when that is on
+      const codeInput = h('input', { class: 'input num', inputmode: 'numeric', value: D.barcode, placeholder: 'EAN, UPC eller annen kode', oninput: e => { D.barcode = e.target.value.trim(); } });
+      const lookupNow = async () => {
+        if (!D.barcode) return;
+        D.lookupMsg = 'Slår opp …'; rerender();
+        const r = await S.store.lookup(D.barcode);
+        if (!r.ok) D.lookupMsg = r.error || 'Oppslaget feilet.';
+        else if (!r.found) D.lookupMsg = 'Fant ikke koden i produktregisteret. Skriv inn navnet selv.';
+        else {
+          const name = M.safeName(r.name);
+          if (!D.name.trim()) { D.name = name; D.lookupMsg = 'Navn hentet fra ' + r.source + '.'; }
+          else D.lookupMsg = h('span', {}, r.source + ' foreslår «' + name + '». ', h('button', { type: 'button', class: 'linkbtn', onclick: () => { D.name = name; D.lookupMsg = ''; rerender(); } }, 'Bruk dette navnet'));
+        }
+        rerender();
+      };
+      const canLookup = S.settings.lookup !== false && S.store.lookup;
+      if (S.autoLookup && D.barcode) { S.autoLookup = false; setTimeout(lookupNow); }
+      f.append(h('div', { class: 'f' }, h('label', { for: 'f-code' }, 'Strekkode'),
+        h('div', { style: 'display:flex;gap:8px' }, Object.assign(codeInput, { id: 'f-code' }),
+          S.store.scan ? h('button', { type: 'button', class: 'btn small', style: 'height:44px', onclick: async () => {
+            const r = await S.store.scan();
+            if (r && r.ok && r.value) { D.barcode = r.value; rerender(); if (canLookup && !M.qrPath(r.value)) lookupNow(); }
+            else if (r && r.error) toast(r.error);
+          } }, icon('scan', 16), 'Skann') : null,
+          canLookup ? h('button', { type: 'button', class: 'btn small ghost', style: 'height:44px', disabled: !D.barcode, onclick: lookupNow }, 'Slå opp') : null),
+        D.lookupMsg ? h('p', { class: 'hint', role: 'status' }, D.lookupMsg) : null));
       f.append(h('div', { class: 'two' },
         h('label', { class: 'f' }, 'Verdi (kr)', h('input', { class: 'input num', inputmode: 'decimal', value: D.value, placeholder: '0', oninput: e => { D.value = e.target.value; } })),
         h('label', { class: 'f' }, 'Anskaffet', h('input', { class: 'input', type: 'date', value: D.date, oninput: e => { D.date = e.target.value; } }))));
+
+      // category and warranty
+      const cats = [...new Set([...M.CATEGORIES.map(c => c[0]), ...S.items.map(i => i.category).filter(Boolean), ...Object.keys(S.settings.rates || {})])].filter(c => c !== 'Uten kategori');
+      const warrantyBtn = (n, label) => h('button', { type: 'button', class: 'chip', disabled: !D.date, title: D.date ? null : 'Fyll inn Anskaffet først', onclick: () => { D.warranty = M.addYears(D.date, n); rerender(); } }, label);
+      f.append(h('div', { class: 'two' },
+        h('label', { class: 'f' }, 'Kategori', h('input', { class: 'input', list: 'catlist', value: D.category, placeholder: 'Velg eller skriv', oninput: e => { D.category = e.target.value.trim(); } }),
+          h('datalist', { id: 'catlist' }, cats.map(c => h('option', { value: c })))),
+        h('label', { class: 'f' }, 'Garanti til', h('input', { class: 'input', type: 'date', value: D.warranty, oninput: e => { D.warranty = e.target.value; } }))));
+      f.append(h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:-6px' }, h('span', { class: 'hint' }, 'Garanti fra anskaffet:'), warrantyBtn(1, '1 år'), warrantyBtn(2, '2 år'), warrantyBtn(5, '5 år'),
+        h('span', { class: 'hint' }, 'Reklamasjonsretten er 2 år, eller 5 år for ting som skal vare lenge.')));
 
       // places
       const known = [...new Set([...M.places(S.items).map(p => p.name), ...D.places])];
@@ -666,7 +726,9 @@
           if (taken.has(M.join(M.dirname(it.path), name + '.md'))) throw new Error('Det finnes allerede en eiendel som heter ' + name + '.');
           path = await S.store.rename(it.path, name + '.md');
         }
-        const text = M.noteText(it, { places: D.places, images, value, date: D.date || null, receipts, body: D.body });
+        const text = M.noteText(it, { places: D.places, images, value, date: D.date || null, receipts, body: D.body, category: D.category, warranty: D.warranty || null, barcode: D.barcode });
+        if (D.warranty && S.store.askNotifications) S.store.askNotifications();
+        S.newBarcode = null;
         await S.store.writeText(path, text);
         S.draft = null;
         await load();
@@ -708,13 +770,28 @@
     page.append(h('fieldset', { style: 'margin:0;padding:0;border:0;display:flex;flex-direction:column;gap:8px' },
       h('legend', { class: 'sec', style: 'margin:0 0 8px;font-size:13px;font-weight:600;color:var(--soft)' }, 'Format'),
       opt('html', 'Interaktiv nettside (.html)', 'Én fil med søk, filter og kvitteringer. Virker uten nett.'),
-      opt('zip', 'Obsidian-hvelv (.zip)', 'Notater, vedlegg og Inventarium.base, klare for Obsidian.')));
+      opt('zip', 'Obsidian-hvelv (.zip)', 'Notater, vedlegg og Inventarium.base, klare for Obsidian.'),
+      opt('report', 'Forsikringsrapport (PDF)', 'Oversikt med kjøpesum og anslått verdi i dag, og en side per eiendel med bilder og kvitteringer. Velg «Lagre som PDF» i utskriftsvinduet.'),
+      opt('labels', 'QR-etiketter (utskrift)', 'Ark med 3 × 8 etiketter på 70 × 37 mm. Skann en etikett i appen for å åpne eiendelen.')));
     const scopes = [['all', 'Alle eiendeler (' + S.items.length + ')']].concat(M.places(S.items).map(p => ['place:' + p.name, p.name + ' (' + p.count + ')']));
     page.append(h('div', { class: 'box' },
       h('label', { class: 'row' }, h('span', {}, 'Utvalg'), h('select', { style: 'border:0;background:transparent;color:var(--soft);font-size:14px;max-width:60%', onchange: e => { E.scope = e.target.value; render(); } }, scopes.map(([v, t]) => h('option', { value: v, selected: E.scope === v }, t)))),
       h('label', { class: 'row' }, h('span', {}, 'Ta med kvitteringer og bilder'), h('input', { type: 'checkbox', checked: E.files, style: 'width:20px;height:20px;accent-color:var(--azure)', onchange: e => { E.files = e.target.checked; } }))));
     const btn = h('button', { class: 'btn primary', style: 'height:50px;border-radius:25px', onclick: async () => {
       btn.disabled = true; progress.textContent = 'Lager eksport …';
+      if (E.format === 'report' || E.format === 'labels') {
+        try {
+          const items = selected();
+          const doc = E.format === 'report'
+            ? await R.insuranceHtml({ store: S.store, items, settings: S.settings, logoBlob: await logoBlob(), rates: S.settings.rates, renderBody: it => E.files ? bodyForPrint(it) : exportBody(it.body), onProgress: (a, b) => { progress.textContent = 'Henter bilder og kvitteringer: ' + a + ' av ' + b; } })
+            : await R.labelsHtml({ items, settings: S.settings });
+          progress.textContent = 'Åpner utskrift …';
+          await printDoc(doc);
+          progress.textContent = E.format === 'report' ? 'Velg «Lagre som PDF» som skriver for å få en PDF-fil.' : 'Etikettene er sendt til utskrift.';
+        } catch (e) { progress.textContent = 'Feil: ' + (e.message || e); }
+        btn.disabled = false;
+        return;
+      }
       try {
         const items = selected();
         const logo = await logoBlob();
@@ -726,7 +803,7 @@
         progress.textContent = r && r.ok ? 'Eksportert: ' + res.name : 'Eksporten ble ikke lagret.';
       } catch (e) { progress.textContent = 'Feil: ' + (e.message || e); }
       btn.disabled = false;
-    } }, E.format === 'html' ? 'Eksporter nettside' : 'Eksporter for Obsidian');
+    } }, ({ html: 'Eksporter nettside', zip: 'Eksporter for Obsidian', report: 'Lag forsikringsrapport', labels: 'Skriv ut QR-etiketter' })[E.format]);
     page.append(btn, progress);
     return page;
   }
@@ -745,6 +822,74 @@
     const out = [];
     String(it.body || '').replace(/!\[\[([^\]]+)\]\]/g, (_, inner) => { const p = S.idx.resolve(inner, it.path); if (p) out.push(p); return ''; });
     return out;
+  }
+
+  /** The note's text for the printed report, without the embeds shown elsewhere. */
+  function bodyForPrint(it) {
+    const known = new Set([...it.images, ...it.receipts].map(x => x.link.toLowerCase()));
+    return renderMarkdown(it.body, (target, isEmbed, label) => (isEmbed && known.has(target.toLowerCase())) || isEmbed ? null : escText(label || target)).replace(/<p>\s*<\/p>/g, '').trim();
+  }
+
+  /** Prints a document: Android's print dialog in the app, the browser's in a browser. Both can save a PDF. */
+  async function printDoc(doc) {
+    if (S.store.print) { S.store.print(doc.html, doc.name); return; }
+    document.getElementById('printframe')?.remove();
+    const f = h('iframe', { id: 'printframe', title: doc.title, style: 'position:fixed;right:0;bottom:0;width:0;height:0;border:0' });
+    document.body.append(f);
+    await new Promise(res => { f.onload = res; f.srcdoc = doc.html; });
+    await f.contentDocument.fonts?.ready;
+    await Promise.all([...f.contentDocument.images].map(im => im.complete ? null : new Promise(r => { im.onload = im.onerror = r; })));
+    f.contentDocument.title = doc.name;
+    const old = document.title; document.title = doc.name;
+    f.contentWindow.focus(); f.contentWindow.print();
+    setTimeout(() => { document.title = old; }, 1000);
+  }
+
+  const whenText = d => d === 0 ? 'i dag' : d === 1 ? 'i morgen' : 'om ' + d + ' dager';
+
+  /** The scan button on the overview: a QR label opens its item; a barcode finds the item, or starts a new one. */
+  async function scanToFind() {
+    const r = await S.store.scan();
+    if (!r || !r.ok || !r.value) { if (r && r.error) toast(r.error); return; }
+    const key = M.qrPath(r.value);
+    if (key !== null) {
+      const it = S.byPath.get(key) || S.items.find(i => i.name === key) || S.items.find(i => i.name.toLowerCase() === key.toLowerCase());
+      return it ? go('i', it.path) : toast('Etiketten hører til «' + key + '», som ikke finnes i inventaret lenger.');
+    }
+    const hit = S.items.find(i => i.barcode && i.barcode === r.value.trim());
+    if (hit) return go('i', hit.path);
+    if (await ask('Ingen eiendel har strekkoden ' + r.value + '. Lage en ny eiendel med den?', 'Ny eiendel')) {
+      S.draft = null; S.newBarcode = r.value.trim(); go('ny');
+      S.autoLookup = S.settings.lookup !== false && !!S.store.lookup;
+    }
+  }
+
+  // ------------------------------------------------------------------ statistics
+
+  function statsPage() {
+    const rates = S.settings.rates;
+    const items = S.items;
+    const page = h('div', { class: 'page wide' });
+    const total = M.total(items), today = M.totalToday(items, rates);
+    page.append(h('h1', { class: 't' }, 'Statistikk'));
+    page.append(h('div', { class: 'tiles' },
+      h('div', { class: 'tile' }, h('span', { class: 'soft' }, 'Kjøpt for'), h('b', { class: 'num' }, M.kr(Math.round(total)))),
+      h('div', { class: 'tile' }, h('span', { class: 'soft' }, 'Anslått verdi i dag'), h('b', { class: 'num' }, M.kr(Math.round(today)))),
+      h('div', { class: 'tile' }, h('span', { class: 'soft' }, 'Eiendeler'), h('b', { class: 'num' }, String(items.length)))));
+    const fmt = v => M.kr(Math.round(v));
+    const groups = (title, rows, note) => h('section', { class: 'statsec' }, h('h2', { class: 'sec' }, title),
+      R.bars(rows.map(g => ({ name: g.name, value: g.value, sub: g.count + (g.count === 1 ? ' eiendel' : ' eiendeler') + ', i dag ' + fmt(g.today) })), fmt),
+      note ? h('p', { class: 'hint' }, note) : null);
+    const pts = M.timeline(items, rates);
+    page.append(h('section', { class: 'statsec' }, h('h2', { class: 'sec' }, 'Verdi over tid'), R.lineChart(pts, fmt),
+      h('p', { class: 'hint' }, 'Kjøpt totalt er summen av alt som var kjøpt på hver dato. Anslått verdi trekker fra verdifallet til da. ' +
+        (items.filter(i => !i.date).length ? items.filter(i => !i.date).length + ' eiendeler uten anskaffelsesdato er ikke med.' : ''))));
+    const cats = M.byCategory(items, rates);
+    page.append(groups('Per kategori', cats, cats.some(c => c.name === 'Uten kategori') ? 'Gi eiendelene en kategori under Rediger for et riktigere verdifall.' : null));
+    page.append(groups('Per plassering', M.byPlace(items, rates)));
+    const yearRows = [...items.reduce((m, i) => { if (i.date) { const y = i.date.slice(0, 4); m.set(y, (m.get(y) || 0) + (i.value || 0)); } return m; }, new Map())].sort((a, b) => a[0].localeCompare(b[0]));
+    if (yearRows.length) page.append(h('section', { class: 'statsec' }, h('h2', { class: 'sec' }, 'Kjøpt per år'), R.bars(yearRows.map(([y, v]) => ({ name: y, value: v })), fmt)));
+    return page;
   }
 
   async function logoBlob() {
@@ -775,6 +920,28 @@
       h('button', { class: 'row', onclick: pickVault }, h('span', {}, 'Mappe'), h('span', { class: 'v' }, S.store.info().vault || '', ' ', icon('next', 16))),
       h('div', { class: 'row' }, h('span', {}, 'Eiendeler lagres i'), h('span', { class: 'v' }, S.itemsDir)),
       h('div', { class: 'row' }, h('span', {}, 'Bilder og kvitteringer i'), h('span', { class: 'v' }, S.filesDir))));
+
+    // depreciation rates per category, warranty warnings, barcode lookup
+    const usedCats = [...new Set(S.items.map(i => i.category).filter(Boolean))];
+    const rateCats = [...new Set([...usedCats, ...M.CATEGORIES.map(c => c[0])])];
+    const showAll = S.showAllRates;
+    const rateRows = (showAll ? rateCats : rateCats.filter(c => usedCats.includes(c))).concat(['Uten kategori']).map(c => {
+      const cur = c === 'Uten kategori' ? (S.settings.rates['Uten kategori'] ?? M.FALLBACK_RATE) : M.rateOf({ category: c }, S.settings.rates);
+      return h('label', { class: 'row' }, h('span', {}, c), h('span', { style: 'display:flex;align-items:center;gap:6px' },
+        h('input', { class: 'input num', type: 'number', min: '0', max: '100', step: '1', value: String(cur), style: 'width:72px;height:34px;text-align:right', 'aria-label': 'Verdifall per år for ' + c,
+          onchange: async e => { const v = Math.min(100, Math.max(0, Number(e.target.value) || 0)); S.settings.rates = Object.assign({}, S.settings.rates, { [c]: v }); await saveSettings(); toast('Lagret'); } }),
+        h('span', { class: 'soft' }, '% i året')));
+    });
+    page.append(h('h2', { class: 'sec' }, 'Verdifall'), h('div', { class: 'box' }, rateRows,
+      h('button', { class: 'row', onclick: () => { S.showAllRates = !showAll; render(); } }, h('span', { style: 'color:var(--azure)' }, showAll ? 'Vis bare kategoriene som er i bruk' : 'Vis alle kategorier'))));
+    page.append(h('p', { class: 'hint' }, 'Anslått verdi i dag regnes ut fra kjøpesum og anskaffelsesdato med prosenten per år (avtagende), aldri under 10 % av kjøpesummen. Settes til 0 for ting som holder verdien.'));
+    page.append(h('h2', { class: 'sec' }, 'Garantier og strekkoder'), h('div', { class: 'box' },
+      h('label', { class: 'row' }, h('span', {}, 'Varsle før garantien går ut'), h('select', { style: 'border:0;background:transparent;color:var(--soft);font-size:14px', onchange: async e => { S.settings.warnDays = Number(e.target.value); await saveSettings(); render(); } },
+        [[0, 'Aldri'], [14, '14 dager'], [30, '30 dager'], [60, '60 dager'], [90, '90 dager']].map(([v, t]) => h('option', { value: v, selected: (S.settings.warnDays ?? 60) === v }, t)))),
+      h('div', { class: 'row' }, h('span', {}, 'Slå opp navn fra strekkode på nett'),
+        h('div', { class: 'seg', role: 'radiogroup' }, [[true, 'På'], [false, 'Av']].map(([v, t]) => h('button', { role: 'radio', 'aria-checked': String((S.settings.lookup !== false) === v), 'aria-pressed': String((S.settings.lookup !== false) === v), onclick: async () => { S.settings.lookup = v; await saveSettings(); render(); } }, t))))));
+    page.append(h('p', { class: 'hint' }, (S.store.kind === 'android' ? 'Telefonen varsler også når garantien nærmer seg, og igjen en uke før. ' : '') +
+      'Strekkodeoppslaget sender bare koden til UPCitemdb (100 oppslag om dagen, uten konto), og ellers til Open Products Facts. Dekningen er best for kjente merker innen elektronikk.'));
 
     page.append(h('h2', { class: 'sec' }, 'Backup'));
     const B = S.store.backup;

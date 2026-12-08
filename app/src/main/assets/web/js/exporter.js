@@ -318,5 +318,5 @@ draw();
 </body>
 </html>`;
 
-  root.Exporter = { html, obsidian, backupZip, restoreZip, shrink, fileStamp };
+  root.Exporter = { html, obsidian, backupZip, restoreZip, shrink, fileStamp, fontData, blobToDataUrl };
 })(window);
