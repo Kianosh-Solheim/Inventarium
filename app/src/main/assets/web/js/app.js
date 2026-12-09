@@ -354,13 +354,14 @@
     const pl = M.places(S.items);
 
     frag.append(h('header', { class: 'head' },
-      h('div', { class: 'brand' }, crest(), h('div', { style: 'flex:1;min-width:0' }, ownerLine(), h('h1', {}, S.settings.name || 'Inventarium'),
-        h('div', { class: 'soft', style: 'font-size:13px' }, S.items.length + ' eiendeler i ' + pl.length + (pl.length === 1 ? ' plassering' : ' plasseringer'))),
-        h('a', { class: 'iconbtn', href: '#/kvittering', 'aria-label': 'Les kvittering', onclick: () => { S.rc = null; } }, icon('receipt')),
-        S.store.scan ? h('button', { class: 'iconbtn', 'aria-label': 'Skann strekkode eller QR-etikett', onclick: () => scanToFind() }, icon('scan')) : null,
-        h('button', { class: 'iconbtn', 'aria-label': 'Søk', onclick: () => { S.searchOpen = !S.searchOpen; render(); } }, icon('search'))),
-      h('div', { class: 'total' }, h('div', {}, h('div', { class: 'soft', style: 'font-size:13px' }, S.place ? 'Verdi i ' + S.place : 'Samlet verdi'), h('div', { class: 'big' }, M.kr(M.total(M.counted(S.items, S.books).filter(i => !S.place || i.places.includes(S.place)))))),
-        h('a', { class: 'btn primary', href: '#/ny' }, icon('plus', 18), 'Ny'))));
+      h('div', { class: 'brand' }, crest(), h('div', { class: 'brandtext' }, ownerLine(), h('h1', {}, S.settings.name || 'Inventarium'))),
+      h('div', { class: 'total' }, h('div', { style: 'min-width:0' }, h('div', { class: 'soft', style: 'font-size:13px' }, S.place ? 'Verdi i ' + S.place : 'Samlet verdi, ' + S.items.length + ' eiendeler'), h('div', { class: 'big' }, M.kr(M.total(M.counted(S.items, S.books).filter(i => !S.place || i.places.includes(S.place)))))),
+),
+      h('div', { class: 'actions' },
+        h('a', { class: 'btn small primary', href: '#/ny' }, icon('plus', 16), 'Ny'),
+        h('button', { class: 'btn small', 'aria-pressed': String(!!S.searchOpen), onclick: () => { S.searchOpen = !S.searchOpen; render(); } }, icon('search', 16), 'Søk'),
+        S.store.scan ? h('button', { class: 'btn small', onclick: () => scanToFind() }, icon('scan', 16), 'Skann') : null,
+        h('a', { class: 'btn small', href: '#/kvittering', onclick: () => { S.rc = null; } }, icon('receipt', 16), 'Kvittering'))));
 
     const search = h('label', { class: 'search', style: wide.matches || S.searchOpen || S.q ? null : 'display:none' }, icon('search', 18), h('span', { class: 'sr' }, 'Søk'),
       h('input', { type: 'search', placeholder: 'Søk i eiendeler', value: S.q, oninput: e => { S.q = e.target.value; refreshList(); } }));
