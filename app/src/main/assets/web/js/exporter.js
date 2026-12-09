@@ -46,7 +46,7 @@
     const { store, items } = ctx;
     const now = new Date();
     const data = { title: ctx.settings.name || 'Inventarium', stamp: M.stamp(now), logo: null, items: [] };
-    if (ctx.logoBlob) data.logo = await shrink(ctx.logoBlob, 400, true);
+    if (ctx.logoBlob) data.logo = await shrink(ctx.logoBlob, 600, true);
     let done = 0;
     for (const it of items) {
       const o = {

@@ -60,7 +60,7 @@
   function crest(size) {
     const wrap = h('span', { class: 'crest', style: size ? `width:${size}px;height:${Math.round(size * 1.2)}px` : null });
     if (S.settings.logo && S.fileMap.has(S.settings.logo)) { const im = h('img', { alt: 'Logo' }); setSrc(im, S.settings.logo); wrap.append(im); }
-    else wrap.innerHTML = '<svg viewBox="0 0 40 48" width="100%" height="100%" role="img" aria-label="Våpenskjold"><path d="M2 2h36v20c0 13-8 20-18 24C10 42 2 35 2 22z" fill="#1F4A86"/><path d="M2 30 20 14l18 16" fill="none" stroke="#fff" stroke-width="5"/><path d="M2 2h36v20c0 13-8 20-18 24C10 42 2 35 2 22z" fill="none" stroke="#A27F2A" stroke-width="2"/></svg>';
+    else wrap.append(h('img', { src: 'shield.svg', alt: 'Våpenskjold' }));
     return wrap;
   }
 
@@ -834,7 +834,7 @@
         const logo = await logoBlob();
         const res = E.format === 'html'
           ? await X.html({ store: S.store, items, bookGroups: bookGroups(items), settings: S.settings, logoBlob: logo, includeFiles: E.files, renderBody: md => exportBody(md), onProgress: (a, b) => { progress.textContent = 'Henter bilder og kvitteringer: ' + a + ' av ' + b; } })
-          : await X.obsidian({ store: S.store, items, books: bookGroups(items).flatMap(g => g.books), booksDir: S.booksDir, allPaths: S.files.map(f => f.p), settings: S.settings, logoBlob: logo, logoPath: S.settings.logo, filesDir: S.filesDir, includeFiles: E.files, embedsOf: embedsOf });
+          : await X.obsidian({ store: S.store, items, books: bookGroups(items).flatMap(g => g.books), booksDir: S.booksDir, allPaths: S.files.map(f => f.p), settings: S.settings, logoBlob: logo, logoPath: logoPathFor(), filesDir: S.filesDir, includeFiles: E.files, embedsOf: embedsOf });
         progress.textContent = 'Lagrer ' + res.name + ' …';
         const r = await S.store.save(res.name, E.format === 'html' ? 'text/html' : 'application/zip', res.blob);
         progress.textContent = r && r.ok ? 'Eksportert: ' + res.name : 'Eksporten ble ikke lagret.';
@@ -1245,10 +1245,12 @@
     return page;
   }
 
+  /** The logo for exports: the one chosen in the settings, or else the app's own coat of arms. */
   async function logoBlob() {
-    if (!S.settings.logo || !S.fileMap.has(S.settings.logo)) return null;
-    try { return await S.store.readBlob(S.settings.logo); } catch (_) { return null; }
+    if (S.settings.logo && S.fileMap.has(S.settings.logo)) { try { return await S.store.readBlob(S.settings.logo); } catch (_) {} }
+    try { const r = await fetch('shield.svg'); return r.ok ? await r.blob() : null; } catch (_) { return null; }
   }
+  const logoPathFor = () => (S.settings.logo && S.fileMap.has(S.settings.logo)) ? S.settings.logo : 'våpenskjold.svg';
 
   // ------------------------------------------------------------------ settings and backup
 

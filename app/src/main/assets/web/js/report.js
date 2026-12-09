@@ -96,7 +96,7 @@ footer{margin-top:8mm;color:#5E6670;font-size:8pt}
     const { store, items, settings, rates } = ctx;
     const now = new Date();
     const title = (settings.name || 'Inventarium') + ' – forsikringsrapport';
-    const logo = ctx.logoBlob ? await X.shrink(ctx.logoBlob, 400, true) : null;
+    const logo = ctx.logoBlob ? await X.shrink(ctx.logoBlob, 700, true) : null;
     const total = M.total(items), today = M.totalToday(items, rates);
     const list = items.slice().sort((a, b) => (b.value || 0) - (a.value || 0) || a.name.localeCompare(b.name, 'nb'));
     const parts = [];
