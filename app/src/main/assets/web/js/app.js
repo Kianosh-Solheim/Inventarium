@@ -481,7 +481,11 @@
     if (it.receipts.length) {
       const box = h('div', { class: 'box' });
       for (const r of it.receipts) box.append(fileRow(r));
-      d.append(h('section', { style: 'display:flex;flex-direction:column;gap:8px' }, h('h2', { class: 'sec', style: 'margin:0' }, it.receipts.length > 1 ? 'Kvitteringer' : 'Kvittering'), box));
+      const readable = it.receipts.find(r => r.path && /\.(pdf|png|jpe?g|webp|heic)$/i.test(r.path) && !/bankutskrift|kontoutskrift/i.test(r.path));
+      d.append(h('section', { style: 'display:flex;flex-direction:column;gap:8px' },
+        h('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:8px' }, h('h2', { class: 'sec', style: 'margin:0' }, it.receipts.length > 1 ? 'Kvitteringer' : 'Kvittering'),
+          readable ? h('button', { class: 'btn small', onclick: () => { S.draft = null; S.autoRead = readable.path; go('e', it.path); } }, icon('receipt', 16), 'Fyll inn fra kvitteringen') : null),
+        box));
     }
     const inside = S.booksOf.get(it.path) || [];
     if (inside.length || it.category === 'Bøker') {
@@ -632,7 +636,7 @@
       category: it ? it.category : '',
       warranty: it ? (it.warranty || '') : '',
       barcode: it ? it.barcode : (S.newBarcode || ''),
-      lookupMsg: '', rcMsg: '', rc: null,
+      lookupMsg: '', rcMsg: '', rc: null, rcSuggest: [], rcReading: null,
       error: null, saving: false,
     };
   }
@@ -642,6 +646,7 @@
     if (!S.draft || S.draft.key !== key) S.draft = Object.assign(startDraft(it), { key });
     const D = S.draft;
     const rerender = () => { const r = document.getElementById('editform'); if (r) r.replaceWith(form()); };
+    if (S.autoRead && it) { const path = S.autoRead; S.autoRead = null; setTimeout(() => readIntoDraft(D, { path }, rerender)); }
     const cancelHref = it ? itemHref(it.path) : '#/';
 
     function form() {
@@ -731,6 +736,7 @@
       D.receipts.forEach((r, k) => rec.append(h('div', { class: 'attach' },
         h('span', { class: 'badge ' + (r.path || r.blob ? 'pdf' : 'warn') }, r.blob ? 'Ny' : (r.path ? (M.isPdf(r.path) ? 'PDF' : 'Bilde') : 'Mangler')),
         h('span', { class: 'fn' }, r.blob ? r.name : r.link),
+        (r.blob || r.path) && /\.(pdf|png|jpe?g|webp|heic)$/i.test(r.blob ? r.name : r.path) ? h('button', { type: 'button', class: 'btn small', disabled: !!D.rcReading, title: 'Se om kvitteringen kan fylle inn mer', onclick: () => readIntoDraft(D, r.blob ? { blob: r.blob, name: r.name } : { path: r.path }, rerender) }, icon('receipt', 16), D.rcReading === (r.path || r.name) ? 'Leser …' : 'Fyll inn') : null,
         h('button', { type: 'button', class: 'btn small ghost', onclick: () => { D.receipts.splice(k, 1); rerender(); } }, 'Fjern'))));
       rec.append(pickReceipt, h('div', {}, h('button', { type: 'button', class: 'btn small', onclick: () => pickReceipt.click() }, icon('plus', 16), D.receipts.length ? 'Legg til en til' : 'Legg til kvittering')));
       const note = draftReceiptNote(D, rerender);
@@ -978,36 +984,83 @@
   }
 
   /** In the item form: reads a newly attached receipt and fills what is still empty. */
+  /**
+   * In the item form: reads a receipt (newly attached, or one already in the vault), fills what is still
+   * empty, and offers what the receipt says where a field already has something else.
+   */
   async function readIntoDraft(D, entry, rerender) {
-    if (!isReceiptFile(entry.blob)) return;
-    D.rcMsg = 'Leser kvitteringen …'; D.rc = null; rerender();
+    if (entry.blob && !isReceiptFile(entry.blob)) return;
+    D.rcMsg = 'Leser kvitteringen …'; D.rc = null; D.rcSuggest = []; D.rcReading = entry.path || entry.name; rerender();
     try {
-      const p = await readReceipt(entry.blob, entry.name, t => { D.rcMsg = t; rerender(); });
-      D.rc = { parsed: p, blob: entry.blob, name: entry.name, used: null };
-      if (p.items.length === 1) { const got = fillDraft(D, p, 0, false); D.rcMsg = got.length ? 'Fylte inn ' + listText(got) + ' fra kvitteringen.' : 'Kvitteringen er lest. Feltene var allerede fylt inn.'; }
+      const blob = entry.blob || await S.store.readBlob(entry.path);
+      const name = entry.name || M.basename(entry.path);
+      const p = await readReceipt(blob, name, t => { D.rcMsg = t; rerender(); });
+      D.rc = { parsed: p, blob, name, used: null };
+      let k = p.items.length === 1 ? 0 : null;
+      if (k === null && p.items.length > 1 && D.name.trim()) {
+        const m = RC.matchItem(D.name, p.items.map((x, i) => ({ name: x.name, i })), 0.4);
+        if (m) k = m.item.i;
+      }
+      if (k !== null) useLine(D, p, k, false);
       else if (p.items.length > 1) D.rcMsg = '';
-      else { if (!D.date && p.date) { D.date = p.date; D.rcMsg = 'Fant ingen varer, men fylte inn kjøpsdatoen.'; } else D.rcMsg = 'Fant ingen varer på kvitteringen.'; }
+      else {
+        const got = [];
+        if (!D.date && p.date) { D.date = p.date; got.push('kjøpsdato'); }
+        D.rcSuggest = noteSuggestion(D, p);
+        D.rcMsg = 'Fant ingen varer på kvitteringen' + (got.length ? ', men fylte inn ' + listText(got) + '.' : '.');
+      }
     } catch (e) { D.rcMsg = e.message || String(e); }
+    D.rcReading = null;
     rerender();
   }
   const listText = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' og ' + a[a.length - 1];
+
+  /** Fills the empty fields from one line of the receipt (all of them when force), and lists the rest as offers. */
+  function useLine(D, p, k, force) {
+    const got = fillDraft(D, p, k, force);
+    D.rcSuggest = differences(D, p, k).concat(noteSuggestion(D, p));
+    D.rcMsg = got.length ? 'Fylte inn ' + listText(got) + ' fra kvitteringen.'
+      : D.rcSuggest.length ? 'Kvitteringen er lest. Forslag:' : 'Kvitteringen er lest. Alt den sier, står allerede her.';
+    if (got.length && D.rcSuggest.length) D.rcMsg += ' Forslag:';
+  }
   function fillDraft(D, p, k, force) {
     const x = p.items[k], row = receiptRow(p, x), got = [];
     if (force || !D.name.trim()) { D.name = row.name; got.push('navn'); }
     if (row.value && (force || !D.value.trim())) { D.value = row.value; got.push('verdi'); }
-    if (p.date && !D.date) { D.date = p.date; got.push('dato'); }
+    if (p.date && !D.date) { D.date = p.date; got.push('kjøpsdato'); }
     if (row.category && (force || !D.category)) { D.category = row.category; got.push('kategori'); }
     if (D.rc) D.rc.used = k;
     return got;
   }
-  /** What the form shows about the receipt it read: a message, and a choice when it lists several things. */
+  /** Where the receipt and a filled-in field disagree: [{ text, apply }]. */
+  function differences(D, p, k) {
+    const x = p.items[k], row = receiptRow(p, x), out = [];
+    const v = D.value.trim() === '' ? null : M.num(D.value);
+    if (row.value && v !== null && Math.abs(M.num(row.value) - v) > 0.5) out.push({ text: 'Verdi ' + M.kr(M.num(row.value), { decimals: !Number.isInteger(M.num(row.value)) }) + ' (nå ' + M.kr(v) + ')', apply: () => { D.value = row.value; } });
+    if (p.date && D.date && p.date !== D.date) out.push({ text: 'Kjøpsdato ' + M.dateShort(p.date) + ' (nå ' + M.dateShort(D.date) + ')', apply: () => { D.date = p.date; } });
+    if (!D.warranty && D.date) out.push({ text: 'Garanti til ' + M.dateShort(M.addYears(D.date, 2)) + ' (reklamasjonsrett 2 år)', apply: () => { D.warranty = M.addYears(D.date, 2); } });
+    return out;
+  }
+  /** The store and the order number in the notes, when they are not there yet. */
+  function noteSuggestion(D, p) {
+    const line = [p.store ? 'Kjøpt hos ' + p.store : '', p.order ? 'ordre ' + p.order : ''].filter(Boolean).join(', ');
+    if (!line || (p.order && D.body.includes(p.order)) || (!p.order && D.body.includes(p.store))) return [];
+    return [{ text: 'Notat: «' + line + '.»', apply: () => { D.body = (D.body.trim() ? D.body.replace(/\s*$/, '\n\n') : '') + line + '.\n'; } }];
+  }
+
+  /** What the form shows about the receipt it read: a message, offers, and a choice when it lists several things. */
   function draftReceiptNote(D, rerender) {
     const box = h('div', { class: 'rcnote', role: 'status' });
     if (D.rcMsg) box.append(h('p', { class: 'hint' }, D.rcMsg));
+    if (D.rcSuggest && D.rcSuggest.length) {
+      for (const sg of D.rcSuggest) box.append(h('div', { class: 'rcsug' }, h('span', {}, sg.text),
+        h('button', { type: 'button', class: 'btn small', onclick: () => { sg.apply(); D.rcSuggest = D.rcSuggest.filter(x => x !== sg); rerender(); } }, 'Bruk')));
+      if (D.rcSuggest.length > 1) box.append(h('div', {}, h('button', { type: 'button', class: 'linkbtn', onclick: () => { for (const sg of D.rcSuggest) sg.apply(); D.rcSuggest = []; rerender(); } }, 'Bruk alle')));
+    }
     const p = D.rc && D.rc.parsed;
     if (p && p.items.length > 1) {
-      box.append(h('p', { class: 'hint' }, 'Kvitteringen har ' + p.items.length + ' varer. Hvilken er denne eiendelen?'));
-      p.items.forEach((x, k) => box.append(h('button', { type: 'button', class: 'pickline', 'aria-pressed': String(D.rc.used === k), onclick: () => { const got = fillDraft(D, p, k, true); D.rcMsg = 'Fylte inn ' + listText(got) + '.'; rerender(); } },
+      box.append(h('p', { class: 'hint' }, 'Kvitteringen har ' + p.items.length + ' varer. ' + (D.rc.used === null ? 'Hvilken er denne eiendelen?' : 'Denne eiendelen er merket.')));
+      p.items.forEach((x, k) => box.append(h('button', { type: 'button', class: 'pickline', 'aria-pressed': String(D.rc.used === k), onclick: () => { useLine(D, p, k, !D.path); rerender(); } },
         h('span', {}, M.safeName(x.name)), h('span', { class: 'num' }, money(x.price, x.currency)))));
       box.append(h('button', { type: 'button', class: 'linkbtn', onclick: () => {
         startReceipt(D.rc.blob, D.rc.name, p, { back: location.hash, skip: D.rc.used === null ? undefined : D.rc.used });

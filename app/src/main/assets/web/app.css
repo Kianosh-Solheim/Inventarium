@@ -330,3 +330,6 @@ body:has(.updbar) .toast{bottom:140px}
 .pickline[aria-pressed=true]{border:2px solid var(--gules);padding:9px 11px}
 .pickline .num{white-space:nowrap;font-weight:600}
 @media (min-width:1000px){.rcsave .btn{width:auto;align-self:flex-start}}
+.rcsug{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 6px 6px 12px;border:1px solid var(--rule);border-radius:10px;background:var(--paper);font-size:14px}
+.rcsug .btn{flex:none}
+.attach .btn.small{padding:0 10px}
