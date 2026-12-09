@@ -174,6 +174,7 @@
     },
     onNative(name, data) {
       if (name === 'update') onUpdate(data);
+      if (name === 'shared') receiveShared();
       if (name === 'share' && route().kind === 'innstillinger') render();
     },
     /** The phone no longer knows this browser (signed out there, or the session ran out). */
@@ -651,6 +652,12 @@
 
     function form() {
       const f = h('form', { class: 'form', id: 'editform', onsubmit: e => { e.preventDefault(); save(); } });
+      f.__rerender = rerender;
+      f.addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
+      f.addEventListener('drop', e => {
+        const files = [...e.dataTransfer.files].filter(x => /^image\//.test(x.type));
+        if (files.length) { e.preventDefault(); addPictures(files); }
+      });
 
       // pictures
       const tiles = h('div', { class: 'imgs' });
@@ -670,7 +677,17 @@
       f.append(h('section', { 'aria-label': 'Bilder', style: 'display:flex;flex-direction:column;gap:8px' },
         h('div', { style: 'display:flex;justify-content:space-between;align-items:baseline' }, h('span', { style: 'font-size:13px;font-weight:500;color:var(--ink2)' }, 'Bilder'), h('span', { class: 'hint' }, 'Det første er forsidebildet')),
         tiles, pickImgs, camera,
-        h('div', { style: 'display:flex;gap:8px' }, h('button', { type: 'button', class: 'btn small', onclick: () => camera.click() }, icon('camera', 16), 'Ta bilde'), h('button', { type: 'button', class: 'btn small', onclick: () => pickImgs.click() }, 'Velg fra galleriet'))));
+        h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, h('button', { type: 'button', class: 'btn small', onclick: () => camera.click() }, icon('camera', 16), 'Ta bilde'), h('button', { type: 'button', class: 'btn small', onclick: () => pickImgs.click() }, 'Velg fra galleriet'),
+          h('button', { type: 'button', class: 'btn small', title: 'Søk etter produktet i Google Bilder', onclick: () => {
+            const q = (D.name.trim() || D.barcode || '').trim();
+            if (!q) { D.imgHint = 'Skriv inn navnet først, så vet søket hva det skal lete etter.'; return rerender(); }
+            S.imageBack = location.hash; D.imgHint = 'search';
+            const a = h('a', { href: imageSearchUrl(q), target: '_blank', rel: 'noopener' }); document.body.append(a); a.click(); a.remove();
+            rerender();
+          } }, icon('search', 16), 'Finn bilde')),
+        D.imgHint ? h('p', { class: 'hint', role: 'status' }, D.imgHint !== 'search' ? D.imgHint
+          : S.store.kind === 'android' ? 'Google Bilder er åpnet. Trykk på bildet du vil ha, trykk lenge på det, velg Del og så Inventarium.'
+          : 'Google Bilder er åpnet i en ny fane. Høyreklikk bildet du vil ha, velg Kopier bilde, og lim det inn her med Ctrl+V. Du kan også dra en bildefil hit.') : null));
 
       f.append(h('label', { class: 'f' }, 'Navn', h('input', { id: 'f-name', class: 'input serif', style: 'font-size:19px;font-weight:600', required: true, value: D.name, oninput: e => { D.name = e.target.value; } })));
 
@@ -808,6 +825,31 @@
       h('span', { style: 'justify-self:end' }, saveBtn)));
     frag.append(form());
     return frag;
+  }
+
+  // ------------------------------------------------------------------ pictures from the web
+
+  const imageSearchUrl = q => 'https://www.google.com/search?udm=2&q=' + encodeURIComponent(q);
+  /** Pictures for the item being made or edited, from a paste, a drop or a share. */
+  function addPictures(files) {
+    if (!S.draft) return;
+    for (const f of files) S.draft.images.push({ blob: f, name: f.name && f.name !== 'image.png' ? f.name : 'bilde.' + ((f.type || '').split('/')[1] || 'jpg').replace('jpeg', 'jpg') });
+    const form = document.getElementById('editform');
+    if (form && form.__rerender) form.__rerender(); else render();
+    toast(files.length === 1 ? 'Bildet er lagt til' : files.length + ' bilder er lagt til');
+  }
+  /** A picture shared to the app on the phone: onto the item being edited, or a new item. */
+  function receiveShared() {
+    const r = S.store && S.store.takeShared ? S.store.takeShared() : null;
+    if (!r || !r.ok) return;
+    const bin = atob(r.data), u = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    const blob = new Blob([u], { type: r.mime || 'image/jpeg' });
+    if (S.draft && ['e', 'ny'].includes(route().kind)) return addPictures([blob]);
+    if (S.draft && S.imageBack) { location.hash = S.imageBack; setTimeout(() => addPictures([blob]), 50); return; }
+    S.draft = Object.assign(startDraft(null), { key: '__new' });
+    go('ny');
+    setTimeout(() => addPictures([blob]), 50);
   }
 
   // ------------------------------------------------------------------ reading receipts
@@ -1689,6 +1731,15 @@
     }
     if (S.store.info().vault || S.store.kind === 'memory') { S.loading = true; render(); await load(); }
     render();
+    receiveShared();
+    // On the computer: a picture copied from Google Images (or anywhere) pasted into the item form.
+    document.addEventListener('paste', e => {
+      if (!S.draft || !['e', 'ny'].includes(route().kind)) return;
+      const files = [...(e.clipboardData ? e.clipboardData.files : [])].filter(f => /^image\//.test(f.type));
+      if (!files.length) return;
+      e.preventDefault();
+      addPictures(files);
+    });
     window.addEventListener('hashchange', () => { if (!['e', 'ny', 'be', 'nybok'].includes(route().kind)) S.draft = null; render(); window.scrollTo(0, 0); });
     wide.addEventListener('change', render);
     checkUpdateOnStart();

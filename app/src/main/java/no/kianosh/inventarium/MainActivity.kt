@@ -163,14 +163,28 @@ class MainActivity : ComponentActivity() {
 
     Warranty.schedule(this)
 
+    takeSharedImage(intent)
     if (savedInstanceState != null) web.restoreState(savedInstanceState)
     else web.loadUrl("https://appassets.androidplatform.net/assets/web/index.html" + routeOf(intent))
   }
 
   private fun routeOf(i: Intent?): String = i?.getStringExtra(EXTRA_ROUTE)?.takeIf { it.startsWith("#/") }.orEmpty()
 
+  /** A picture shared to the app (from Google Images in the browser, the gallery …): kept until the page takes it. */
+  @Volatile private var sharedImage: JSONObject? = null
+  private fun takeSharedImage(i: Intent?): Boolean {
+    if (i?.action != Intent.ACTION_SEND || i.type?.startsWith("image/") != true) return false
+    @Suppress("DEPRECATION")
+    val uri = (if (Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java) else i.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri) ?: return false
+    val bytes = runCatching { contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull() ?: return false
+    if (bytes.size > 25 * 1024 * 1024) return false
+    sharedImage = JSONObject().put("ok", true).put("mime", i.type).put("data", android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP))
+    return true
+  }
+
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
+    if (takeSharedImage(intent)) { emit("shared", JSONObject().put("ok", true)); return }
     val r = routeOf(intent)
     if (r.isNotEmpty()) web.evaluateJavascript("location.hash = ${JSONObject.quote(r)}", null)
   }
@@ -275,6 +289,10 @@ class MainActivity : ComponentActivity() {
   inner class Bridge {
     private fun err(e: Throwable) = JSONObject().put("ok", false).put("error", e.message ?: e.javaClass.simpleName).toString()
     private fun ok() = JSONObject().put("ok", true).toString()
+
+    /** The picture shared to the app, once: {ok, mime, data} or {ok: false}. */
+    @JavascriptInterface
+    fun takeShared(): String { val s = sharedImage; sharedImage = null; return (s ?: JSONObject().put("ok", false)).toString() }
 
     @JavascriptInterface
     fun info(): String = JSONObject()

@@ -68,6 +68,7 @@
       scan: N.scanBarcode ? async () => { const p = wait('barcode'); N.scanBarcode(); return p; } : null,
       async lookup(code) { const p = wait('lookup'); N.lookupBarcode(code); return p; },
       async lookupBook(isbn) { const p = wait('book'); N.lookupBook(isbn); return p; },
+      takeShared: N.takeShared ? () => JSON.parse(N.takeShared()) : null,
       ocr: N.ocr ? async blob => { const p = wait('ocr'); N.ocr(await blobToBase64(blob)); return p; } : null,
       print: N.printHtml ? (html, title) => { N.printHtml(html, title); } : null,
       askNotifications() { if (N.ensureNotifications) N.ensureNotifications(); },

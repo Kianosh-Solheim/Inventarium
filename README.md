@@ -108,6 +108,12 @@ foreslås det å legge kvitteringen til den i stedet. Alt leses på enheten: tek
 bilder med tekstgjenkjenning (ML Kit i appen og i nettleser via telefonen, Tesseract i PC-versjonen,
 bygget av `tools/make-ocr.js`). Tolkingen ligger i `js/receipt.js` og er den samme overalt.
 
+## Finn bilde
+
+*Finn bilde* i skjemaet åpner Google Bilder med navnet på eiendelen. På telefonen trykker du lenge på
+bildet, velger *Del* og *Inventarium*, så havner det på eiendelen du holder på med (eller en ny).
+På PC kopierer du bildet og limer det inn i skjemaet (Ctrl+V), eller drar en bildefil inn.
+
 ## Åpne i nettleser (PIN-kode)
 
 Under *Innstillinger → Åpne i nettleser* kan telefonen gjøre inventaret tilgjengelig for en nettleser på
