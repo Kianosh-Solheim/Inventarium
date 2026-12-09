@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long-press the app icon: straight to reading a receipt, or to the barcode scanner. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+  <shortcut
+    android:shortcutId="kvittering"
+    android:enabled="true"
+    android:icon="@drawable/ic_shortcut_receipt"
+    android:shortcutShortLabel="@string/shortcut_receipt"
+    android:shortcutLongLabel="@string/shortcut_receipt_long">
+    <intent
+      android:action="android.intent.action.VIEW"
+      android:targetPackage="no.kianosh.inventarium"
+      android:targetClass="no.kianosh.inventarium.MainActivity">
+      <extra android:name="route" android:value="#/kvittering" />
+    </intent>
+  </shortcut>
+  <shortcut
+    android:shortcutId="skann"
+    android:enabled="true"
+    android:icon="@drawable/ic_shortcut_scan"
+    android:shortcutShortLabel="@string/shortcut_scan"
+    android:shortcutLongLabel="@string/shortcut_scan_long">
+    <intent
+      android:action="android.intent.action.VIEW"
+      android:targetPackage="no.kianosh.inventarium"
+      android:targetClass="no.kianosh.inventarium.MainActivity">
+      <extra android:name="route" android:value="#/skann" />
+    </intent>
+  </shortcut>
+</shortcuts>

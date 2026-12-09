@@ -339,3 +339,14 @@ body:has(.updbar) .toast{bottom:140px}
 .rcsug{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 6px 6px 12px;border:1px solid var(--rule);border-radius:10px;background:var(--paper);font-size:14px}
 .rcsug .btn{flex:none}
 .attach .btn.small{padding:0 10px}
+.gaprow{text-decoration:none;color:var(--ink);min-height:64px;padding:8px 14px}
+.gapname{display:flex;align-items:center;gap:12px;min-width:0;flex:1}
+.gaprow .v{flex:none;overflow:visible;display:flex;align-items:center;gap:2px}
+.gapname>span{display:flex;flex-direction:column;min-width:0}
+.gapname b{font:600 16px/1.2 var(--serif);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gapname .soft{font-size:13px}
+.thumb.small{width:40px;height:40px;border-radius:8px}
+.catrow{flex-wrap:wrap;padding:8px 14px}
+.catname{display:flex;align-items:center;gap:10px;flex:1 1 220px;min-width:0;font:600 15px/1.25 var(--serif)}
+.catname input{width:18px;height:18px;flex:none;accent-color:var(--gules)}
+.catrow .select{flex:0 1 220px;height:38px}

@@ -226,9 +226,9 @@
 
   // Long words match inside compounds ("hårtrimmer"); short ones only as whole words, with plural endings.
   const CAT_WORDS = [
-    ['Data og tilbehør', 'pc laptop bærbar macbook chromebook skjerm monitor tastatur keyboard mus mouse webkamera webcam lader charger usb dokking docking ssd harddisk minnepinne router wifi ruter printer skriver kabel hub adapter'],
+    ['Data og tilbehør', 'pc laptop notebook i5 i7 i9 ryzen bærbar macbook chromebook skjerm monitor tastatur keyboard mus mouse webkamera webcam lader charger usb dokking docking ssd harddisk minnepinne router wifi ruter printer skriver kabel hub adapter'],
     ['Mobil og nettbrett', 'iphone ipad pixel mobiltelefon smarttelefon nettbrett tablet galaxy'],
-    ['Lyd og bilde', 'hodetelefon headphone earbuds øreplugg høyttaler speaker soundbar tv projektor kamera camera objektiv mikrofon airpods'],
+    ['Lyd og bilde', 'wh-1000xm wf-1000xm bose sonos jbl hodetelefon headphone earbuds øreplugg høyttaler speaker soundbar tv projektor kamera camera objektiv mikrofon airpods'],
     ['Hvitevarer', 'oppvaskmaskin vaskemaskin tørketrommel kjøleskap fryser komfyr stekeovn mikrobølgeovn støvsuger'],
     ['Kjøkkenutstyr', 'kaffetrakter kaffemaskin vannkoker brødrister blender airfryer kniv stekepanne kjele gryte servise kjøkkenvekt'],
     ['Møbler', 'sofa stol bord seng madrass hylle kommode skap reol kontorstol'],

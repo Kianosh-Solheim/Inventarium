@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <string name="app_name">Inventarium</string>
+  <string name="shortcut_receipt">Les kvittering</string>
+  <string name="shortcut_receipt_long">Les en kvittering</string>
+  <string name="shortcut_scan">Skann</string>
+  <string name="shortcut_scan_long">Skann strekkode eller etikett</string>
 </resources>

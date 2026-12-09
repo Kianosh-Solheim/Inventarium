@@ -243,6 +243,7 @@
     else if (r.kind === 'innstillinger') { main.classList.add('full'); main.append(settingsPage()); }
     else if (r.kind === 'statistikk') { main.classList.add('full'); main.append(statsPage()); }
     else if (r.kind === 'kvittering') { main.classList.add('full'); main.append(receiptPage()); }
+    else if (r.kind === 'mangler') { main.classList.add('full'); main.append(gapsPage()); }
     else if (['boker', 'b', 'be', 'nybok'].includes(r.kind)) {
       const b = S.bookByPath.get(r.arg);
       const detail = r.kind === 'b' && b ? bookView(b, isWide) : (r.kind === 'be' && b) ? bookEdit(b, isWide) : r.kind === 'nybok' ? bookEdit(null, isWide, r.arg) : null;
@@ -262,7 +263,7 @@
     }
     shell.append(main, panel);
     app.append(shell);
-    const full = !isWide && ['i', 'e', 'ny', 'b', 'be', 'nybok', 'kvittering'].includes(r.kind);
+    const full = !isWide && ['i', 'e', 'ny', 'b', 'be', 'nybok', 'kvittering', 'mangler'].includes(r.kind);
     if (!isWide && !full) app.append(bottomNav(r));
   }
 
@@ -323,8 +324,8 @@
   function side(r) {
     const pl = M.places(S.items);
     const nav = h('nav', { 'aria-label': 'Plasseringer' },
-      h('button', { 'aria-current': !S.place && !['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering'].includes(r.kind) ? 'true' : null, onclick: () => { S.place = null; if (['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering'].includes(r.kind)) go(''); else render(); } }, h('span', {}, 'Alle'), h('span', { class: 'n' }, String(S.items.length))));
-    for (const p of pl) nav.append(h('button', { 'aria-current': S.place === p.name ? 'true' : null, onclick: () => { S.place = p.name; if (['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering'].includes(r.kind)) go(''); else render(); } }, h('span', {}, p.name), h('span', { class: 'n' }, M.kr(p.value))));
+      h('button', { 'aria-current': !S.place && !['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering', 'mangler'].includes(r.kind) ? 'true' : null, onclick: () => { S.place = null; if (['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering', 'mangler'].includes(r.kind)) go(''); else render(); } }, h('span', {}, 'Alle'), h('span', { class: 'n' }, String(S.items.length))));
+    for (const p of pl) nav.append(h('button', { 'aria-current': S.place === p.name ? 'true' : null, onclick: () => { S.place = p.name; if (['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering', 'mangler'].includes(r.kind)) go(''); else render(); } }, h('span', {}, p.name), h('span', { class: 'n' }, M.kr(p.value))));
     return h('aside', { class: 'side' },
       h('div', { style: 'display:flex;flex-direction:column;gap:12px' }, h('div', { class: 'brand' }, crest(48), h('div', { style: 'min-width:0' }, ownerLine(), h('h1', {}, S.settings.name || 'Inventarium'))),
         h('div', {}, h('div', { class: 'soft', style: 'font-size:13px' }, 'Samlet verdi, ' + S.items.length + ' eiendeler'), h('div', { class: 'big' }, M.kr(M.total(M.counted(S.items, S.books)))),
@@ -336,6 +337,7 @@
         h('a', { href: '#/', 'aria-current': r.kind === 'home' || r.kind === 'i' || r.kind === 'e' ? 'page' : null }, 'Eiendeler'),
         h('a', { href: '#/boker', 'aria-current': ['boker', 'b', 'be', 'nybok'].includes(r.kind) ? 'page' : null }, 'Bøker', h('span', { class: 'soft', style: 'margin-left:6px' }, String(S.books.length))),
         h('a', { href: '#/statistikk', 'aria-current': r.kind === 'statistikk' ? 'page' : null }, 'Statistikk'),
+        h('a', { href: '#/mangler', 'aria-current': r.kind === 'mangler' ? 'page' : null }, 'Mangler noe', h('span', { class: 'soft', style: 'margin-left:6px' }, String(lacking().length))),
         h('a', { href: '#/eksport', 'aria-current': r.kind === 'eksport' ? 'page' : null }, 'Eksport'),
         h('a', { href: '#/innstillinger', 'aria-current': r.kind === 'innstillinger' ? 'page' : null }, 'Innstillinger og backup')),
       h('p', { class: 'soft', style: 'font-size:12px;margin:0' }, 'Hvelv: ' + (S.store.info().vault || '')));
@@ -381,6 +383,10 @@
     const miss = S.items.filter(missingReceipt).length;
     if (miss) frag.append(h('p', { class: 'notice' }, miss + (miss === 1 ? ' eiendel lenker' : ' eiendeler lenker') + ' til en kvittering som ikke finnes i hvelvet. ',
       h('button', { onclick: () => { S.onlyMissing = !S.onlyMissing; render(); } }, S.onlyMissing ? 'Vis alle' : 'Vis bare disse')));
+    const gaps = lacking().length;
+    if (gaps && !S.place) frag.append(h('p', { class: 'notice' }, gaps + (gaps === 1 ? ' eiendel mangler' : ' eiendeler mangler') + ' kvittering, bilde, verdi, dato eller kategori. ', h('a', { href: '#/mangler' }, 'Se hva')));
+    const bk = backupNotice();
+    if (bk) frag.append(bk);
     const warn = M.warrantySoon(S.items, S.settings.warnDays || 60);
     if (warn.length) frag.append(h('p', { class: 'notice' }, warn.length === 1
       ? 'Garantien for «' + warn[0].item.name + '» går ut ' + whenText(warn[0].days) + '. '
@@ -826,6 +832,98 @@
       h('span', { style: 'justify-self:end' }, saveBtn)));
     frag.append(form());
     return frag;
+  }
+
+  // ------------------------------------------------------------------ what is missing, and category suggestions
+
+  const GAPS = [
+    ['receipt', 'Kvittering', i => !i.receipts.some(r => r.path)],
+    ['photo', 'Bilde', i => !i.images.some(x => x.path)],
+    ['value', 'Verdi', i => i.value === null || i.value === undefined],
+    ['date', 'Kjøpsdato', i => !i.date],
+    ['category', 'Kategori', i => !i.category],
+  ];
+  const gapsOf = i => GAPS.filter(g => g[2](i)).map(g => g[1].toLowerCase());
+  const lacking = () => S.items.filter(i => gapsOf(i).length);
+
+  function gapsPage() {
+    const page = h('div', { class: 'page wide' });
+    if (!wide.matches) page.append(h('div', { class: 'rchead' }, h('a', { class: 'btn small ghost', href: '#/' }, icon('back', 16), 'Tilbake')));
+    page.append(h('h1', { class: 't' }, 'Mangler noe'));
+    const tab = S.gapTab || 'all';
+    const counts = Object.fromEntries(GAPS.map(g => [g[0], S.items.filter(g[2]).length]));
+    page.append(h('p', { class: 'soft', style: 'margin:0' }, lacking().length ? lacking().length + ' av ' + S.items.length + ' eiendeler mangler noe. Et godt inventar for forsikringen har kvittering, bilde, verdi og dato på alt.' : 'Alle eiendelene har kvittering, bilde, verdi, kjøpsdato og kategori.'));
+    page.append(h('div', { class: 'chips', style: 'display:flex;flex-wrap:wrap;gap:6px' },
+      h('button', { class: 'chip', 'aria-pressed': String(tab === 'all'), onclick: () => { S.gapTab = 'all'; render(); } }, 'Alt', h('span', { class: 'soft' }, String(lacking().length))),
+      GAPS.map(g => h('button', { class: 'chip', 'aria-pressed': String(tab === g[0]), onclick: () => { S.gapTab = g[0]; render(); } }, g[1], h('span', { class: tab === g[0] ? '' : 'soft' }, String(counts[g[0]]))))));
+
+    if (tab === 'category' && counts.category) page.append(categorySuggestions());
+    const list = (tab === 'all' ? lacking() : S.items.filter(GAPS.find(g => g[0] === tab)[2])).sort((a, b) => (b.value || 0) - (a.value || 0));
+    if (tab !== 'category' || !counts.category) {
+      const box = h('div', { class: 'box' });
+      for (const it of list) box.append(h('a', { class: 'row gaprow', href: '#/e/' + it.path.split('/').map(encodeURIComponent).join('/') },
+        h('span', { class: 'gapname' }, thumb(it, 'thumb small'), h('span', {}, h('b', {}, it.name), h('span', { class: 'soft' }, 'Mangler ' + listText(gapsOf(it))))),
+        h('span', { class: 'v' }, it.value !== null ? M.kr(it.value) : '', ' ', icon('next', 16))));
+      if (list.length) page.append(box);
+    }
+    return page;
+  }
+
+  /** Categories for the items without one: guessed from the name, checked and changed before they are saved. */
+  function categorySuggestions() {
+    const items = S.items.filter(i => !i.category);
+    if (!S.catDraft || S.catDraft.size !== items.length || items.some(i => !S.catDraft.has(i.path))) {
+      S.catDraft = new Map(items.map(i => [i.path, { on: true, cat: RC.categoryFor(i.name, S.items.filter(x => x.category)) || 'Annet' }]));
+    }
+    const cats = [...new Set([...M.CATEGORIES.map(c => c[0]), ...S.items.map(i => i.category).filter(Boolean)])];
+    const wrap = h('section', { style: 'display:flex;flex-direction:column;gap:10px' },
+      h('p', { class: 'hint', style: 'font-size:13px' }, 'Forslag ut fra navnet. Kategorien bestemmer verdifallet (se Innstillinger). Endre det som er feil, og lagre.'));
+    const box = h('div', { class: 'box' });
+    for (const it of items) {
+      const d = S.catDraft.get(it.path);
+      box.append(h('div', { class: 'row catrow' },
+        h('label', { class: 'catname' }, h('input', { type: 'checkbox', checked: d.on, onchange: e => { d.on = e.target.checked; } }), h('span', {}, it.name)),
+        h('select', { class: 'select', 'aria-label': 'Kategori for ' + it.name, onchange: e => { d.cat = e.target.value; d.on = true; } }, cats.map(c => h('option', { value: c, selected: c === d.cat }, c)))));
+    }
+    const btn = h('button', { class: 'btn primary', onclick: async () => {
+      const chosen = items.filter(i => S.catDraft.get(i.path).on);
+      if (!chosen.length) return;
+      btn.disabled = true; btn.textContent = 'Lagrer …';
+      try {
+        for (const it of chosen) {
+          const text = M.noteText(it, { places: it.places, images: it.images.map(x => x.path ? M.basename(x.path) : x.link), value: it.value, date: it.date || null,
+            receipts: it.receipts.map(x => x.path ? M.basename(x.path) : x.link), body: it.body, category: S.catDraft.get(it.path).cat, warranty: it.warranty || null, barcode: it.barcode });
+          await S.store.writeText(it.path, text);
+        }
+        S.catDraft = null; await load(); render(); toast('Kategori satt på ' + chosen.length + (chosen.length === 1 ? ' eiendel' : ' eiendeler'));
+      } catch (e) { btn.disabled = false; btn.textContent = 'Prøv igjen'; toast(e.message || String(e)); }
+    } }, 'Lagre kategoriene');
+    wrap.append(box, h('div', {}, btn));
+    return wrap;
+  }
+
+  // ------------------------------------------------------------------ backup reminder
+
+  const BACKUP_DAYS = 30;
+  /** Days since the last backup (Infinity when there is none), from the phone's settings or this browser. */
+  function backupAge() {
+    const B = S.store.backup;
+    let last = 0;
+    if (B && B.native) { try { last = B.config().last || 0; } catch (_) { /* no backup support */ } }
+    else last = Number(localStorage.getItem('inv.lastBackup.' + (S.store.info().vault || '')) || 0);
+    return last ? Math.floor((Date.now() - last) / 86400000) : Infinity;
+  }
+  function backupNotice() {
+    if (S.store.kind === 'memory' && !window.__invShowBackup) return null;
+    if (S.store.kind === 'remote') return null;
+    const snooze = Number(localStorage.getItem('inv.backupSnooze') || 0);
+    if (Date.now() < snooze) return null;
+    const age = backupAge();
+    if (age < BACKUP_DAYS) return null;
+    const auto = S.store.backup && S.store.backup.native && (() => { try { const c = S.store.backup.config(); return c.interval !== 'none' && c.target; } catch (_) { return false; } })();
+    return h('p', { class: 'notice' }, (age === Infinity ? 'Du har ikke tatt backup av inventaret ennå. ' : 'Siste backup er ' + age + ' dager gammel. '),
+      h('a', { href: '#/innstillinger' }, auto ? 'Sjekk backupen' : 'Ta backup'), ' · ',
+      h('button', { onclick: () => { localStorage.setItem('inv.backupSnooze', String(Date.now() + 7 * 86400000)); render(); } }, 'Om en uke'));
   }
 
   // ------------------------------------------------------------------ pictures from the web
@@ -1655,7 +1753,7 @@
       page.append(h('div', { class: 'two' },
         h('button', { class: 'btn primary', onclick: async e => {
           e.target.disabled = true;
-          try { const r = await X.backupZip(S.store, (a, b) => { status.textContent = 'Pakker ' + a + ' av ' + b + ' filer …'; }); await S.store.save(r.name, 'application/zip', r.blob); status.textContent = 'Backup lastet ned: ' + r.name; }
+          try { const r = await X.backupZip(S.store, (a, b) => { status.textContent = 'Pakker ' + a + ' av ' + b + ' filer …'; }); await S.store.save(r.name, 'application/zip', r.blob); localStorage.setItem('inv.lastBackup.' + (S.store.info().vault || ''), String(Date.now())); status.textContent = 'Backup lastet ned: ' + r.name; }
           catch (err) { status.textContent = 'Feil: ' + (err.message || err); }
           e.target.disabled = false;
         } }, 'Last ned backup'),
@@ -1733,6 +1831,7 @@
     if (S.store.info().vault || S.store.kind === 'memory') { S.loading = true; render(); await load(); }
     render();
     receiveShared();
+    if (route().kind === 'skann') { history.replaceState(null, '', '#/'); render(); if (S.store.scan) scanToFind(); }
     // On the computer: a picture copied from Google Images (or anywhere) pasted into the item form.
     document.addEventListener('paste', e => {
       if (!S.draft || !['e', 'ny'].includes(route().kind)) return;
@@ -1741,7 +1840,7 @@
       e.preventDefault();
       addPictures(files);
     });
-    window.addEventListener('hashchange', () => { if (!['e', 'ny', 'be', 'nybok'].includes(route().kind)) S.draft = null; render(); window.scrollTo(0, 0); });
+    window.addEventListener('hashchange', () => { if (route().kind === 'skann') { history.replaceState(null, '', '#/'); render(); if (S.store.scan) scanToFind(); return; } if (!['e', 'ny', 'be', 'nybok'].includes(route().kind)) S.draft = null; render(); window.scrollTo(0, 0); });
     wide.addEventListener('change', render);
     checkUpdateOnStart();
     document.addEventListener('visibilitychange', async () => {
