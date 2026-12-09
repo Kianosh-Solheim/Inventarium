@@ -68,6 +68,7 @@
       scan: N.scanBarcode ? async () => { const p = wait('barcode'); N.scanBarcode(); return p; } : null,
       async lookup(code) { const p = wait('lookup'); N.lookupBarcode(code); return p; },
       async lookupBook(isbn) { const p = wait('book'); N.lookupBook(isbn); return p; },
+      ocr: N.ocr ? async blob => { const p = wait('ocr'); N.ocr(await blobToBase64(blob)); return p; } : null,
       print: N.printHtml ? (html, title) => { N.printHtml(html, title); } : null,
       askNotifications() { if (N.ensureNotifications) N.ensureNotifications(); },
       backup: {
@@ -198,6 +199,7 @@
       openExternally(path) { this.urlAsync(path).then(u => root.open(u, '_blank')); },
       lookup: webLookup,
       lookupBook: webBookLookup,
+      ocr: (blob, say) => root.Receipt.browserOcr(blob, say),
       backup: { native: false },
     };
   }
@@ -251,6 +253,8 @@
       openExternally(path) { root.open(this.url(path), '_blank'); },
       async lookup(code) { try { return await api('lookup?code=' + encodeURIComponent(code)); } catch (e) { return { ok: false, error: e.message }; } },
       async lookupBook(isbn) { try { return await api('book?isbn=' + encodeURIComponent(isbn)); } catch (e) { return { ok: false, error: e.message }; } },
+      // the phone reads the picture, as in the app
+      async ocr(blob) { try { return await api('ocr', { method: 'POST', body: blob }); } catch (e) { return { ok: false, error: e.message }; } },
       backup: { native: false },
     };
   }
@@ -302,6 +306,7 @@
     const saved = [];
     return {
       kind: 'memory', files: F, saved,
+      ocr: (blob, say) => root.Receipt.browserOcr(blob, say),
       info() { return { platform: 'memory', vault: 'Testhvelv' }; },
       async pick() { return { ok: true, name: 'Testhvelv' }; },
       async list() { return [...F.entries()].filter(([p]) => !p.startsWith('.trash/')).map(([p, b]) => ({ p, s: b.size, m: 0 })); },

@@ -304,6 +304,29 @@ body:has(.updbar) .toast{bottom:140px}
 .imgtile.bk{width:60px;height:88px;border-radius:4px 8px 8px 4px}
 .imgtile.bk img{max-width:100%;max-height:100%;width:100%;height:100%;object-fit:cover}
 .addtile.bk{width:60px;height:88px}
-.pick{padding:4px 14px 12px;border-bottom:1px solid var(--rule2);display:flex;flex-direction:column;gap:2px;max-height:360px;overflow:auto}
+.bpick{padding:4px 14px 12px;border-bottom:1px solid var(--rule2);display:flex;flex-direction:column;gap:2px;max-height:360px;overflow:auto}
 .pickrow{display:flex;align-items:center;gap:10px;padding:6px 0}
 .pickrow .bthumb{width:28px;height:40px}
+
+/* receipts */
+.rcpage{gap:12px}
+.rchead{display:flex;flex-direction:column;align-items:flex-start;gap:2px}
+.rchead .btn{padding:0 6px;margin-left:-6px}
+.rcintro{padding:16px;display:flex;flex-direction:column;gap:10px}
+.rcintro p{margin:0}
+.rcrows{display:flex;flex-direction:column;gap:10px}
+.rcrow{padding:12px 14px 14px;display:flex;flex-direction:column;gap:10px}
+.rcrow.off{opacity:.55}
+.rcon{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--ink2)}
+.rcon input{width:20px;height:20px;accent-color:var(--gules);margin:0}
+.rcmatch{flex-wrap:wrap;border-radius:14px}
+.rcmatch button{height:auto;min-height:34px;padding:6px 12px;text-align:left;border-radius:12px}
+.rcsave{padding:6px 0;display:flex;flex-direction:column;gap:6px}
+.rcsave .btn{width:100%}
+.rctext summary{font-size:13px;color:var(--soft);cursor:pointer}
+.rctext pre{white-space:pre-wrap;font-size:11px;background:var(--paper);border:1px solid var(--rule);border-radius:10px;padding:10px;max-height:320px;overflow:auto}
+.rcnote{display:flex;flex-direction:column;gap:6px}
+.pickline{display:flex;justify-content:space-between;gap:10px;text-align:left;padding:10px 12px;border:1px solid var(--field);border-radius:10px;background:var(--paper);font-size:14px}
+.pickline[aria-pressed=true]{border:2px solid var(--gules);padding:9px 11px}
+.pickline .num{white-space:nowrap;font-weight:600}
+@media (min-width:1000px){.rcsave .btn{width:auto;align-self:flex-start}}

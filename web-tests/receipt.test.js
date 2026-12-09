@@ -1,0 +1,111 @@
+// Receipt reading, with made-up receipts in the layouts the app meets: an electronics invoice,
+// a till slip, an English web-shop invoice and a marketplace order.
+const test = require('node:test');
+const assert = require('node:assert');
+const R = require('../app/src/main/assets/web/js/receipt.js');
+
+test('amounts in Norwegian and English notation, not percentages or article numbers', () => {
+  const v = s => R.amounts(s).map(a => a.value);
+  assert.deepStrictEqual(v('921132  Hodetelefoner  5 490,00  953,27  1  4 536,73  25,00%'), [5490, 953.27, 4536.73]);
+  assert.deepStrictEqual(v('Item  1,982.38 NOK'), [1982.38]);
+  assert.deepStrictEqual(v('Total payable  £84.57'), [84.57]);
+  assert.deepStrictEqual(v('Lampe  299,-'), [299]);
+  assert.deepStrictEqual(v('Betalt beløp  NOK 1618,10'), [1618.1]);
+});
+
+test('dates in several forms', () => {
+  assert.strictEqual(R.findDate('Dato 17.10.2025').date, '2025-10-17');
+  assert.strictEqual(R.findDate('Purchased on 18 Dec, 2022').date, '2022-12-18');
+  assert.strictEqual(R.findDate('Order date 17 December 2019').date, '2019-12-17');
+  assert.strictEqual(R.findDate('Kjøpt 3. mars 2024').date, '2024-03-03');
+  assert.strictEqual(R.findDate('2023-01-19').date, '2023-01-19');
+});
+
+test('an electronics invoice with two lines, article numbers and wrapped names', () => {
+  const r = R.parse([
+    'Ola Nordmann                                   Kvittering',
+    '                                               Fakturanummer     9000000001',
+    '                                               Dato              17.10.2025',
+    '                                               Butikk            1067 Elkjøp Bergen',
+    'Artikkel   Beskrivelse                         Pris        Rabatt     Antall   Total       Moms',
+    '921132     Trådløse around-ear                 5 490,00    953,27     1        4 536,73    25,00%',
+    '           hodetelefoner (sort)',
+    '           Inkludert i kampanje, ved kreditering trekkes rabatten fra.',
+    '792761     USB-C GaN lader 30W                 299,00      76,63      1        222,37      25,00%',
+    'TOTAL                                Sats Enhet          Grunnlag                    Sum',
+    'Totalt inkl. mva                     NOK                                             4 759,10',
+  ].join('\n'));
+  assert.strictEqual(r.store, 'Elkjøp');
+  assert.strictEqual(r.date, '2025-10-17');
+  assert.strictEqual(r.order, '9000000001');
+  assert.strictEqual(r.total, 4759.1);
+  assert.deepStrictEqual(r.items.map(i => [i.name, i.price, i.qty]), [['Trådløse around-ear hodetelefoner (sort)', 5490, 1], ['USB-C GaN lader 30W', 299, 1]]);
+  assert.strictEqual(R.categoryFor(r.items[0].name), 'Lyd og bilde');
+});
+
+test('a till slip without a table header, with a quantity', () => {
+  const r = R.parse([
+    'POWER NORGE AS',
+    'Kvittering nr: 123456',
+    'Dato: 03.11.2024 14:22',
+    '2 x HDMI-kabel 2m            398,00',
+    'Philips Hue lyspære E27      249,00',
+    'Rabatt                       -50,00',
+    'SUM                          597,00',
+    'Bank                         597,00',
+  ].join('\n'));
+  assert.strictEqual(r.store, 'Power');
+  assert.strictEqual(r.date, '2024-11-03');
+  assert.strictEqual(r.total, 597);
+  assert.deepStrictEqual(r.items.map(i => [i.name, i.price, i.qty]), [['HDMI-kabel 2m', 199, 2], ['Philips Hue lyspære E27', 249, 1]]);
+});
+
+test('one thing on a receipt costs what was paid, shipping and tax included', () => {
+  const r = R.parse([
+    '                                                  Order #1234567890',
+    '                                           Purchased on 18 Dec, 2022',
+    'SomeShop',
+    '1 item · 492.32 NOK',
+    '        Plaster bust of a philosopher, hand painted        492.32 NOK',
+    '        Qty: 1',
+    'Order summary',
+    'Item(s) total                                              492.32 NOK',
+    'Tax                                                        123.14 NOK',
+    'Total                                                      615.46 NOK',
+  ].join('\n'));
+  assert.strictEqual(r.date, '2022-12-18');
+  assert.strictEqual(r.order, '1234567890');
+  assert.strictEqual(r.items.length, 1);
+  assert.strictEqual(r.items[0].price, 615.46);
+  assert.strictEqual(r.items[0].listPrice, 492.32);
+  assert.strictEqual(R.categoryFor(r.items[0].name), 'Kunst og samleobjekter');
+});
+
+test('a foreign web-shop invoice keeps its currency', () => {
+  const r = R.parse([
+    'Invoice date / Delivery date      17.03.2026',
+    'Invoice #                         NO1234AB',
+    'Total payable                     £84.57',
+    'Description                                   Qty   Unit price   VAT rate   Unit price   Item subtotal',
+    'Desk phone adaptor, Bluetooth                 1     £58.32       25%        £72.90       £72.90',
+    'Shipping Charges                                    £9.34                   £11.67       £11.67',
+    'Invoice total                                                                            £84.57',
+  ].join('\n'));
+  assert.strictEqual(r.currency, 'GBP');
+  assert.strictEqual(r.items.length, 1);
+  assert.strictEqual(r.items[0].name, 'Desk phone adaptor, Bluetooth');
+});
+
+test('positioned text pieces become lines with column gaps', () => {
+  const t = R.rowsFromPieces([
+    { str: 'Lampe', x: 10, y: 100, w: 40, h: 10 }, { str: 'E27', x: 54, y: 101, w: 20, h: 10 },
+    { str: '249,00', x: 300, y: 99, w: 40, h: 10 }, { str: 'SUM', x: 10, y: 130, w: 30, h: 10 }, { str: '249,00', x: 300, y: 130, w: 40, h: 10 },
+  ]);
+  assert.strictEqual(t, 'Lampe E27  249,00\nSUM  249,00');
+});
+
+test('a receipt line finds the thing already in the vault', () => {
+  const vault = [{ name: 'Sony WH-1000XM6', category: 'Lyd og bilde' }, { name: 'Logitech MX Mechanical trådløst tastatur (Grafitt)' }];
+  assert.strictEqual(R.matchItem('Sony WH-1000XM6 trådløse around-ear hodetelefoner (sort)', vault).item.name, 'Sony WH-1000XM6');
+  assert.strictEqual(R.matchItem('Philips trimmer', vault), null);
+});

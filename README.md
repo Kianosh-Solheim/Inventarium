@@ -99,6 +99,15 @@ og for enkeltbøker gjerne `Verdi (kr)` og `Anskaffelse`. Bøker i en samling te
 ISBN kan skannes, og med nett hentes tittel, forfatter, år og omslag fra Open Library eller Google Books.
 Ved eksport velger du hvilke bøker i hver samling som skal være med; de vises på en egen side som et rutenett.
 
+## Les kvittering
+
+*Les kvittering* (på oversikten, og når du legger en kvittering på en eiendel) finner butikk, kjøpsdato,
+ordrenummer, totalbeløp og varelinjene, og foreslår en eiendel per vare med verdi og kategori. Står det
+flere varer på kvitteringen, velger du hvilke som legges inn; ligner en vare på noe du allerede har,
+foreslås det å legge kvitteringen til den i stedet. Alt leses på enheten: teksten i PDF-en direkte, og
+bilder med tekstgjenkjenning (ML Kit i appen og i nettleser via telefonen, Tesseract i PC-versjonen,
+bygget av `tools/make-ocr.js`). Tolkingen ligger i `js/receipt.js` og er den samme overalt.
+
 ## Åpne i nettleser (PIN-kode)
 
 Under *Innstillinger → Åpne i nettleser* kan telefonen gjøre inventaret tilgjengelig for en nettleser på

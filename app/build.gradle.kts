@@ -55,5 +55,6 @@ dependencies {
   implementation(libs.androidx.work)
   implementation(libs.androidx.documentfile)
   implementation(libs.gms.code.scanner)
+  implementation(libs.mlkit.text.recognition)
   implementation(libs.androidx.fragment)
 }

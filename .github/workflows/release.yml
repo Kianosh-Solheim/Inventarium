@@ -83,7 +83,11 @@ jobs:
 
       - name: Package the desktop version
         run: |
-          cd app/src/main/assets/web
+          # the computer version also carries text recognition for photos of receipts (the phone uses ML Kit)
+          mkdir -p "$RUNNER_TEMP/web"
+          cp -r app/src/main/assets/web/. "$RUNNER_TEMP/web/"
+          node tools/make-ocr.js "$RUNNER_TEMP/web"
+          cd "$RUNNER_TEMP/web"
           zip -qr "$GITHUB_WORKSPACE/Inventarium-web-${{ steps.ver.outputs.name }}.zip" .
 
       - name: Keep the test APK

@@ -50,6 +50,7 @@
     close: '<path d="M6 6l12 12M18 6 6 18"/>',
     check: '<path d="m5 12 5 5 9-10"/>',
     left: '<path d="m14 6-6 6 6 6"/>',
+    receipt: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h3"/>',
     scan: '<path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M7 9v6M10 9v6M13 9v6M16 9v6"/>',
     book: '<path d="M5 4h9a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h9"/>',
     chart: '<path d="M4 20h16M7 16v-5M12 16V7M17 16v-8"/>',
@@ -240,6 +241,7 @@
     if (r.kind === 'eksport') { main.classList.add('full'); main.append(exportPage()); }
     else if (r.kind === 'innstillinger') { main.classList.add('full'); main.append(settingsPage()); }
     else if (r.kind === 'statistikk') { main.classList.add('full'); main.append(statsPage()); }
+    else if (r.kind === 'kvittering') { main.classList.add('full'); main.append(receiptPage()); }
     else if (['boker', 'b', 'be', 'nybok'].includes(r.kind)) {
       const b = S.bookByPath.get(r.arg);
       const detail = r.kind === 'b' && b ? bookView(b, isWide) : (r.kind === 'be' && b) ? bookEdit(b, isWide) : r.kind === 'nybok' ? bookEdit(null, isWide, r.arg) : null;
@@ -259,7 +261,7 @@
     }
     shell.append(main, panel);
     app.append(shell);
-    const full = !isWide && ['i', 'e', 'ny', 'b', 'be', 'nybok'].includes(r.kind);
+    const full = !isWide && ['i', 'e', 'ny', 'b', 'be', 'nybok', 'kvittering'].includes(r.kind);
     if (!isWide && !full) app.append(bottomNav(r));
   }
 
@@ -320,13 +322,14 @@
   function side(r) {
     const pl = M.places(S.items);
     const nav = h('nav', { 'aria-label': 'Plasseringer' },
-      h('button', { 'aria-current': !S.place && !['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok'].includes(r.kind) ? 'true' : null, onclick: () => { S.place = null; if (['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok'].includes(r.kind)) go(''); else render(); } }, h('span', {}, 'Alle'), h('span', { class: 'n' }, String(S.items.length))));
-    for (const p of pl) nav.append(h('button', { 'aria-current': S.place === p.name ? 'true' : null, onclick: () => { S.place = p.name; if (['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok'].includes(r.kind)) go(''); else render(); } }, h('span', {}, p.name), h('span', { class: 'n' }, M.kr(p.value))));
+      h('button', { 'aria-current': !S.place && !['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering'].includes(r.kind) ? 'true' : null, onclick: () => { S.place = null; if (['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering'].includes(r.kind)) go(''); else render(); } }, h('span', {}, 'Alle'), h('span', { class: 'n' }, String(S.items.length))));
+    for (const p of pl) nav.append(h('button', { 'aria-current': S.place === p.name ? 'true' : null, onclick: () => { S.place = p.name; if (['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering'].includes(r.kind)) go(''); else render(); } }, h('span', {}, p.name), h('span', { class: 'n' }, M.kr(p.value))));
     return h('aside', { class: 'side' },
       h('div', { style: 'display:flex;flex-direction:column;gap:12px' }, h('div', { class: 'brand' }, crest(48), h('div', { style: 'min-width:0' }, ownerLine(), h('h1', {}, S.settings.name || 'Inventarium'))),
         h('div', {}, h('div', { class: 'soft', style: 'font-size:13px' }, 'Samlet verdi, ' + S.items.length + ' eiendeler'), h('div', { class: 'big' }, M.kr(M.total(M.counted(S.items, S.books)))),
           h('div', { class: 'soft', style: 'font-size:13px;margin-top:2px' }, 'Anslått i dag ' + M.kr(Math.round(M.totalToday(M.counted(S.items, S.books), S.settings.rates)))))),
-      h('a', { class: 'btn primary', href: '#/ny' }, icon('plus', 18), 'Ny eiendel'),
+      h('div', { style: 'display:flex;flex-direction:column;gap:8px' }, h('a', { class: 'btn primary', href: '#/ny' }, icon('plus', 18), 'Ny eiendel'),
+        h('a', { class: 'btn', href: '#/kvittering', onclick: () => { S.rc = null; } }, icon('receipt', 18), 'Les kvittering')),
       h('div', {}, h('h2', { class: 'sec', style: 'margin:0 0 6px 2px' }, 'Plasseringer'), nav),
       h('nav', { class: 'tools', 'aria-label': 'Verktøy' },
         h('a', { href: '#/', 'aria-current': r.kind === 'home' || r.kind === 'i' || r.kind === 'e' ? 'page' : null }, 'Eiendeler'),
@@ -352,6 +355,7 @@
     frag.append(h('header', { class: 'head' },
       h('div', { class: 'brand' }, crest(), h('div', { style: 'flex:1;min-width:0' }, ownerLine(), h('h1', {}, S.settings.name || 'Inventarium'),
         h('div', { class: 'soft', style: 'font-size:13px' }, S.items.length + ' eiendeler i ' + pl.length + (pl.length === 1 ? ' plassering' : ' plasseringer'))),
+        h('a', { class: 'iconbtn', href: '#/kvittering', 'aria-label': 'Les kvittering', onclick: () => { S.rc = null; } }, icon('receipt')),
         S.store.scan ? h('button', { class: 'iconbtn', 'aria-label': 'Skann strekkode eller QR-etikett', onclick: () => scanToFind() }, icon('scan')) : null,
         h('button', { class: 'iconbtn', 'aria-label': 'Søk', onclick: () => { S.searchOpen = !S.searchOpen; render(); } }, icon('search'))),
       h('div', { class: 'total' }, h('div', {}, h('div', { class: 'soft', style: 'font-size:13px' }, S.place ? 'Verdi i ' + S.place : 'Samlet verdi'), h('div', { class: 'big' }, M.kr(M.total(M.counted(S.items, S.books).filter(i => !S.place || i.places.includes(S.place)))))),
@@ -628,7 +632,7 @@
       category: it ? it.category : '',
       warranty: it ? (it.warranty || '') : '',
       barcode: it ? it.barcode : (S.newBarcode || ''),
-      lookupMsg: '',
+      lookupMsg: '', rcMsg: '', rc: null,
       error: null, saving: false,
     };
   }
@@ -717,13 +721,20 @@
       f.append(h('fieldset', { style: 'margin:0;padding:0;border:0;display:flex;flex-direction:column;gap:8px' }, h('legend', { style: 'padding:0;margin-bottom:8px;font-size:13px;font-weight:500;color:var(--ink2)' }, 'Plassering'), chips));
 
       // receipts
-      const pickReceipt = h('input', { type: 'file', accept: 'application/pdf,image/*', multiple: true, style: 'display:none', onchange: e => { for (const file of e.target.files) D.receipts.push({ blob: file, name: file.name }); rerender(); } });
+      const pickReceipt = h('input', { type: 'file', accept: 'application/pdf,image/*', multiple: true, style: 'display:none', onchange: e => {
+        const added = [...e.target.files].map(file => ({ blob: file, name: file.name }));
+        D.receipts.push(...added); rerender();
+        // the first receipt in the batch fills in what it can
+        if (added[0] && added[0].name && !/bankutskrift|kontoutskrift/i.test(added[0].name)) readIntoDraft(D, added[0], rerender);
+      } });
       const rec = h('div', { style: 'display:flex;flex-direction:column;gap:6px' }, h('span', { style: 'font-size:13px;font-weight:500;color:var(--ink2)' }, 'Kvittering eller bankutskrift'));
       D.receipts.forEach((r, k) => rec.append(h('div', { class: 'attach' },
         h('span', { class: 'badge ' + (r.path || r.blob ? 'pdf' : 'warn') }, r.blob ? 'Ny' : (r.path ? (M.isPdf(r.path) ? 'PDF' : 'Bilde') : 'Mangler')),
         h('span', { class: 'fn' }, r.blob ? r.name : r.link),
         h('button', { type: 'button', class: 'btn small ghost', onclick: () => { D.receipts.splice(k, 1); rerender(); } }, 'Fjern'))));
       rec.append(pickReceipt, h('div', {}, h('button', { type: 'button', class: 'btn small', onclick: () => pickReceipt.click() }, icon('plus', 16), D.receipts.length ? 'Legg til en til' : 'Legg til kvittering')));
+      const note = draftReceiptNote(D, rerender);
+      if (note) rec.append(note);
       f.append(rec);
 
       f.append(h('label', { class: 'f' }, 'Notater', h('textarea', { class: 'input', rows: 5, placeholder: 'Serienummer, garanti, tilstand …', oninput: e => { D.body = e.target.value; } }, D.body)));
@@ -791,6 +802,219 @@
       h('span', { style: 'justify-self:end' }, saveBtn)));
     frag.append(form());
     return frag;
+  }
+
+  // ------------------------------------------------------------------ reading receipts
+
+  const RC = window.Receipt;
+  const isReceiptFile = f => f && (/pdf|image/.test(f.type) || /\.(pdf|png|jpe?g|webp|heic)$/i.test(f.name || ''));
+  const valueText = v => v === null || v === undefined || v === '' ? '' : String(Math.round(v * 100) / 100).replace('.', ',');
+  const money = (v, c) => c === 'NOK' ? M.kr(v, { decimals: !Number.isInteger(v) }) : curText(v, c);
+  const curText = (v, c) => (c === 'GBP' ? '£' : c === 'EUR' ? '€' : c === 'USD' ? '$' : '') + valueText(v) + (['GBP', 'EUR', 'USD'].includes(c) ? '' : ' ' + c);
+
+  /** Text out of the file, on this device, then the parts of the receipt. */
+  async function readReceipt(blob, name, say) {
+    const ocr = S.store.ocr ? (b, s) => S.store.ocr(b, s) : null;
+    const r = await RC.readFile(blob, name, ocr, say);
+    return Object.assign(RC.parse(r.text), { how: r.how });
+  }
+
+  /** One suggested line: what the receipt says, with a category and a possible match in the vault. */
+  function receiptRow(p, x) {
+    const nok = (x.currency || p.currency) === 'NOK';
+    const match = RC.matchItem(x.name, S.items, 0.6);
+    return {
+      on: true, name: M.safeName(x.name), qty: x.qty || 1, currency: x.currency || p.currency, price: x.price,
+      value: nok ? valueText(x.price * (x.qty || 1)) : '',
+      category: RC.categoryFor(x.name, S.items), match: match ? match.item : null, useMatch: !!match,
+    };
+  }
+
+  function startReceipt(blob, name, parsed, opts) {
+    S.rc = Object.assign({ blob, name, status: parsed ? 'done' : 'reading', msg: '', parsed: null, rows: [], date: '', place: S.place || (M.places(S.items)[0] || {}).name || '', back: null, saving: false }, opts || {});
+    if (parsed) setParsed(parsed, opts && opts.skip);
+  }
+  function setParsed(p, skip) {
+    S.rc.parsed = p; S.rc.status = 'done'; S.rc.date = p.date || '';
+    S.rc.rows = p.items.map(x => receiptRow(p, x));
+    if (skip !== undefined && S.rc.rows[skip]) S.rc.rows[skip].on = false;
+  }
+  async function readInto(rc) {
+    try { const p = await readReceipt(rc.blob, rc.name, t => { rc.msg = t; if (S.rc === rc && route().kind === 'kvittering') render(); }); if (S.rc === rc) setParsed(p); }
+    catch (e) { rc.status = 'error'; rc.msg = e.message || String(e); }
+    if (S.rc === rc && route().kind === 'kvittering') render();
+  }
+
+  function receiptPage() {
+    const rc = S.rc;
+    const page = h('div', { class: 'page rcpage' });
+    const back = () => { const to = rc && rc.back; S.rc = null; if (to) location.hash = to; else go(''); };
+    page.append(h('div', { class: 'rchead' }, h('button', { class: 'btn small ghost', onclick: back }, icon('back', 16), 'Tilbake'), h('h1', { class: 't' }, 'Les kvittering')));
+    const pick = h('input', { type: 'file', accept: 'application/pdf,image/*', style: 'display:none', onchange: e => choose(e.target.files[0]) });
+    const cam = h('input', { type: 'file', accept: 'image/*', capture: 'environment', style: 'display:none', onchange: e => choose(e.target.files[0]) });
+    function choose(f) { if (!isReceiptFile(f)) return; startReceipt(f, f.name || 'kvittering.jpg'); render(); readInto(S.rc); }
+    page.append(pick, cam);
+
+    if (!rc) {
+      page.append(h('div', { class: 'box rcintro' },
+        h('p', {}, 'Velg en kvittering som PDF eller bilde. Appen finner butikk, dato og varene, og foreslår en eiendel for hver vare. Du velger hva som legges inn.'),
+        h('p', { class: 'soft' }, 'Alt leses på denne enheten. Ingenting sendes noe sted.'),
+        h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' },
+          h('button', { class: 'btn primary', onclick: () => pick.click() }, icon('plus', 18), 'Velg PDF eller bilde'),
+          !wide.matches ? h('button', { class: 'btn', onclick: () => cam.click() }, icon('camera', 18), 'Ta bilde') : null)));
+      return page;
+    }
+    if (rc.status === 'reading') { page.append(h('div', { class: 'box rcintro', role: 'status' }, h('p', {}, rc.msg || 'Leser kvitteringen …'), h('p', { class: 'soft' }, rc.name))); return page; }
+    if (rc.status === 'error') {
+      page.append(h('div', { class: 'box rcintro', role: 'alert' }, h('p', {}, rc.msg), h('button', { class: 'btn', onclick: () => pick.click() }, 'Velg en annen fil')));
+      return page;
+    }
+
+    const p = rc.parsed;
+    const rerender = () => render();
+    page.append(h('div', { class: 'box' },
+      h('div', { class: 'row' }, h('span', {}, 'Fil'), h('span', { class: 'v' }, rc.name)),
+      h('div', { class: 'row' }, h('span', {}, 'Butikk'), h('span', { class: 'v' }, p.store || 'Ikke funnet')),
+      h('label', { class: 'row' }, h('span', {}, 'Kjøpsdato'), h('input', { type: 'date', class: 'input', style: 'height:36px;width:auto', value: rc.date, onchange: e => { rc.date = e.target.value; } })),
+      p.order ? h('div', { class: 'row' }, h('span', {}, 'Ordre- eller fakturanummer'), h('span', { class: 'v num' }, p.order)) : null,
+      p.total !== null ? h('div', { class: 'row' }, h('span', {}, 'Totalt'), h('span', { class: 'v num' }, money(p.total, p.currency))) : null));
+
+    const known = M.places(S.items).map(x => x.name);
+    if (rc.place && !known.includes(rc.place)) known.push(rc.place);
+    page.append(h('div', { class: 'f' }, h('span', { style: 'font-size:13px;font-weight:500;color:var(--ink2)' }, 'Plassering for nye eiendeler'),
+      h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, known.map(pl => h('button', { type: 'button', class: 'chip pick', 'aria-pressed': String(rc.place === pl), onclick: () => { rc.place = rc.place === pl ? '' : pl; rerender(); } }, rc.place === pl ? icon('check', 14) : null, pl)))));
+
+    const cats = [...new Set([...M.CATEGORIES.map(c => c[0]), ...S.items.map(i => i.category).filter(Boolean)])];
+    page.append(h('h2', { class: 'sec' }, rc.rows.length ? (rc.rows.length === 1 ? 'Fant 1 vare' : 'Fant ' + rc.rows.length + ' varer') : 'Fant ingen varer. Legg dem inn selv nedenfor.'));
+    const list = h('div', { class: 'rcrows' });
+    rc.rows.forEach((row, k) => {
+      const foreign = row.currency !== 'NOK';
+      list.append(h('div', { class: 'box rcrow' + (row.on ? '' : ' off') },
+        h('label', { class: 'rcon' }, h('input', { type: 'checkbox', checked: row.on, onchange: e => { row.on = e.target.checked; rerender(); } }), h('span', {}, row.on ? 'Tas med' : 'Hoppes over')),
+        h('label', { class: 'f' }, 'Navn', h('input', { class: 'input serif', style: 'font-size:17px;font-weight:600', value: row.name, oninput: e => { row.name = e.target.value; } })),
+        h('div', { class: 'two' },
+          h('label', { class: 'f' }, 'Verdi (kr)', h('input', { class: 'input num', inputmode: 'decimal', value: row.value, placeholder: foreign ? curText(row.price * row.qty, row.currency) + ' i kr' : '0', oninput: e => { row.value = e.target.value; } })),
+          h('label', { class: 'f' }, 'Kategori', h('input', { class: 'input', list: 'rccats', value: row.category, placeholder: 'Velg eller skriv', oninput: e => { row.category = e.target.value.trim(); } }))),
+        row.qty > 1 ? h('p', { class: 'hint' }, row.qty + ' stykk à ' + curText(row.price, row.currency) + '. Verdien gjelder alle.') : null,
+        foreign ? h('p', { class: 'hint' }, 'Kvitteringen er i ' + row.currency + '. Skriv inn hva det kostet i kroner, for eksempel fra kontoutskriften.') : null,
+        row.match ? h('div', { class: 'seg rcmatch', role: 'radiogroup', 'aria-label': 'Ny eller eksisterende' },
+          h('button', { type: 'button', role: 'radio', 'aria-checked': String(row.useMatch), 'aria-pressed': String(row.useMatch), onclick: () => { row.useMatch = true; rerender(); } }, 'Legg kvitteringen til «' + row.match.name + '»'),
+          h('button', { type: 'button', role: 'radio', 'aria-checked': String(!row.useMatch), 'aria-pressed': String(!row.useMatch), onclick: () => { row.useMatch = false; rerender(); } }, 'Ny eiendel')) : null));
+    });
+    list.append(h('datalist', { id: 'rccats' }, cats.map(c => h('option', { value: c }))));
+    page.append(list, h('div', {}, h('button', { class: 'btn small', onclick: () => { rc.rows.push({ on: true, name: '', qty: 1, currency: 'NOK', price: null, value: '', category: '', match: null, useMatch: false }); rerender(); } }, icon('plus', 16), 'Legg til en linje')));
+
+    const n = rc.rows.filter(r => r.on && r.name.trim()).length;
+    const err = h('p', { class: 'err', role: 'alert' });
+    const saveBtn = h('button', { class: 'btn primary', disabled: !n || rc.saving, onclick: () => saveReceipt(err, saveBtn) }, n === 1 ? 'Legg inn 1 eiendel' : 'Legg inn ' + n + ' eiendeler');
+    page.append(h('div', { class: 'rcsave' }, saveBtn, err));
+    page.append(h('details', { class: 'rctext' }, h('summary', {}, p.how === 'ocr' ? 'Teksten som ble gjenkjent' : 'Teksten i PDF-en'), h('pre', {}, p.text)));
+    return page;
+  }
+
+  /** A file in the vault with exactly these bytes, so a receipt read twice is kept once. */
+  async function sameFileInVault(blob) {
+    const want = new Uint8Array(await blob.arrayBuffer());
+    for (const f of S.files) {
+      if (f.s !== want.length || /\.md$/i.test(f.p)) continue;
+      try {
+        const got = new Uint8Array(await (await S.store.readBlob(f.p)).arrayBuffer());
+        if (got.length === want.length && got.every((v, i) => v === want[i])) return f.p;
+      } catch (_) { /* unreadable: not the same */ }
+    }
+    return null;
+  }
+
+  async function saveReceipt(err, btn) {
+    const rc = S.rc;
+    const rows = rc.rows.filter(r => r.on && r.name.trim());
+    for (const r of rows) if (r.value.trim() !== '' && M.num(r.value) === null) { err.textContent = 'Verdien for «' + r.name + '» må være et tall.'; return; }
+    rc.saving = true; btn.disabled = true; btn.textContent = 'Lagrer …';
+    try {
+      const taken = new Set(S.files.map(f => f.p));
+      const isTaken = p => taken.has(p);
+      const ext = M.ext(rc.name) || (/pdf/.test(rc.blob.type) ? 'pdf' : 'jpg');
+      const names = rows.map(r => M.safeName(r.useMatch && r.match ? r.match.name : r.name));
+      const p = rc.parsed;
+      const base = names.length <= 2 && names.join(' og ').length < 110 ? 'Kvittering for ' + names.join(' og ') : 'Kvittering ' + [p.store, rc.date].filter(Boolean).join(' ') || 'Kvittering';
+      let file = rc.savedPath || await sameFileInVault(rc.blob);
+      if (!file) {
+        file = M.freePath(S.filesDir, M.safeName(base) + '.' + ext, isTaken);
+        await S.store.writeBlob(file, rc.blob); taken.add(file); rc.savedPath = file;
+      }
+      const link = M.basename(file);
+      const about = [p.store ? 'Kjøpt hos ' + p.store : '', p.order ? 'ordre ' + p.order : ''].filter(Boolean).join(', ');
+      let first = null;
+      for (const r of rows) {
+        const value = r.value.trim() === '' ? null : M.num(r.value);
+        if (r.useMatch && r.match) {
+          const it = r.match;
+          const receipts = it.receipts.map(x => x.path ? M.basename(x.path) : x.link);
+          if (!receipts.includes(link)) receipts.push(link);
+          const text = M.noteText(it, { places: it.places, images: it.images.map(x => x.path ? M.basename(x.path) : x.link), value: it.value !== null ? it.value : value,
+            date: it.date || rc.date || null, receipts, body: it.body, category: it.category || r.category, warranty: it.warranty || null, barcode: it.barcode });
+          await S.store.writeText(it.path, text);
+          first = first || it.path;
+          continue;
+        }
+        const name = M.safeName(r.name);
+        const path = M.freePath(S.itemsDir, name + '.md', isTaken);
+        taken.add(path);
+        const body = [about ? about + '.' : '', r.qty > 1 ? 'Antall: ' + r.qty + '.' : ''].filter(Boolean).join(' ');
+        const text = M.noteText(null, { places: rc.place ? [rc.place] : [], images: [], value, date: rc.date || null, receipts: [link], body: body ? body + '\n' : '', category: r.category, warranty: null, barcode: '' });
+        await S.store.writeText(path, text);
+        first = first || path;
+      }
+      // An item being made or edited that had this file attached now points to the saved copy.
+      if (S.draft) S.draft.receipts = S.draft.receipts.map(x => x.blob === rc.blob ? { link, path: file } : x);
+      const to = rc.back;
+      S.rc = null;
+      await load();
+      toast(rows.length === 1 ? 'La inn 1 eiendel' : 'La inn ' + rows.length + ' eiendeler');
+      if (to) location.hash = to; else if (rows.length === 1 && first) go('i', first); else go('');
+    } catch (e) {
+      rc.saving = false; btn.disabled = false; btn.textContent = 'Prøv igjen'; err.textContent = e.message || String(e);
+    }
+  }
+
+  /** In the item form: reads a newly attached receipt and fills what is still empty. */
+  async function readIntoDraft(D, entry, rerender) {
+    if (!isReceiptFile(entry.blob)) return;
+    D.rcMsg = 'Leser kvitteringen …'; D.rc = null; rerender();
+    try {
+      const p = await readReceipt(entry.blob, entry.name, t => { D.rcMsg = t; rerender(); });
+      D.rc = { parsed: p, blob: entry.blob, name: entry.name, used: null };
+      if (p.items.length === 1) { const got = fillDraft(D, p, 0, false); D.rcMsg = got.length ? 'Fylte inn ' + listText(got) + ' fra kvitteringen.' : 'Kvitteringen er lest. Feltene var allerede fylt inn.'; }
+      else if (p.items.length > 1) D.rcMsg = '';
+      else { if (!D.date && p.date) { D.date = p.date; D.rcMsg = 'Fant ingen varer, men fylte inn kjøpsdatoen.'; } else D.rcMsg = 'Fant ingen varer på kvitteringen.'; }
+    } catch (e) { D.rcMsg = e.message || String(e); }
+    rerender();
+  }
+  const listText = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' og ' + a[a.length - 1];
+  function fillDraft(D, p, k, force) {
+    const x = p.items[k], row = receiptRow(p, x), got = [];
+    if (force || !D.name.trim()) { D.name = row.name; got.push('navn'); }
+    if (row.value && (force || !D.value.trim())) { D.value = row.value; got.push('verdi'); }
+    if (p.date && !D.date) { D.date = p.date; got.push('dato'); }
+    if (row.category && (force || !D.category)) { D.category = row.category; got.push('kategori'); }
+    if (D.rc) D.rc.used = k;
+    return got;
+  }
+  /** What the form shows about the receipt it read: a message, and a choice when it lists several things. */
+  function draftReceiptNote(D, rerender) {
+    const box = h('div', { class: 'rcnote', role: 'status' });
+    if (D.rcMsg) box.append(h('p', { class: 'hint' }, D.rcMsg));
+    const p = D.rc && D.rc.parsed;
+    if (p && p.items.length > 1) {
+      box.append(h('p', { class: 'hint' }, 'Kvitteringen har ' + p.items.length + ' varer. Hvilken er denne eiendelen?'));
+      p.items.forEach((x, k) => box.append(h('button', { type: 'button', class: 'pickline', 'aria-pressed': String(D.rc.used === k), onclick: () => { const got = fillDraft(D, p, k, true); D.rcMsg = 'Fylte inn ' + listText(got) + '.'; rerender(); } },
+        h('span', {}, M.safeName(x.name)), h('span', { class: 'num' }, money(x.price, x.currency)))));
+      box.append(h('button', { type: 'button', class: 'linkbtn', onclick: () => {
+        startReceipt(D.rc.blob, D.rc.name, p, { back: location.hash, skip: D.rc.used === null ? undefined : D.rc.used });
+        go('kvittering');
+      } }, D.rc.used === null ? 'Legg inn alle som egne eiendeler' : 'Legg inn de andre som egne eiendeler'));
+    }
+    return box.childNodes.length ? box : null;
   }
 
   // ------------------------------------------------------------------ export
@@ -885,7 +1109,7 @@
         h('button', { class: 'btn small ghost', 'aria-expanded': String(open), onclick: () => { E.bookOpen = open ? null : g.key; render(); } }, open ? 'Ferdig' : 'Velg')));
       if (open) {
         const chosen = new Set(g.books.map(b => b.path));
-        box.append(h('div', { class: 'pick' },
+        box.append(h('div', { class: 'bpick' },
           h('div', { style: 'display:flex;gap:8px;padding:4px 0 8px' },
             h('button', { class: 'chip', onclick: () => { E.bookSel[g.key] = g.all.map(b => b.path); render(); } }, 'Velg alle'),
             h('button', { class: 'chip', onclick: () => { E.bookSel[g.key] = []; render(); } }, 'Velg ingen')),

@@ -379,6 +379,12 @@ class MainActivity : ComponentActivity() {
       io.execute { emit("lookup", runCatching { BarcodeLookup.lookup(code) }.getOrElse { JSONObject().put("ok", false).put("error", netError(it)) }) }
     }
 
+    /** Reads the text in a picture of a receipt, on the phone. Answers with the "ocr" event. */
+    @JavascriptInterface
+    fun ocr(base64: String) {
+      io.execute { emit("ocr", runCatching { Ocr.read(this@MainActivity, android.util.Base64.decode(base64, android.util.Base64.DEFAULT)) }.getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "Feil") }) }
+    }
+
     /** Looks an ISBN up online. Answers with the "book" event. */
     @JavascriptInterface
     fun lookupBook(isbn: String) {

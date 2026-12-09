@@ -128,6 +128,10 @@ object Share {
       val v = vault(c) ?: return HttpResponse.error(409, "Ingen mappe er valgt i appen på telefonen.")
       return try {
         when {
+          api == "ocr" && req.method == "POST" -> {
+            if (req.contentLength > 30L * 1024 * 1024) return HttpResponse.error(413, "Bildet er for stort")
+            HttpResponse.json(Ocr.read(c, req.body.readBytes()).toString())
+          }
           api == "book" -> HttpResponse.json(BookLookup.lookup(req.query["isbn"].orEmpty()).toString())
           api == "lookup" -> HttpResponse.json(BarcodeLookup.lookup(req.query["code"].orEmpty()).toString())
           api == "list" && req.method == "GET" -> HttpResponse.json(JSONObject().put("ok", true).put("files", JSONArray(v.listJson(setOf(".trash", ".git", ".obsidian")))).toString())
