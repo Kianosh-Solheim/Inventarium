@@ -51,6 +51,7 @@ h1,h2,h3{font-family:'EB Garamond',Georgia,serif;font-weight:600;margin:0;line-h
 .cover .crest{width:30mm;height:36mm}
 .cover .crest img{width:100%;height:100%;object-fit:contain}
 .cover h1{font-size:34pt}
+.cover .owner{font-family:'EB Garamond',Georgia,serif;font-size:17pt;font-weight:500;color:#3E464F;margin-bottom:-5mm}
 .cover .sub{font-family:'EB Garamond',Georgia,serif;font-size:16pt;font-style:italic;color:#5E6670}
 .cover dl{display:grid;grid-template-columns:auto auto;gap:2mm 10mm;margin:6mm 0 0;font-size:11pt}
 .cover dt{color:#5E6670}.cover dd{margin:0;font-weight:600;text-align:right}
@@ -103,6 +104,7 @@ footer{margin-top:8mm;color:#5E6670;font-size:8pt}
 
     parts.push(`<section class="cover">
 <div class="crest">${logo ? `<img src="${logo}" alt="">` : SHIELD}</div>
+${settings.owner ? `<div class="owner">${esc(settings.owner)}</div>` : ''}
 <h1>${esc(settings.name || 'Inventarium')}</h1>
 <div class="sub">Forsikringsrapport, ${esc(M.stamp(now))}</div>
 <dl class="num">

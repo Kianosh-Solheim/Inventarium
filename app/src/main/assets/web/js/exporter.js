@@ -45,7 +45,7 @@
   async function html(ctx) {
     const { store, items } = ctx;
     const now = new Date();
-    const data = { title: ctx.settings.name || 'Inventarium', stamp: M.stamp(now), logo: null, items: [] };
+    const data = { title: ctx.settings.name || 'Inventarium', owner: ctx.settings.owner || '', stamp: M.stamp(now), logo: null, items: [] };
     if (ctx.logoBlob) data.logo = await shrink(ctx.logoBlob, 600, true);
     let done = 0;
     for (const it of items) {
@@ -133,7 +133,7 @@
     const total = M.kr(M.total(items));
     const iso = now.toISOString().slice(0, 16);
     const cover = '---\ntags:\n  - Inventarium-eksport\neksportert: ' + iso + '\n---\n' + logoLine +
-      '# ' + title + '\n\n*Eksportert ' + M.stamp(now) + '*\n\n' + items.length + ' eiendeler, samlet verdi ' + total + '.\n\n' +
+      (ctx.settings.owner ? ctx.settings.owner + '\n\n' : '') + '# ' + title + '\n\n*Eksportert ' + M.stamp(now) + '*\n\n' + items.length + ' eiendeler, samlet verdi ' + total + '.\n\n' +
       (bases.length ? '![[' + M.basename(bases[0]) + ']]\n' : items.map(i => '- [[' + i.name + ']]').join('\n') + '\n');
     zip.file(M.join(dir, M.safeName(title) + ' - eksport.md'), cover);
     const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
@@ -212,6 +212,8 @@ button{cursor:pointer}
 .cover{background:var(--paper);border-bottom:1px solid var(--rule);padding:40px 24px 28px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:6px}
 .cover img{max-width:120px;max-height:140px}
 .cover h1{margin:8px 0 0;font:600 44px/1 'EB Garamond',Georgia,serif}
+.cover .owner{margin-top:10px;font:500 24px/1.1 'EB Garamond',Georgia,serif;color:#3E464F}
+.cover .owner+h1{margin-top:0}
 .cover .when{font:italic 500 20px 'EB Garamond',Georgia,serif;color:#3E464F}
 .cover .sum{color:var(--soft);font-size:14px}
 .wrap{max-width:1180px;margin:0 auto;padding:20px 20px 60px}
@@ -317,7 +319,7 @@ const kr = n => n === null || n === undefined ? '–' : (Number.isInteger(n) ? n
 const S = { q: '', place: null, sort: 'value-desc', view: 'cards' };
 const total = D.items.reduce((s, i) => s + (i.value || 0), 0);
 const shield = () => { const s = document.createElement('div'); s.innerHTML = '<svg viewBox="0 0 40 48" width="64" height="77" role="img" aria-label="Våpenskjold"><path d="M2 2h36v20c0 13-8 20-18 24C10 42 2 35 2 22z" fill="#1F4A86"/><path d="M2 30 20 14l18 16" fill="none" stroke="#fff" stroke-width="5"/><path d="M2 2h36v20c0 13-8 20-18 24C10 42 2 35 2 22z" fill="none" stroke="#A27F2A" stroke-width="2"/></svg>'; return s.firstChild; };
-$('#cover').append(D.logo ? el('img', { src: D.logo, alt: '' }) : shield(), el('h1', {}, D.title), el('div', { class: 'when' }, 'eksportert ' + D.stamp), el('div', { class: 'sum' }, D.items.length + ' eiendeler, samlet verdi ' + kr(total)));
+$('#cover').append(D.logo ? el('img', { src: D.logo, alt: '' }) : shield(), D.owner ? el('div', { class: 'owner' }, D.owner) : '', el('h1', {}, D.title), el('div', { class: 'when' }, 'eksportert ' + D.stamp), el('div', { class: 'sum' }, D.items.length + ' eiendeler, samlet verdi ' + kr(total)));
 $('#foot').textContent = 'Laget med Inventarium, ' + D.stamp + '.';
 const places = {}; for (const i of D.items) for (const p of i.places) { places[p] = places[p] || { n: 0, v: 0 }; places[p].n++; places[p].v += i.value || 0; }
 function chips() {

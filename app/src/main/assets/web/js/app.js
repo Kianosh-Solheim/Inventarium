@@ -13,7 +13,7 @@
   const S = {
     store: null, files: [], fileMap: new Map(), idx: null, items: [], byPath: new Map(), books: [], bookByPath: new Map(), booksOf: new Map(), booksDir: 'Inventarium/Bøker',
     bookGroup: localStorage.getItem('inv.bookGroup') || 'collection', bookSort: localStorage.getItem('inv.bookSort') || 'author', bookView: localStorage.getItem('inv.bookView') || 'grid', bq: '',
-    settings: { name: 'Inventarium', logo: null, rates: {}, warnDays: 60, lookup: true }, itemsDir: 'Inventarium', filesDir: 'Filer',
+    settings: { name: 'Inventarium', owner: 'Kianosh F. Solheim', logo: null, rates: {}, warnDays: 60, lookup: true }, itemsDir: 'Inventarium', filesDir: 'Filer',
     view: localStorage.getItem('inv.view') || 'list', sort: localStorage.getItem('inv.sort') || 'value-desc',
     place: null, q: '', onlyMissing: false, loading: false, error: null, draft: null,
   };
@@ -57,6 +57,7 @@
   };
   const icon = (name, size) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', 'i'); s.setAttribute('aria-hidden', 'true'); if (size) { s.style.width = size + 'px'; s.style.height = size + 'px'; } s.innerHTML = ICONS[name]; return s; };
 
+  const ownerLine = () => S.settings.owner ? h('div', { class: 'owner' }, S.settings.owner) : null;
   function crest(size) {
     const wrap = h('span', { class: 'crest', style: size ? `width:${size}px;height:${Math.round(size * 1.2)}px` : null });
     if (S.settings.logo && S.fileMap.has(S.settings.logo)) { const im = h('img', { alt: 'Logo' }); setSrc(im, S.settings.logo); wrap.append(im); }
@@ -129,7 +130,7 @@
       const loose = books.filter(b => !b.collection).map(b => M.dirname(b.path));
       S.booksDir = loose.length ? loose.sort((a, b) => a.length - b.length)[0] : M.join(M.dirname(S.itemsDir), 'Bøker');
       if (S.fileMap.has(SETTINGS)) {
-        try { S.settings = Object.assign({ name: 'Inventarium', logo: null, rates: {}, warnDays: 60, lookup: true }, JSON.parse(await S.store.readText(SETTINGS))); } catch (_) {}
+        try { S.settings = Object.assign({ name: 'Inventarium', owner: 'Kianosh F. Solheim', logo: null, rates: {}, warnDays: 60, lookup: true }, JSON.parse(await S.store.readText(SETTINGS))); } catch (_) {}
       }
       S.error = null;
     } catch (e) {
@@ -322,7 +323,7 @@
       h('button', { 'aria-current': !S.place && !['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok'].includes(r.kind) ? 'true' : null, onclick: () => { S.place = null; if (['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok'].includes(r.kind)) go(''); else render(); } }, h('span', {}, 'Alle'), h('span', { class: 'n' }, String(S.items.length))));
     for (const p of pl) nav.append(h('button', { 'aria-current': S.place === p.name ? 'true' : null, onclick: () => { S.place = p.name; if (['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok'].includes(r.kind)) go(''); else render(); } }, h('span', {}, p.name), h('span', { class: 'n' }, M.kr(p.value))));
     return h('aside', { class: 'side' },
-      h('div', { style: 'display:flex;flex-direction:column;gap:12px' }, crest(48), h('h1', {}, S.settings.name || 'Inventarium'),
+      h('div', { style: 'display:flex;flex-direction:column;gap:12px' }, h('div', { class: 'brand' }, crest(48), h('div', { style: 'min-width:0' }, ownerLine(), h('h1', {}, S.settings.name || 'Inventarium'))),
         h('div', {}, h('div', { class: 'soft', style: 'font-size:13px' }, 'Samlet verdi, ' + S.items.length + ' eiendeler'), h('div', { class: 'big' }, M.kr(M.total(M.counted(S.items, S.books)))),
           h('div', { class: 'soft', style: 'font-size:13px;margin-top:2px' }, 'Anslått i dag ' + M.kr(Math.round(M.totalToday(M.counted(S.items, S.books), S.settings.rates)))))),
       h('a', { class: 'btn primary', href: '#/ny' }, icon('plus', 18), 'Ny eiendel'),
@@ -349,7 +350,7 @@
     const pl = M.places(S.items);
 
     frag.append(h('header', { class: 'head' },
-      h('div', { class: 'brand' }, crest(), h('div', { style: 'flex:1;min-width:0' }, h('h1', {}, S.settings.name || 'Inventarium'),
+      h('div', { class: 'brand' }, crest(), h('div', { style: 'flex:1;min-width:0' }, ownerLine(), h('h1', {}, S.settings.name || 'Inventarium'),
         h('div', { class: 'soft', style: 'font-size:13px' }, S.items.length + ' eiendeler i ' + pl.length + (pl.length === 1 ? ' plassering' : ' plasseringer'))),
         S.store.scan ? h('button', { class: 'iconbtn', 'aria-label': 'Skann strekkode eller QR-etikett', onclick: () => scanToFind() }, icon('scan')) : null,
         h('button', { class: 'iconbtn', 'aria-label': 'Søk', onclick: () => { S.searchOpen = !S.searchOpen; render(); } }, icon('search'))),
@@ -799,7 +800,7 @@
     const page = h('div', { class: 'page' });
     const progress = h('p', { class: 'progress', role: 'status' });
     page.append(h('h1', { class: 't' }, 'Eksport'));
-    page.append(h('figure', { class: 'box coverprev', style: 'margin:0' }, crest(56), h('span', { class: 'ttl' }, S.settings.name || 'Inventarium'),
+    page.append(h('figure', { class: 'box coverprev', style: 'margin:0' }, crest(56), S.settings.owner ? h('span', { class: 'owner' }, S.settings.owner) : null, h('span', { class: 'ttl' }, S.settings.name || 'Inventarium'),
       h('span', { class: 'when' }, 'eksportert ' + M.stamp(new Date())), h('span', { class: 'soft', style: 'font-size:13px' }, selected().length + ' eiendeler, samlet verdi ' + M.kr(M.total(selected()))),
       h('figcaption', { class: 'soft', style: 'margin-top:8px;font-size:12px' }, 'Forside i eksporten. ', h('a', { href: '#/innstillinger' }, 'Endre navn og logo'))));
     const opt = (val, title, text) => h('label', { class: 'opt' }, h('input', { type: 'radio', name: 'fmt', checked: E.format === val, onchange: () => { E.format = val; render(); } }), h('span', {}, h('b', {}, title), text));
@@ -1269,7 +1270,9 @@
     page.append(h('h2', { class: 'sec' }, 'Samling'), h('div', { class: 'box' },
       h('div', { class: 'row', style: 'padding:12px 14px' }, crest(40), h('span', { style: 'flex:1;display:flex;flex-direction:column' }, 'Logo eller våpenskjold', h('span', { class: 'soft', style: 'font-size:13px' }, 'Vises på forsiden av eksporter')),
         h('button', { class: 'btn small', onclick: () => logoInput.click() }, 'Bytt'), logoInput),
-      h('label', { class: 'row' }, h('span', {}, 'Navn'), nameInput)));
+      h('label', { class: 'row' }, h('span', {}, 'Navn'), nameInput),
+      h('label', { class: 'row' }, h('span', {}, 'Eier'), h('input', { class: 'input', style: 'height:38px;max-width:60%;text-align:right;border-color:transparent', value: S.settings.owner || '', placeholder: 'Ingen', 'aria-label': 'Eier, vises over navnet',
+        onchange: async e => { S.settings.owner = e.target.value.trim(); await saveSettings(); toast('Eieren er lagret'); render(); } }))));
 
     page.append(h('h2', { class: 'sec' }, 'Hvelv'), h('div', { class: 'box' },
       h('button', { class: 'row', onclick: pickVault }, h('span', {}, 'Mappe'), h('span', { class: 'v' }, S.store.info().vault || '', ' ', icon('next', 16))),
