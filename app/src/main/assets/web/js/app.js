@@ -89,7 +89,7 @@
       const done = v => { d.close(); d.remove(); res(v); };
       d.append(h('p', {}, text), h('div', { class: 'acts' },
         h('button', { class: 'btn small ghost', onclick: () => done(false) }, 'Avbryt'),
-        h('button', { class: 'btn small primary', style: danger ? 'background:#A3352B;border-color:#A3352B' : null, onclick: () => done(true) }, okLabel)));
+        h('button', { class: 'btn small primary', style: null, onclick: () => done(true) }, okLabel)));
       d.addEventListener('cancel', () => done(false));
       document.body.append(d); d.showModal();
     });
@@ -459,7 +459,7 @@
     const frag = document.createDocumentFragment();
     frag.append(h('div', { class: 'topbar' },
       inPanel ? h('span', { class: 'soft', style: 'padding-left:8px;font-size:13px' }, it.path.split('/').slice(-2, -1)[0] || '') : h('a', { class: 'back', href: '#/' }, icon('back'), 'Eiendeler'),
-      h('div', { style: 'display:flex;gap:4px' }, h('a', { class: 'btn small ghost', href: '#/e/' + it.path.split('/').map(encodeURIComponent).join('/'), style: 'font-weight:600;color:var(--azure)' }, 'Rediger'),
+      h('div', { style: 'display:flex;gap:4px' }, h('a', { class: 'btn small ghost', href: '#/e/' + it.path.split('/').map(encodeURIComponent).join('/'), style: 'font-weight:600;color:var(--gules)' }, 'Rediger'),
         inPanel ? h('a', { class: 'iconbtn bare', href: '#/', 'aria-label': 'Lukk' }, icon('close')) : null)));
     const g = gallery(it); if (g) frag.append(g);
     const d = h('div', { class: 'detail' });
@@ -813,7 +813,7 @@
     const scopes = [['all', 'Alle eiendeler (' + S.items.length + ')']].concat(M.places(S.items).map(p => ['place:' + p.name, p.name + ' (' + p.count + ')']));
     page.append(h('div', { class: 'box' },
       h('label', { class: 'row' }, h('span', {}, 'Utvalg'), h('select', { style: 'border:0;background:transparent;color:var(--soft);font-size:14px;max-width:60%', onchange: e => { E.scope = e.target.value; render(); } }, scopes.map(([v, t]) => h('option', { value: v, selected: E.scope === v }, t)))),
-      h('label', { class: 'row' }, h('span', {}, 'Ta med kvitteringer og bilder'), h('input', { type: 'checkbox', checked: E.files, style: 'width:20px;height:20px;accent-color:var(--azure)', onchange: e => { E.files = e.target.checked; } }))));
+      h('label', { class: 'row' }, h('span', {}, 'Ta med kvitteringer og bilder'), h('input', { type: 'checkbox', checked: E.files, style: 'width:20px;height:20px;accent-color:var(--gules)', onchange: e => { E.files = e.target.checked; } }))));
     if (E.format !== 'labels') { const bc = bookChooser(); if (bc) page.append(bc); }
     const btn = h('button', { class: 'btn primary', style: 'height:50px;border-radius:25px', onclick: async () => {
       btn.disabled = true; progress.textContent = 'Lager eksport …';
@@ -879,7 +879,7 @@
       const open = E.bookOpen === g.key;
       box.append(h('div', { class: 'row', style: 'gap:10px' },
         h('label', { style: 'display:flex;align-items:center;gap:10px;flex:1;min-width:0' },
-          h('input', { type: 'checkbox', checked: n > 0, style: 'width:20px;height:20px;accent-color:var(--azure);flex:none', onchange: e => { E.bookSel[g.key] = e.target.checked ? g.all.map(b => b.path) : []; render(); } }),
+          h('input', { type: 'checkbox', checked: n > 0, style: 'width:20px;height:20px;accent-color:var(--gules);flex:none', onchange: e => { E.bookSel[g.key] = e.target.checked ? g.all.map(b => b.path) : []; render(); } }),
           h('span', { style: 'display:flex;flex-direction:column;min-width:0' }, h('span', { style: 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap' }, g.name),
             h('span', { class: 'soft', style: 'font-size:13px' }, n === all ? (all === 1 ? '1 bok' : 'Alle ' + all + ' bøkene') : n === 0 ? 'Ingen bøker' : n + ' av ' + all + ' bøker'))),
         h('button', { class: 'btn small ghost', 'aria-expanded': String(open), onclick: () => { E.bookOpen = open ? null : g.key; render(); } }, open ? 'Ferdig' : 'Velg')));
@@ -889,7 +889,7 @@
           h('div', { style: 'display:flex;gap:8px;padding:4px 0 8px' },
             h('button', { class: 'chip', onclick: () => { E.bookSel[g.key] = g.all.map(b => b.path); render(); } }, 'Velg alle'),
             h('button', { class: 'chip', onclick: () => { E.bookSel[g.key] = []; render(); } }, 'Velg ingen')),
-          g.all.map(b => h('label', { class: 'pickrow' }, h('input', { type: 'checkbox', checked: chosen.has(b.path), style: 'width:18px;height:18px;accent-color:var(--azure)', onchange: e => {
+          g.all.map(b => h('label', { class: 'pickrow' }, h('input', { type: 'checkbox', checked: chosen.has(b.path), style: 'width:18px;height:18px;accent-color:var(--gules)', onchange: e => {
             const cur = new Set((E.bookSel[g.key] || g.all.map(x => x.path)));
             if (e.target.checked) cur.add(b.path); else cur.delete(b.path);
             E.bookSel[g.key] = g.all.map(x => x.path).filter(p => cur.has(p)); render();
@@ -1033,7 +1033,7 @@
     const col = b.collection ? S.byPath.get(b.collection) : null;
     frag.append(h('div', { class: 'topbar' },
       inPanel ? h('span', { class: 'soft', style: 'padding-left:8px;font-size:13px' }, col ? col.name : 'Enkeltbok') : h('a', { class: 'back', href: '#/boker' }, icon('back'), 'Bøker'),
-      h('div', { style: 'display:flex;gap:4px' }, h('a', { class: 'btn small ghost', href: '#/be/' + b.path.split('/').map(encodeURIComponent).join('/'), style: 'font-weight:600;color:var(--azure)' }, 'Rediger'),
+      h('div', { style: 'display:flex;gap:4px' }, h('a', { class: 'btn small ghost', href: '#/be/' + b.path.split('/').map(encodeURIComponent).join('/'), style: 'font-weight:600;color:var(--gules)' }, 'Rediger'),
         inPanel ? h('a', { class: 'iconbtn bare', href: '#/boker', 'aria-label': 'Lukk' }, icon('close')) : null)));
     const d = h('div', { class: 'detail' });
     const imgs = b.images.filter(x => x.path);
@@ -1148,7 +1148,7 @@
           cols.length ? h('optgroup', { label: 'Samlinger' }, cols.map(p => h('option', { value: p, selected: D.collection === p }, S.byPath.get(p).name))) : null,
           others.length ? h('optgroup', { label: 'Andre eiendeler' }, others.map(i => h('option', { value: i.path, selected: D.collection === i.path }, i.name))) : null)));
       f.append(h('div', { class: 'two' },
-        h('label', { class: 'f readrow' }, h('span', {}, 'Lest'), h('input', { type: 'checkbox', checked: D.read, style: 'width:22px;height:22px;accent-color:var(--azure)', onchange: e => { D.read = e.target.checked; if (D.read && !D.readDate) D.readDate = new Date().toISOString().slice(0, 10); rerender(); } })),
+        h('label', { class: 'f readrow' }, h('span', {}, 'Lest'), h('input', { type: 'checkbox', checked: D.read, style: 'width:22px;height:22px;accent-color:var(--gules)', onchange: e => { D.read = e.target.checked; if (D.read && !D.readDate) D.readDate = new Date().toISOString().slice(0, 10); rerender(); } })),
         D.read ? h('label', { class: 'f' }, 'Lest dato', h('input', { class: 'input', type: 'date', value: D.readDate, oninput: e => { D.readDate = e.target.value; } })) : h('span')));
       if (!D.collection) f.append(h('div', { class: 'two' },
         h('label', { class: 'f' }, 'Verdi (kr)', h('input', { class: 'input num', inputmode: 'decimal', value: D.value, placeholder: 'Valgfritt', oninput: e => { D.value = e.target.value; } })),
@@ -1291,7 +1291,7 @@
         h('span', { class: 'soft' }, '% i året')));
     });
     page.append(h('h2', { class: 'sec' }, 'Verdifall'), h('div', { class: 'box' }, rateRows,
-      h('button', { class: 'row', onclick: () => { S.showAllRates = !showAll; render(); } }, h('span', { style: 'color:var(--azure)' }, showAll ? 'Vis bare kategoriene som er i bruk' : 'Vis alle kategorier'))));
+      h('button', { class: 'row', onclick: () => { S.showAllRates = !showAll; render(); } }, h('span', { style: 'color:var(--gules)' }, showAll ? 'Vis bare kategoriene som er i bruk' : 'Vis alle kategorier'))));
     page.append(h('p', { class: 'hint' }, 'Anslått verdi i dag regnes ut fra kjøpesum og anskaffelsesdato med prosenten per år (avtagende), aldri under 10 % av kjøpesummen. Settes til 0 for ting som holder verdien.'));
     page.append(h('h2', { class: 'sec' }, 'Garantier og strekkoder'), h('div', { class: 'box' },
       h('label', { class: 'row' }, h('span', {}, 'Varsle før garantien går ut'), h('select', { style: 'border:0;background:transparent;color:var(--soft);font-size:14px', onchange: async e => { S.settings.warnDays = Number(e.target.value); await saveSettings(); render(); } },

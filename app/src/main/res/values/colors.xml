@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <color name="ground">#F1F2F0</color>
-  <color name="azure">#1F4A86</color>
+  <color name="gules">#A8202B</color>
   <!-- Behind the coat of arms in the launcher icon -->
   <color name="icon_bg">#FFFFFF</color>
 </resources>

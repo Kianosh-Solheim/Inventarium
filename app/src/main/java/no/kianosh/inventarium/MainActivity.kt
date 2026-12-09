@@ -109,7 +109,7 @@ class MainActivity : ComponentActivity() {
     }
 
     val frame = FrameLayout(this)
-    frame.setBackgroundColor(0xFFF1F2F0.toInt())
+    frame.setBackgroundColor(getColor(R.color.ground))
     web = WebView(this)
     frame.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     setContentView(frame)

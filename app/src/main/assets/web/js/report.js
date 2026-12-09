@@ -17,7 +17,7 @@
     }).join('\n');
   }
 
-  const SHIELD = '<svg viewBox="0 0 40 48" width="100%" height="100%"><path d="M2 2h36v20c0 13-8 20-18 24C10 42 2 35 2 22z" fill="#1F4A86"/><path d="M2 30 20 14l18 16" fill="none" stroke="#fff" stroke-width="5"/><path d="M2 2h36v20c0 13-8 20-18 24C10 42 2 35 2 22z" fill="none" stroke="#A27F2A" stroke-width="2"/></svg>';
+  const SHIELD = '<svg viewBox="0 0 40 48" width="100%" height="100%"><path d="M2 2h36v20c0 13-8 20-18 24C10 42 2 35 2 22z" fill="#DA202C"/><path d="M2 2h36v10H2z" fill="#FFD500"/><path d="M2 2h36v20c0 13-8 20-18 24C10 42 2 35 2 22z" fill="none" stroke="#00181F" stroke-width="2"/></svg>';
 
   /** The pages of a PDF as JPEG data URLs (at most [maxPages]), for printing. */
   async function pdfPages(blob, maxPages, width) {
@@ -43,25 +43,25 @@
 @page{size:A4;margin:16mm 15mm 18mm}
 *{box-sizing:border-box}
 html{-webkit-print-color-adjust:exact;print-color-adjust:exact}
-body{margin:0;font:10pt/1.45 Inter,system-ui,sans-serif;color:#15191E;background:#fff}
+body{margin:0;font:10pt/1.45 Inter,system-ui,sans-serif;color:#0E1D23;background:#fff}
 h1,h2,h3{font-family:'EB Garamond',Georgia,serif;font-weight:600;margin:0;line-height:1.15}
 .num{font-variant-numeric:tabular-nums}
-.soft{color:#5E6670}
-.cover{min-height:250mm;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:6mm;page-break-after:always}
+.soft{color:#5B6A70}
+.cover{min-height:250mm;border-top:3mm solid #F2C200;box-shadow:inset 0 .4mm 0 #0E1D23;padding-top:10mm;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:6mm;page-break-after:always}
 .cover .crest{width:30mm;height:36mm}
 .cover .crest img{width:100%;height:100%;object-fit:contain}
 .cover h1{font-size:34pt}
-.cover .owner{font-family:'EB Garamond',Georgia,serif;font-size:17pt;font-weight:500;color:#3E464F;margin-bottom:-5mm}
-.cover .sub{font-family:'EB Garamond',Georgia,serif;font-size:16pt;font-style:italic;color:#5E6670}
+.cover .owner{font-family:'EB Garamond',Georgia,serif;font-size:17pt;font-weight:500;color:#8A6A0E;margin-bottom:-5mm}
+.cover .sub{font-family:'EB Garamond',Georgia,serif;font-size:16pt;font-style:italic;color:#5B6A70}
 .cover dl{display:grid;grid-template-columns:auto auto;gap:2mm 10mm;margin:6mm 0 0;font-size:11pt}
-.cover dt{color:#5E6670}.cover dd{margin:0;font-weight:600;text-align:right}
-.cover .note{max-width:150mm;color:#5E6670;font-size:9pt;margin-top:10mm}
+.cover dt{color:#5B6A70}.cover dd{margin:0;font-weight:600;text-align:right}
+.cover .note{max-width:150mm;color:#5B6A70;font-size:9pt;margin-top:10mm}
 h2.sec{font-size:16pt;margin:0 0 4mm}
 table{width:100%;border-collapse:collapse;font-size:8.5pt}
-th{text-align:left;font-weight:600;color:#5E6670;border-bottom:1px solid #15191E;padding:1.5mm 2mm}
-td{border-bottom:1px solid #DADDDA;padding:1.5mm 2mm;vertical-align:top}
+th{text-align:left;font-weight:600;color:#5B6A70;border-bottom:1px solid #0E1D23;padding:1.5mm 2mm}
+td{border-bottom:1px solid #D9DDDB;padding:1.5mm 2mm;vertical-align:top}
 td.r,th.r{text-align:right}
-tfoot td{font-weight:600;border-bottom:0;border-top:1px solid #15191E}
+tfoot td{font-weight:600;border-bottom:0;border-top:1px solid #0E1D23}
 tr{page-break-inside:avoid}
 .summary{page-break-after:always}
 .group{margin-top:6mm}
@@ -69,23 +69,23 @@ tr{page-break-inside:avoid}
 .item h2{font-size:20pt;margin-bottom:1mm}
 .item .val{font-size:13pt;font-weight:600}
 .photos{display:flex;gap:3mm;margin:4mm 0}
-.photos img{height:62mm;max-width:100%;object-fit:contain;border:1px solid #DADDDA;border-radius:2mm;background:#F1F2F0}
+.photos img{height:62mm;max-width:100%;object-fit:contain;border:1px solid #D9DDDB;border-radius:2mm;background:#F1F2F0}
 .photos.many img{height:44mm;max-width:58mm}
 .facts{display:grid;grid-template-columns:38mm 1fr;gap:1.5mm 4mm;margin:3mm 0 4mm;font-size:9.5pt}
-.facts dt{color:#5E6670}.facts dd{margin:0}
+.facts dt{color:#5B6A70}.facts dd{margin:0}
 .notes{font-size:9.5pt}.notes img{max-width:60mm}
 .receipt{page-break-inside:avoid;margin-top:5mm}
 .receipt h3{font-size:12pt;margin-bottom:2mm}
-.receipt img{display:block;max-width:100%;max-height:230mm;border:1px solid #DADDDA;margin-bottom:3mm}
-.missing{color:#8A4310}
-footer{margin-top:8mm;color:#5E6670;font-size:8pt}
+.receipt img{display:block;max-width:100%;max-height:230mm;border:1px solid #D9DDDB;margin-bottom:3mm}
+.missing{color:#7A5A00}
+footer{margin-top:8mm;color:#5B6A70;font-size:8pt}
 .books{page-break-before:always}
 .books h2{font-size:18pt;margin-bottom:1mm}
 .bg{display:grid;grid-template-columns:repeat(5,1fr);gap:5mm 4mm;margin-top:5mm}
 .b{page-break-inside:avoid;font-size:8pt;display:flex;flex-direction:column;gap:.6mm}
-.b .c{aspect-ratio:2/3;border-radius:1mm 2mm 2mm 1mm;overflow:hidden;background:linear-gradient(90deg,#16365F 0 6%,#1F4A86 6%);color:#fff;padding:3mm 2.5mm 2.5mm 3.5mm;display:flex;flex-direction:column;justify-content:space-between;margin-bottom:1.5mm}
-.b .c.i{padding:0;background:#fff;border:1px solid #DADDDA}.b .c img{width:100%;height:100%;object-fit:cover}
-.b .c .t{font:600 10pt/1.15 'EB Garamond',Georgia,serif}.b .c .a{font-size:6.5pt;border-top:1px solid #A27F2A;padding-top:1mm}
+.b .c{aspect-ratio:2/3;border-radius:1mm 2mm 2mm 1mm;overflow:hidden;background:linear-gradient(90deg,#7E1820 0 6%,#F2C200 6% 7.2%,#A8202B 7.2%);color:#fff;padding:3mm 2.5mm 2.5mm 3.5mm;display:flex;flex-direction:column;justify-content:space-between;margin-bottom:1.5mm}
+.b .c.i{padding:0;background:#fff;border:1px solid #D9DDDB}.b .c img{width:100%;height:100%;object-fit:cover}
+.b .c .t{font:600 10pt/1.15 'EB Garamond',Georgia,serif}.b .c .a{font-size:6.5pt;border-top:1px solid #F2C200;padding-top:1mm}
 .b b{font:600 10pt/1.15 'EB Garamond',Georgia,serif}
 `;
 
@@ -203,13 +203,13 @@ ${receipts.join('')}</section>`);
     const html = `<!doctype html><html lang="nb"><head><meta charset="utf-8"><title>QR-etiketter</title><style>${css}
 @page{size:A4;margin:0}
 *{box-sizing:border-box}
-body{margin:0;font:8pt/1.25 Inter,system-ui,sans-serif;color:#15191E}
+body{margin:0;font:8pt/1.25 Inter,system-ui,sans-serif;color:#0E1D23}
 .sheet{display:grid;grid-template-columns:repeat(3,70mm);grid-auto-rows:37mm;padding:0}
 .l{display:flex;align-items:center;gap:2.5mm;padding:3mm 3.5mm;overflow:hidden;page-break-inside:avoid}
 .q{width:29mm;height:29mm;flex:none}.q svg{width:100%;height:100%}
 .t{display:flex;flex-direction:column;gap:1mm;min-width:0}
 .t b{font-family:'EB Garamond',Georgia,serif;font-size:10.5pt;font-weight:600;line-height:1.1;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
-.t span{color:#5E6670;font-size:7pt}
+.t span{color:#5B6A70;font-size:7pt}
 </style></head><body><div class="sheet">${labels}</div></body></html>`;
     return { html, title: 'QR-etiketter', name: 'Inventarium QR-etiketter' };
   }
@@ -218,7 +218,8 @@ body{margin:0;font:8pt/1.25 Inter,system-ui,sans-serif;color:#15191E}
 
   const NS = 'http://www.w3.org/2000/svg';
   const svgEl = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
-  const SERIES = { bought: '#3463A6', estimated: '#A27F2A' };
+  const SERIES = { bought: 'var(--s1)', estimated: 'var(--s2)' };
+  const st = o => Object.entries(o).map(([k, v]) => k + ':' + v).join(';');
 
   /** Horizontal bars, one hue: rows [{ name, value, sub }]. Labels and values are text, beside the bars. */
   function bars(rows, fmt) {
@@ -251,23 +252,23 @@ body{margin:0;font:8pt/1.25 Inter,system-ui,sans-serif;color:#15191E}
     const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Verdi over tid' });
     // recessive grid: four lines with their values
     for (let v = stepV; v <= max + 1e-9; v += stepV) {
-      svg.append(svgEl('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: '#E3E5E2', 'stroke-width': 1 }));
-      const t = svgEl('text', { x: L, y: y(v) - 4, 'font-size': 10, fill: '#5E6670' }); t.textContent = fmt(v); svg.append(t);
+      svg.append(svgEl('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), style: st({ stroke: 'var(--grid)' }), 'stroke-width': 1 }));
+      const t = svgEl('text', { x: L, y: y(v) - 4, 'font-size': 10, style: st({ fill: 'var(--soft)' }) }); t.textContent = fmt(v); svg.append(t);
     }
-    svg.append(svgEl('line', { x1: L, x2: W - R, y1: y(0), y2: y(0), stroke: '#B8BDB9', 'stroke-width': 1 }));
+    svg.append(svgEl('line', { x1: L, x2: W - R, y1: y(0), y2: y(0), style: st({ stroke: 'var(--axis)' }), 'stroke-width': 1 }));
     // years along the bottom
     const y0 = new Date(t0).getFullYear(), y1 = new Date(t1).getFullYear();
     const step = Math.max(1, Math.ceil((y1 - y0 + 1) / 7));
     for (let yr = y0 + 1; yr <= y1; yr += step) {
       if (x(+new Date(yr, 0, 1)) < 24 || x(+new Date(yr, 0, 1)) > W - 24) continue;
-      const t = svgEl('text', { x: x(+new Date(yr, 0, 1)), y: H - 8, 'font-size': 10, fill: '#5E6670', 'text-anchor': 'middle' }); t.textContent = yr; svg.append(t);
+      const t = svgEl('text', { x: x(+new Date(yr, 0, 1)), y: H - 8, 'font-size': 10, style: st({ fill: 'var(--soft)' }), 'text-anchor': 'middle' }); t.textContent = yr; svg.append(t);
     }
     for (const key of ['bought', 'estimated']) {
       const d = points.map((p, k) => (k ? 'L' : 'M') + x(+p.date).toFixed(1) + ' ' + y(p[key]).toFixed(1)).join('');
-      svg.append(svgEl('path', { d, fill: 'none', stroke: SERIES[key], 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+      svg.append(svgEl('path', { d, fill: 'none', style: st({ stroke: SERIES[key] }), 'stroke-width': 2, 'stroke-dasharray': key === 'estimated' ? '6 4' : 'none', 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
     }
-    const cross = svgEl('line', { y1: T, y2: H - B, stroke: '#5E6670', 'stroke-width': 1, visibility: 'hidden' });
-    const dots = ['bought', 'estimated'].map(key => svgEl('circle', { r: 4, fill: SERIES[key], stroke: '#fff', 'stroke-width': 2, visibility: 'hidden' }));
+    const cross = svgEl('line', { y1: T, y2: H - B, style: st({ stroke: 'var(--soft)' }), 'stroke-width': 1, visibility: 'hidden' });
+    const dots = ['bought', 'estimated'].map(key => svgEl('circle', { r: 4, style: st({ fill: SERIES[key], stroke: 'var(--paper)' }), 'stroke-width': 2, visibility: 'hidden' }));
     svg.append(cross, ...dots);
     const tip = document.createElement('div');
     tip.className = 'tip'; tip.hidden = true;
