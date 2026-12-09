@@ -14,6 +14,9 @@ android {
     versionCode = (System.getenv("APP_VERSION_CODE") ?: "1").toInt()
     versionName = System.getenv("APP_VERSION_NAME") ?: "1.0"
     // Where the app looks for updates: the releases of this GitHub repository.
+    // The text recognition model brings native code for every processor type (about 10 MB each).
+    // Phones from the last ten years are 64-bit ARM, so only that one is packed.
+    ndk { abiFilters += listOf("arm64-v8a") }
     buildConfigField("String", "UPDATE_REPO", "\"${System.getenv("GITHUB_REPOSITORY") ?: "Kianosh-Solheim/inventarium"}\"")
   }
 
