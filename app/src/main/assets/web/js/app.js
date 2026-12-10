@@ -1423,7 +1423,8 @@
       sel(S.bookSort, [['author', 'Forfatter'], ['title', 'Tittel'], ['year', 'Utgitt']], v => { S.bookSort = v; localStorage.setItem('inv.bookSort', v); refresh(); }, 'Sortering'),
       h('div', { class: 'seg', role: 'group', 'aria-label': 'Visning' },
         h('button', { 'aria-pressed': String(S.bookView === 'grid'), onclick: () => { S.bookView = 'grid'; localStorage.setItem('inv.bookView', 'grid'); render(); } }, 'Omslag'),
-        h('button', { 'aria-pressed': String(S.bookView === 'list'), onclick: () => { S.bookView = 'list'; localStorage.setItem('inv.bookView', 'list'); render(); } }, 'Liste'))));
+        h('button', { 'aria-pressed': String(S.bookView === 'list'), onclick: () => { S.bookView = 'list'; localStorage.setItem('inv.bookView', 'list'); render(); } }, 'Liste'),
+        window.Shelf ? h('button', { 'aria-pressed': String(S.bookView === 'shelf'), onclick: () => { S.bookView = 'shelf'; localStorage.setItem('inv.bookView', 'shelf'); render(); } }, 'Hylle') : null)));
     const holder = h('div', { id: 'bookholder' });
     page.append(holder);
     function refresh() {
@@ -1436,6 +1437,15 @@
         : S.bookGroup === 'author' ? (b.authors[0] || 'Ukjent forfatter') : S.bookGroup === 'read' ? (b.read ? 'Lest' : 'Ikke lest') : '';
       for (const b of list) { const k = keyOf(b); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(b); }
       const keys = [...groups.keys()].sort((a, b) => S.bookGroup === 'read' ? (a === 'Lest' ? 1 : -1) : (a === 'Enkeltbøker' || a === 'Ukjent forfatter') ? 1 : (b === 'Enkeltbøker' || b === 'Ukjent forfatter') ? -1 : a.localeCompare(b, 'nb'));
+      if (S.bookView === 'shelf' && window.Shelf) {
+        // the whole selection on one bookcase; each group starts at a brass bookend with its name on the shelf edge
+        Shelf.mount(holder, keys.map(k => ({ label: k || null, books: groups.get(k) })), {
+          selected: r.kind === 'b' || r.kind === 'be' ? r.arg : null,
+          onOpen: p => { location.hash = bookHref(p); },
+          meta: b => b.collection ? colName(b.collection) : 'Enkeltbok',
+        }).catch(() => { holder.innerHTML = ''; for (const k of keys) holder.append(bookGrid(groups.get(k))); });
+        return;
+      }
       for (const k of keys) {
         const g = groups.get(k);
         if (k) holder.append(h('h2', { class: 'sec bgroup' }, k, h('span', { style: 'font-weight:400' }, ', ' + bookCount(g.length) + (S.bookGroup === 'collection' || S.bookGroup === 'author' ? ', ' + g.filter(b => b.read).length + ' lest' : ''))));

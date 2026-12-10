@@ -8,6 +8,9 @@ Markdown-notat med taggen `Inventarium`, og appen leser og skriver de samme file
 - Oversikt som liste, tabell (datamaskin) eller kort, med totalverdi, søk, sortering og filter på plassering.
 - Eiendelside med bildegalleri, felter, kvittering (PDF vises i appen) og notater.
 - Ny eiendel og redigering: bilder fra kamera eller galleri, rekkefølge, plassering, kvitteringer, notater.
+- Bøker som omslag, liste eller **hylle**: en 3D-bokhylle i eik der hver bok får en egen rygg tegnet ut fra tittel og
+  forfatter (13 innbindinger). Grupperingen vises som skilt på hyllekanten, og et trykk på en bok åpner den.
+  Three.js og ryggskriftene ligger i appen (`lib/three/`, `fonts/shelf/`) og lastes først når hylla vises.
 - Eksport til en interaktiv nettside i én HTML-fil, eller til en zip for Obsidian. Begge med logo, navn og
   eksporttidspunkt på forsiden.
 - Backup av hele hvelvet som zip-fil eller speilet mappe, manuelt eller automatisk, og gjenoppretting.
