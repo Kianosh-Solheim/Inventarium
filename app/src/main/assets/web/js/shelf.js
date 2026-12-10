@@ -398,7 +398,7 @@ const leafMat=new THREE.MeshStandardMaterial({color:0x4c6b3c,roughness:.7,side:T
 const Box=THREE.RoundedBoxGeometry?(w,h,d,r)=>new THREE.RoundedBoxGeometry(w,h,d,2,r):(w,h,d)=>new THREE.BoxGeometry(w,h,d);
 
 
-let group=null,meshes=[],hovered=null,selMesh=null,view=null,plates=[];
+let group=null,meshes=[],hovered=null,selMesh=null,view=null,plates=[],lifted=false;
 const ROW=1.52,DEPTH=1.04,GAP=.012;
 function dispose(o){o.traverse(n=>{if(n.geometry)n.geometry.dispose();(Array.isArray(n.material)?n.material:[n.material]).forEach(m=>{if(m&&m.userData.own){m.map&&m.map.dispose();m.metalnessMap&&m.metalnessMap.dispose();m.dispose()}})})}
 function bookMesh(it){
@@ -526,7 +526,8 @@ function tick(){
   if(!stage.isConnected){running=false;return}
   const k=reduce?1:Math.min(1,clock.getDelta()*8);
   meshes.forEach(m=>{const u=m.userData,sel=m===selMesh,hv=m===hovered&&!sel;
-    const tz=u.z+(sel?.55:hv?.16:0),ty=u.y+(sel?.08:0),tr=sel?-.35:0;
+    // lifted: the book comes right out toward you and turns its cover to the room, before the page opens over it
+    const up=sel&&lifted,tz=u.z+(up?1.6:sel?.55:hv?.16:0),ty=u.y+(up?.12:sel?.08:0),tr=up?-1.15:sel?-.35:0;
     m.position.z+=(tz-m.position.z)*k;m.position.y+=(ty-m.position.y)*k;m.rotation.y+=(tr-m.rotation.y)*k});
   controls.update();renderer.render(scene,camera);
   const w=stage.clientWidth,h=stage.clientHeight,sc=Math.min(1.15,Math.max(.75,h/760));
@@ -537,6 +538,7 @@ function tick(){
 let sig='';
 return {
   stage,
+  pick(path,lift){select(path);lifted=!!(path&&lift);hovered=null;tipFor=null;tip.classList.remove('on')},
   show(holder,groups,o){
     opts=o||{};
     const key=JSON.stringify(groups.map(g=>[g.label,g.books.map(b=>[b.path,b.name,b.authors[0]||'',b.read])]));
@@ -555,6 +557,8 @@ return {
   }
 
   window.Shelf = {
+    /** Takes a book out ([lift]: all the way, turned toward you), or puts it back with null. */
+    pick(path, lift) { if (inst) inst.pick(path, lift); },
     /** Shows the shelf in [holder]. Returns a promise; on failure the caller shows another view. */
     mount(holder, groups, o) {
       const wait = document.createElement('div'); wait.className = 'shelfwait'; wait.textContent = 'Setter bøkene i hylla …';

@@ -166,6 +166,7 @@
     back() {
       const r = route();
       if (document.querySelector('.overlay')) { document.querySelector('.overlay').remove(); return true; }
+      if (S.spreadNav && document.querySelector('.spread-ov')) { closeSpread(); return true; }
       if (r.kind === 'home') return false;
       if (r.kind === 'e') go('i', r.arg);
       else if (r.kind === 'be') go('b', r.arg);
@@ -1442,13 +1443,15 @@
       const keys = [...groups.keys()].sort((a, b) => S.bookGroup === 'read' ? (a === 'Lest' ? 1 : -1) : (a === 'Enkeltbøker' || a === 'Ukjent forfatter') ? 1 : (b === 'Enkeltbøker' || b === 'Ukjent forfatter') ? -1 : a.localeCompare(b, 'nb'));
       if (S.bookView === 'shelf' && window.Shelf) {
         // the whole selection on one bookcase; each group starts at a brass bookend with its name on the shelf edge
+        const order = keys.flatMap(k => groups.get(k).map(b => b.path));
         Shelf.mount(holder, keys.map(k => ({ label: k || null, books: groups.get(k) })), {
-          selected: r.kind === 'b' || r.kind === 'be' ? r.arg : null,
-          onOpen: p => { location.hash = bookHref(p); },
+          selected: S.spread || (r.kind === 'b' || r.kind === 'be' ? r.arg : null),
+          onOpen: p => openSpread(p, holder, order, true),
           meta: b => b.collection ? colName(b.collection) : 'Enkeltbok',
-        }).catch(() => { holder.innerHTML = ''; for (const k of keys) holder.append(bookGrid(groups.get(k))); });
+        }).then(() => { if (S.spread) openSpread(S.spread, holder, order, false); }).catch(() => { holder.innerHTML = ''; for (const k of keys) holder.append(bookGrid(groups.get(k))); });
         return;
       }
+      S.spread = null; S.spreadNav = null;
       for (const k of keys) {
         const g = groups.get(k);
         if (k) holder.append(h('h2', { class: 'sec bgroup' }, k, h('span', { style: 'font-weight:400' }, ', ' + bookCount(g.length) + (S.bookGroup === 'collection' || S.bookGroup === 'author' ? ', ' + g.filter(b => b.read).length + ' lest' : ''))));
@@ -1649,6 +1652,68 @@
     render();
   }
 
+  // ------------------------------------------------------------------ a book opened from the shelf
+
+  /** The shelf stays as it is; the book comes out and opens over it: the cover on the left page, the facts on the right. */
+  function openSpread(path, holder, order, animate) {
+    const b = S.bookByPath.get(path);
+    if (!b) { S.spread = null; return; }
+    S.spread = path;
+    if (window.Shelf) Shelf.pick(path, true);
+    const old = holder.querySelector('.spread-ov');
+    const ov = spreadView(b, holder, order);
+    if (old) { old.replaceWith(ov); ov.classList.add('turn'); requestAnimationFrame(() => requestAnimationFrame(() => ov.classList.remove('turn'))); }
+    else {
+      holder.append(ov);
+      if (animate) { ov.classList.add('wait'); setTimeout(() => ov.classList.remove('wait'), matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 430); }
+    }
+    const t = ov.querySelector('.sp-r');
+    if (t) requestAnimationFrame(() => { const body = t.querySelector('.sp-body'); const more = t.querySelector('.sp-more'); if (body && more && body.scrollHeight > body.clientHeight + 4) more.hidden = false; });
+  }
+
+  function closeSpread() {
+    S.spread = null; S.spreadNav = null;
+    if (window.Shelf) Shelf.pick(null);
+    const ov = document.querySelector('.spread-ov');
+    if (ov) { ov.classList.add('wait'); setTimeout(() => ov.remove(), 180); }
+  }
+
+  function spreadView(b, holder, order) {
+    const col = b.collection ? S.byPath.get(b.collection) : null;
+    const i = order.indexOf(b.path);
+    const step = d => { const n = order[(i + d + order.length) % order.length]; if (n && n !== b.path) openSpread(n, holder, order, false); };
+    S.spreadNav = { prev: () => step(-1), next: () => step(1), close: closeSpread };
+    const P = k => { const v = b.props[k]; return Array.isArray(v) ? v.map(String).filter(Boolean).join(', ') : (v === null || v === undefined ? '' : String(v)); };
+    const facts = [['Utgitt', b.year], ['Forlag', P('Forlag')], ['Sider', P('Sider')], ['Serie', P('Serie')], ['ISBN', b.isbn], ['Emner', P('Emner')],
+      ['Samling', col ? col.name : ''], ['Verdi', !b.collection && b.value !== null ? M.kr(b.value) : ''], ['Lest', b.read && b.readDate ? M.dateLong(b.readDate) : '']].filter(f => f[1]);
+    const body = bodyHtml(b);
+    const r = h('div', { class: 'sp-page sp-r' },
+      h('div', { class: 'sp-k' }, (col ? col.name : 'Enkeltbok') + (order.length > 1 ? ', bok ' + (i + 1) + ' av ' + order.length : '')),
+      h('h2', { class: 'sp-t', id: 'sp-title' }, b.name),
+      b.authors.length ? h('div', { class: 'sp-a' }, b.authors.join(', ')) : null,
+      facts.length ? h('dl', { class: 'sp-dl' }, ...facts.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])) : null,
+      body ? h('div', { class: 'sp-body md', html: body }) : h('p', { class: 'sp-none' }, 'Ingen beskrivelse.'),
+      h('div', { class: 'sp-foot' },
+        h('label', { class: 'sp-read' }, h('input', { type: 'checkbox', checked: b.read, onchange: async e => { e.target.nextSibling.textContent = e.target.checked ? 'Lest' : 'Ikke lest'; await saveBookQuick(b, { read: e.target.checked, readDate: e.target.checked ? (b.readDate || new Date().toISOString().slice(0, 10)) : '' }); } }), b.read ? 'Lest' : 'Ikke lest'),
+        h('button', { class: 'sp-btn sp-more', hidden: true, onclick: e => { const on = r.classList.toggle('full'); e.target.textContent = on ? 'Vis mindre' : 'Les mer'; } }, 'Les mer'),
+        h('a', { class: 'sp-btn primary', href: '#/be/' + b.path.split('/').map(encodeURIComponent).join('/'), onclick: () => { S.spread = null; S.spreadNav = null; } }, 'Rediger')));
+    const left = h('div', { class: 'sp-page sp-l' },
+      h('button', { class: 'sp-coverbtn', 'aria-label': 'Vis omslaget', onclick: () => { const imgs = b.images.filter(x => x.path); if (imgs.length) openImages(imgs.map(x => x.path), 0, b.name); } }, bookCover(b, 'bcover sp-cover')),
+      h('p', { class: 'sp-cap' }, [P('Forlag'), b.year].filter(Boolean).join(', ')));
+    const book = h('article', { class: 'sp-book', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'sp-title' }, left, h('span', { class: 'sp-gutter', 'aria-hidden': 'true' }), r,
+      h('button', { class: 'sp-x', 'aria-label': 'Legg boken tilbake', onclick: closeSpread }, icon('close', 20)));
+    // a swipe sideways turns to the next book on the shelf
+    let sx = null;
+    book.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') sx = [e.clientX, e.clientY]; });
+    book.addEventListener('pointerup', e => { if (!sx) return; const dx = e.clientX - sx[0], dy = e.clientY - sx[1]; sx = null; if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) step(dx < 0 ? 1 : -1); });
+    fillImages(book);
+    return h('div', { class: 'spread-ov' },
+      h('div', { class: 'sp-scrim', onclick: closeSpread }),
+      order.length > 1 ? h('button', { class: 'sp-nav prev', 'aria-label': 'Forrige bok', onclick: () => step(-1) }, icon('back', 22)) : null,
+      book,
+      order.length > 1 ? h('button', { class: 'sp-nav next', 'aria-label': 'Neste bok', onclick: () => step(1) }, h('span', { style: 'display:inline-flex;transform:scaleX(-1)' }, icon('back', 22))) : null);
+  }
+
   function bookView(b, inPanel) {
     const frag = document.createDocumentFragment();
     const col = b.collection ? S.byPath.get(b.collection) : null;
@@ -1661,7 +1726,7 @@
     d.append(h('div', { class: 'bhead' }, h('button', { class: 'bbig', 'aria-label': 'Vis omslaget', onclick: () => imgs.length && openImages(imgs.map(x => x.path), 0, b.name) }, bookCover(b, 'bcover big')),
       h('div', { style: 'display:flex;flex-direction:column;gap:6px;min-width:0' }, h('h2', { class: 'name' }, b.name),
         b.authors.length ? h('div', { style: 'font:500 18px var(--serif);color:var(--ink2)' }, b.authors.join(', ')) : null,
-        h('label', { class: 'readtoggle' }, h('input', { type: 'checkbox', checked: b.read, onchange: async e => { await saveBookQuick(b, { read: e.target.checked, readDate: e.target.checked ? (b.readDate || new Date().toISOString().slice(0, 10)) : '' }); } }), b.read ? 'Lest' + (b.readDate ? ' ' + M.dateShort(b.readDate) : '') : 'Ikke lest'))));
+        h('label', { class: 'readtoggle' }, h('input', { type: 'checkbox', checked: b.read, onchange: async e => { e.target.nextSibling.textContent = e.target.checked ? 'Lest' : 'Ikke lest'; await saveBookQuick(b, { read: e.target.checked, readDate: e.target.checked ? (b.readDate || new Date().toISOString().slice(0, 10)) : '' }); } }), b.read ? 'Lest' + (b.readDate ? ' ' + M.dateShort(b.readDate) : '') : 'Ikke lest'))));
     d.append(h('dl', { class: 'facts box' },
       h('dt', {}, 'Utgitt'), h('dd', { style: b.year ? null : 'color:var(--soft)' }, b.year || 'Ikke oppgitt'),
       h('dt', {}, 'ISBN'), h('dd', { class: 'num', style: b.isbn ? null : 'color:var(--soft)' }, b.isbn || 'Ikke oppgitt'),
@@ -2045,6 +2110,14 @@
       e.preventDefault();
       addPictures(files);
     });
+    window.addEventListener('keydown', e => {
+      const t = e.target || {};
+      if (!S.spreadNav || !document.querySelector('.spread-ov') || document.querySelector('.overlay') || /select|textarea/i.test(t.tagName || '') || (/input/i.test(t.tagName || '') && t.type !== 'checkbox')) return;
+      if (e.key === 'Escape') { e.preventDefault(); S.spreadNav.close(); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); S.spreadNav.prev(); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); S.spreadNav.next(); }
+    });
+    window.addEventListener('hashchange', () => { if (route().kind !== 'boker') { S.spread = null; S.spreadNav = null; } });
     window.addEventListener('hashchange', () => { if (route().kind === 'skann') { history.replaceState(null, '', '#/'); render(); if (S.store.scan) scanToFind(); return; } if (!['e', 'ny', 'be', 'nybok'].includes(route().kind)) S.draft = null; render(); window.scrollTo(0, 0); });
     wide.addEventListener('change', render);
     checkUpdateOnStart();
