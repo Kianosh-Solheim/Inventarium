@@ -386,3 +386,10 @@ body:has(.updbar) .toast{bottom:140px}
 .improw.dup .imn{color:var(--soft)}
 .impmeter{height:6px;border-radius:3px;background:var(--rule2);overflow:hidden}
 .impmeter span{display:block;height:100%;background:var(--gules);transition:width .2s}
+/* Wide screens: the book page fills the room between the sidebar and the detail panel. */
+@media (min-width:1000px){
+  .page.wide.bookspage{max-width:none}
+  .bookspage .bfilters .select{flex:0 1 auto}
+  .bookspage .shelfstage,.bookspage .shelfwait{height:max(420px,calc(100vh - 210px))}
+}
+@media (min-width:1600px){ .panel{width:460px} }
