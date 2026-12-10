@@ -44,6 +44,7 @@
     list: '<path d="M4 6h16M4 12h16M4 18h16"/>',
     grid: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
     export: '<path d="M12 3v12M7 8l5-5 5 5M5 15v5h14v-5"/>',
+    import: '<path d="M12 3v12M7 10l5 5 5-5M5 15v5h14v-5"/>',
     gear: '<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7 7 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z"/>',
     photo: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="m21 17-5-5-8 7"/>',
     camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
@@ -168,7 +169,7 @@
       if (r.kind === 'home') return false;
       if (r.kind === 'e') go('i', r.arg);
       else if (r.kind === 'be') go('b', r.arg);
-      else if (r.kind === 'b' || r.kind === 'nybok') go('boker');
+      else if (r.kind === 'b' || r.kind === 'nybok' || r.kind === 'importer') go('boker');
       else go('');
       return true;
     },
@@ -244,6 +245,7 @@
     else if (r.kind === 'statistikk') { main.classList.add('full'); main.append(statsPage()); }
     else if (r.kind === 'kvittering') { main.classList.add('full'); main.append(receiptPage()); }
     else if (r.kind === 'mangler') { main.classList.add('full'); main.append(gapsPage()); }
+    else if (r.kind === 'importer') { main.classList.add('full'); main.append(importPage()); }
     else if (['boker', 'b', 'be', 'nybok'].includes(r.kind)) {
       const b = S.bookByPath.get(r.arg);
       const detail = r.kind === 'b' && b ? bookView(b, isWide) : (r.kind === 'be' && b) ? bookEdit(b, isWide) : r.kind === 'nybok' ? bookEdit(null, isWide, r.arg) : null;
@@ -263,7 +265,7 @@
     }
     shell.append(main, panel);
     app.append(shell);
-    const full = !isWide && ['i', 'e', 'ny', 'b', 'be', 'nybok', 'kvittering', 'mangler'].includes(r.kind);
+    const full = !isWide && ['i', 'e', 'ny', 'b', 'be', 'nybok', 'kvittering', 'mangler', 'importer'].includes(r.kind);
     if (!isWide && !full) app.append(bottomNav(r));
   }
 
@@ -318,14 +320,14 @@
   function bottomNav(r) {
     const a = (href, ic, label, on) => h('a', { href, 'aria-current': on ? 'page' : null }, icon(ic, 22), label);
     return h('nav', { class: 'nav', 'aria-label': 'Hovedmeny' },
-      a('#/', 'list', 'Eiendeler', r.kind === 'home'), a('#/boker', 'book', 'Bøker', r.kind === 'boker'), a('#/statistikk', 'chart', 'Statistikk', r.kind === 'statistikk'), a('#/eksport', 'export', 'Eksport', r.kind === 'eksport'), a('#/innstillinger', 'gear', 'Innstillinger', r.kind === 'innstillinger'));
+      a('#/', 'list', 'Eiendeler', r.kind === 'home'), a('#/boker', 'book', 'Bøker', ['boker', 'importer'].includes(r.kind)), a('#/statistikk', 'chart', 'Statistikk', r.kind === 'statistikk'), a('#/eksport', 'export', 'Eksport', r.kind === 'eksport'), a('#/innstillinger', 'gear', 'Innstillinger', r.kind === 'innstillinger'));
   }
 
   function side(r) {
     const pl = M.places(S.items);
     const nav = h('nav', { 'aria-label': 'Plasseringer' },
-      h('button', { 'aria-current': !S.place && !['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering', 'mangler'].includes(r.kind) ? 'true' : null, onclick: () => { S.place = null; if (['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering', 'mangler'].includes(r.kind)) go(''); else render(); } }, h('span', {}, 'Alle'), h('span', { class: 'n' }, String(S.items.length))));
-    for (const p of pl) nav.append(h('button', { 'aria-current': S.place === p.name ? 'true' : null, onclick: () => { S.place = p.name; if (['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering', 'mangler'].includes(r.kind)) go(''); else render(); } }, h('span', {}, p.name), h('span', { class: 'n' }, M.kr(p.value))));
+      h('button', { 'aria-current': !S.place && !['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering', 'mangler', 'importer'].includes(r.kind) ? 'true' : null, onclick: () => { S.place = null; if (['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering', 'mangler', 'importer'].includes(r.kind)) go(''); else render(); } }, h('span', {}, 'Alle'), h('span', { class: 'n' }, String(S.items.length))));
+    for (const p of pl) nav.append(h('button', { 'aria-current': S.place === p.name ? 'true' : null, onclick: () => { S.place = p.name; if (['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering', 'mangler', 'importer'].includes(r.kind)) go(''); else render(); } }, h('span', {}, p.name), h('span', { class: 'n' }, M.kr(p.value))));
     return h('aside', { class: 'side' },
       h('div', { style: 'display:flex;flex-direction:column;gap:12px' }, h('div', { class: 'brand' }, crest(48), h('div', { style: 'min-width:0' }, ownerLine(), h('h1', {}, S.settings.name || 'Inventarium'))),
         h('div', {}, h('div', { class: 'soft', style: 'font-size:13px' }, 'Samlet verdi, ' + S.items.length + ' eiendeler'), h('div', { class: 'big' }, M.kr(M.total(M.counted(S.items, S.books)))),
@@ -335,7 +337,7 @@
       h('div', {}, h('h2', { class: 'sec', style: 'margin:0 0 6px 2px' }, 'Plasseringer'), nav),
       h('nav', { class: 'tools', 'aria-label': 'Verktøy' },
         h('a', { href: '#/', 'aria-current': r.kind === 'home' || r.kind === 'i' || r.kind === 'e' ? 'page' : null }, 'Eiendeler'),
-        h('a', { href: '#/boker', 'aria-current': ['boker', 'b', 'be', 'nybok'].includes(r.kind) ? 'page' : null }, 'Bøker', h('span', { class: 'soft', style: 'margin-left:6px' }, String(S.books.length))),
+        h('a', { href: '#/boker', 'aria-current': ['boker', 'b', 'be', 'nybok', 'importer'].includes(r.kind) ? 'page' : null }, 'Bøker', h('span', { class: 'soft', style: 'margin-left:6px' }, String(S.books.length))),
         h('a', { href: '#/statistikk', 'aria-current': r.kind === 'statistikk' ? 'page' : null }, 'Statistikk'),
         h('a', { href: '#/mangler', 'aria-current': r.kind === 'mangler' ? 'page' : null }, 'Mangler noe', h('span', { class: 'soft', style: 'margin-left:6px' }, String(lacking().length))),
         h('a', { href: '#/eksport', 'aria-current': r.kind === 'eksport' ? 'page' : null }, 'Eksport'),
@@ -1410,6 +1412,7 @@
       h('h1', { class: 't' }, 'Bøker'),
       h('div', { style: 'display:flex;gap:8px' },
         S.store.scan ? h('button', { class: 'btn small', onclick: () => scanBook(S.bookFilter && S.bookFilter !== 'loose' ? S.bookFilter : null) }, icon('scan', 16), 'Skann ISBN') : null,
+        h('a', { class: 'btn small', href: '#/importer' }, icon('import', 16), 'Importer CSV'),
         h('a', { class: 'btn small primary', href: '#/nybok' + (S.bookFilter && S.bookFilter !== 'loose' ? '/' + S.bookFilter.split('/').map(encodeURIComponent).join('/') : '') }, icon('plus', 16), 'Ny bok'))));
     const read = S.books.filter(b => b.read).length;
     page.append(h('p', { class: 'soft', style: 'margin:-6px 0 0;font-size:13px' }, S.books.length ? bookCount(S.books.length) + ', ' + read + ' lest, ' + S.booksOf.size + (S.booksOf.size === 1 ? ' samling' : ' samlinger') : 'Ingen bøker ennå.'));
@@ -1456,6 +1459,196 @@
     return page;
   }
 
+  // ------------------------------------------------------------------ import books from CSV
+
+  /** A book list from Libib, Goodreads, StoryGraph or a plain table → one note per book, with covers when online. */
+  /** Fields an import brings along; shown on the book when they are there. */
+  const BOOK_EXTRA = ['Forlag', 'Sider', 'Serie', 'Emner', 'Lagt til'];
+
+  function importPage() {
+    const I = S.imp || (S.imp = { rows: null, name: '', parsed: null, collection: '', covers: S.settings.lookup !== false && !!S.store.lookupBook, running: false, done: null, at: 0, of: 0, msg: '' });
+    const page = h('div', { class: 'page impage' });
+    const rerender = () => { if (route().kind === 'importer') render(); };
+    page.append(h('a', { class: 'back', href: '#/boker' }, icon('back'), 'Bøker'), h('h1', { class: 't' }, 'Importer bøker'),
+      h('p', { class: 'hint' }, 'Velg en CSV-fil fra Libib, Goodreads, StoryGraph eller et regneark med tittel og gjerne forfatter og ISBN. Hver bok blir sitt eget notat i Bøker-mappen, med omslag fra Open Library eller Google Books når telefonen er på nett.'));
+    const pick = h('input', { type: 'file', accept: '.csv,.tsv,.txt,text/csv,text/plain,text/tab-separated-values', style: 'display:none', onchange: async e => {
+      const file = e.target.files[0]; if (!file) return;
+      const parsed = BookCsv.books(await file.text());
+      I.name = file.name; I.parsed = parsed; I.done = null;
+      I.rows = parsed.books.map(b => { const same = BookCsv.findSame(b, S.books); return { b, same, on: !same }; });
+      rerender();
+    } });
+    if (I.running || I.done) return page.append(importProgress(I)), page;
+    page.append(pick, h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, h('button', { class: 'btn' + (I.rows ? '' : ' primary'), onclick: () => pick.click() }, icon('plus', 16), I.rows ? 'Velg en annen fil' : 'Velg CSV-fil')));
+    const missing = S.books.filter(b => b.isbn && !b.images.length);
+    if (!I.rows) {
+      if (missing.length && S.store.lookupBook && S.settings.lookup !== false) page.append(coverCatchUp(I, missing));
+      return page;
+    }
+    const P = I.parsed;
+    if (P.error || !I.rows.length) {
+      page.append(h('div', { class: 'box', style: 'padding:14px' }, h('p', { style: 'margin:0' }, P.error || 'Fant ingen bøker i ' + I.name + '.'),
+        P.skipped.length ? h('p', { class: 'soft', style: 'margin:6px 0 0' }, P.skipped.length + ' rader hoppet over, for eksempel ' + P.skipped.slice(0, 3).map(s => '«' + s.title + '» (' + s.reason.toLowerCase() + ')').join(', ') + '.') : null));
+      return page;
+    }
+    const dup = I.rows.filter(r => r.same).length;
+    page.append(h('p', { class: 'impsum' }, h('strong', {}, bookCount(I.rows.length) + ' gjenkjent'), ' i ' + I.name + (P.format !== 'CSV' ? ' (' + P.format + ')' : '') + '.',
+      P.skipped.length ? ' ' + P.skipped.length + ' rader er ikke bøker og hoppes over.' : '',
+      dup ? ' ' + (dup === 1 ? 'Én finnes' : dup + ' finnes') + ' allerede og er ikke valgt.' : ''));
+    // Options: collection and covers.
+    const cols = [...new Set([...S.booksOf.keys(), ...S.items.filter(i => i.category === 'Bøker').map(i => i.path)])].filter(p => S.byPath.has(p));
+    const canLookup = S.settings.lookup !== false && !!S.store.lookupBook;
+    page.append(h('div', { class: 'box impopts' },
+      h('label', { class: 'f' }, 'Legg bøkene i',
+        h('select', { class: 'input', onchange: e => { I.collection = e.target.value; } },
+          h('option', { value: '', selected: !I.collection }, 'Ingen samling, enkeltbøker'),
+          cols.map(p => h('option', { value: p, selected: I.collection === p }, S.byPath.get(p).name)))),
+      canLookup ? h('label', { class: 'row' }, h('span', {}, 'Hent omslag og manglende info fra nettet'), h('input', { type: 'checkbox', checked: I.covers, style: 'width:20px;height:20px;accent-color:var(--gules)', onchange: e => { I.covers = e.target.checked; } }))
+        : h('p', { class: 'soft', style: 'margin:0;font-size:13px' }, 'Oppslag på nett er slått av i Innstillinger, så bøkene importeres uten omslag.')));
+    const chosen = () => I.rows.filter(r => r.on).length;
+    const go1 = h('button', { class: 'btn primary', onclick: () => runImport(I) }, 'Importer ' + bookCount(chosen()));
+    const sync = () => { const n = chosen(); go1.textContent = 'Importer ' + bookCount(n); go1.disabled = !n; };
+    const list = h('div', { class: 'box implist' });
+    for (const r of I.rows) {
+      const b = r.b;
+      list.append(h('label', { class: 'row improw' + (r.same ? ' dup' : '') },
+        h('input', { type: 'checkbox', checked: r.on, onchange: e => { r.on = e.target.checked; sync(); } }),
+        h('span', { class: 'imt' }, h('span', { class: 'imn' }, b.title), h('span', { class: 'imm' }, [b.authors.join(', '), b.year].filter(Boolean).join(', ') || 'Ukjent forfatter')),
+        r.same ? h('span', { class: 'flag' }, 'Finnes') : b.read ? h('span', { class: 'flag read' }, 'Lest') : null));
+    }
+    page.append(h('div', { class: 'impbar' },
+      h('button', { class: 'btn small ghost', onclick: () => { I.rows.forEach(r => { r.on = true; }); rerender(); } }, 'Velg alle'),
+      h('button', { class: 'btn small ghost', onclick: () => { I.rows.forEach(r => { r.on = false; }); rerender(); } }, 'Velg ingen'),
+      h('span', { style: 'flex:1' }), go1), list);
+    sync();
+    return page;
+  }
+
+  function importProgress(I) {
+    const wrap = h('div', { class: 'box', style: 'padding:16px;display:flex;flex-direction:column;gap:10px', role: 'status' });
+    if (I.running) {
+      wrap.append(h('p', { style: 'margin:0;font:600 17px/1.3 var(--serif)' }, (I.mode === 'covers' ? 'Henter omslag: ' : 'Importerer: ') + I.at + ' av ' + I.of),
+        h('div', { class: 'impmeter' }, h('span', { style: 'width:' + Math.round(100 * I.at / Math.max(1, I.of)) + '%' })),
+        h('p', { class: 'soft', style: 'margin:0;font-size:13px' }, I.msg || ' '));
+      return wrap;
+    }
+    const d = I.done;
+    wrap.append(h('p', { style: 'margin:0;font:600 17px/1.3 var(--serif)' }, d.title),
+      ...d.lines.map(l => h('p', { class: 'soft', style: 'margin:0;font-size:14px' }, l)),
+      h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' },
+        h('a', { class: 'btn primary', href: '#/boker', onclick: () => { S.imp = null; S.bookFilter = I.collectionUsed || null; } }, 'Vis bøkene'),
+        h('button', { class: 'btn', onclick: () => { S.imp = null; render(); } }, 'Importer en fil til')));
+    return wrap;
+  }
+
+  function coverCatchUp(I, missing) {
+    return h('div', { class: 'box', style: 'padding:14px;margin-top:6px;display:flex;flex-direction:column;gap:8px' },
+      h('p', { style: 'margin:0' }, (missing.length === 1 ? 'Én bok' : missing.length + ' bøker') + ' med ISBN mangler omslag.'),
+      h('div', {}, h('button', { class: 'btn small', onclick: () => runCovers(I, missing) }, 'Hent manglende omslag')));
+  }
+
+  /** Looks books up a few at a time. The app's bridge answers one lookup at a time, so it gets one. */
+  async function lookupMany(list, work, I, look = true) {
+    let next = 0, offline = 0;
+    const lanes = S.store.kind === 'android' ? 1 : 3;
+    const state = { online: true };
+    async function lane() {
+      while (next < list.length) {
+        const i = next++;
+        let r = null;
+        if (look && state.online && list[i].isbn) {
+          try { r = await S.store.lookupBook(list[i].isbn); } catch (_) { r = { ok: false }; }
+          if (r && r.ok === false) { if (++offline >= 3) state.online = false; } else offline = 0;
+        }
+        await work(list[i], r && r.found ? r : null);
+        I.at++; render();
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(lanes, list.length) }, lane));
+    return state.online;
+  }
+
+  async function saveCover(dataUrl, title, taken) {
+    const data = await X.shrink(await (await fetch(dataUrl)).blob(), 800);
+    const p = M.freePath(S.filesDir, M.safeName(title) + ' (omslag).jpg', q => taken.has(q));
+    taken.add(p);
+    await S.store.writeBlob(p, await (await fetch(data)).blob());
+    return M.basename(p);
+  }
+
+  async function runImport(I) {
+    const rows = I.rows.filter(r => r.on);
+    if (!rows.length || I.running) return;
+    const col = I.collection ? S.byPath.get(I.collection) : null;
+    const taken = new Set(S.files.map(f => f.p));
+    const look = I.covers && S.settings.lookup !== false && !!S.store.lookupBook;
+    let covers = 0, written = 0;
+    const failed = [];
+    Object.assign(I, { running: true, mode: 'import', at: 0, of: rows.length, msg: '', collectionUsed: I.collection });
+    render();
+    const work = async (b, found) => {
+      try {
+        I.msg = b.title;
+        // A file name cannot hold ":", so "Title: Subtitle" becomes "Title – Subtitle".
+        const name = b.title.replace(/\s*:\s+/g, ' – ');
+        const images = [];
+        if (found && found.cover) { try { images.push(await saveCover(found.cover, name, taken)); covers++; } catch (_) {} }
+        const authors = b.authors.length ? b.authors : (found ? found.authors || [] : []);
+        const year = b.year || (found ? found.year || '' : '');
+        const body = [b.description, b.notes ? '## Notater\n\n' + b.notes : ''].filter(Boolean).join('\n\n');
+        const want = M.bookPath(S.booksDir, name, col ? col.name : null);
+        const path = taken.has(want) ? M.freePath(M.dirname(want), M.safeName(name) + '.md', q => taken.has(q)) : want;
+        taken.add(path);
+        await S.store.writeText(path, M.bookText(null, {
+          authors, year, isbn: b.isbn, read: b.read, readDate: b.readDate, collection: col ? col.name : '', images,
+          value: col ? null : b.value, date: col ? '' : b.bought, places: [], body: body ? body + '\n' : '',
+          extra: { Forlag: b.publisher, Sider: b.pages ? Number(b.pages) : '', Serie: b.series, Emner: b.subjects, 'Lagt til': b.added },
+        }));
+        written++;
+      } catch (e) { failed.push(b.title + ': ' + (e.message || e)); }
+    };
+    const list = rows.map(r => r.b);
+    const online = await lookupMany(list, work, I, look);
+    await load();
+    I.running = false;
+    I.done = { title: 'Importerte ' + bookCount(written) + (look ? ', ' + covers + ' med omslag' : '') + '.', lines: [
+      col ? 'Bøkene ligger i samlingen ' + col.name + '.' : 'Bøkene ligger under Bøker, som enkeltbøker.',
+      look && !online ? 'Fikk ikke kontakt med Open Library eller Google Books, så noen bøker mangler omslag. Åpne denne siden igjen når du er på nett og trykk «Hent manglende omslag».' : '',
+      failed.length ? 'Kunne ikke skrive ' + failed.length + ': ' + failed.slice(0, 3).join('; ') : '',
+    ].filter(Boolean) };
+    render();
+  }
+
+  async function runCovers(I, missing) {
+    if (I.running) return;
+    const taken = new Set(S.files.map(f => f.p));
+    let covers = 0, filled = 0;
+    Object.assign(I, { running: true, mode: 'covers', at: 0, of: missing.length, msg: '', collectionUsed: null });
+    render();
+    const work = async (b, found) => {
+      if (!found) return;
+      try {
+        I.msg = b.name;
+        const images = [];
+        if (found.cover) { images.push(await saveCover(found.cover, b.name, taken)); covers++; }
+        const authors = b.authors.length ? b.authors : found.authors || [];
+        const year = b.year || found.year || '';
+        if (!images.length && authors === b.authors && year === b.year) return;
+        const col = b.collection ? S.byPath.get(b.collection) : null;
+        await S.store.writeText(b.path, M.bookText(b, { authors, year, isbn: b.isbn, read: b.read, readDate: b.readDate || '', collection: col ? col.name : (b.collectionLink || ''),
+          images, value: b.value, date: b.date || '', places: b.places, body: b.body }));
+        filled++;
+      } catch (_) {}
+    };
+    const online = await lookupMany(missing, work, I);
+    await load();
+    I.running = false;
+    I.done = { title: covers + ' av ' + missing.length + ' bøker fikk omslag.', lines: [
+      online ? (missing.length - covers ? 'Resten finnes ikke med bilde hos Open Library eller Google Books. Du kan legge til et bilde for hånd på boken.' : '') : 'Fikk ikke kontakt med Open Library eller Google Books. Prøv igjen når du er på nett.',
+    ].filter(Boolean) };
+    render();
+  }
+
   function bookView(b, inPanel) {
     const frag = document.createDocumentFragment();
     const col = b.collection ? S.byPath.get(b.collection) : null;
@@ -1474,7 +1667,9 @@
       h('dt', {}, 'ISBN'), h('dd', { class: 'num', style: b.isbn ? null : 'color:var(--soft)' }, b.isbn || 'Ikke oppgitt'),
       h('dt', {}, 'Samling'), h('dd', {}, col ? h('a', { href: itemHref(col.path) }, col.name) : (b.collectionLink ? b.collectionLink + ' (finnes ikke)' : 'Enkeltbok')),
       !b.collection && b.value !== null ? [h('dt', {}, 'Verdi'), h('dd', {}, M.kr(b.value))] : null,
-      b.date ? [h('dt', {}, 'Anskaffet'), h('dd', {}, M.dateLong(b.date))] : null));
+      b.date ? [h('dt', {}, 'Anskaffet'), h('dd', {}, M.dateLong(b.date))] : null,
+      ...BOOK_EXTRA.map(k => { const v = b.props[k]; const list = Array.isArray(v) ? v.map(String).filter(Boolean) : (v === null || v === undefined || v === '' ? [] : [String(v)]);
+        return list.length ? [h('dt', {}, k), h('dd', {}, k === 'Lagt til' && /^\d{4}-\d\d-\d\d/.test(list[0]) ? M.dateLong(list[0].slice(0, 10)) : list.join(', '))] : null; })));
     if (b.receipts.length) { const box = h('div', { class: 'box' }); for (const r of b.receipts) box.append(fileRow(r)); d.append(box); }
     const body = bodyHtml(b);
     d.append(h('section', { style: 'display:flex;flex-direction:column;gap:8px' }, h('h2', { class: 'sec', style: 'margin:0' }, 'Notater'),

@@ -368,3 +368,21 @@ body:has(.updbar) .toast{bottom:140px}
 .catname{display:flex;align-items:center;gap:10px;flex:1 1 220px;min-width:0;font:600 15px/1.25 var(--serif)}
 .catname input{width:18px;height:18px;flex:none;accent-color:var(--gules)}
 .catrow .select{flex:0 1 220px;height:38px}
+/* Import books from CSV */
+.impage{display:flex;flex-direction:column;gap:14px}
+.impage .hint{font-size:14px;max-width:62ch}
+.impsum{margin:0;font-size:15px}
+.impopts{padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.impopts .row{padding:0;border:0;min-height:36px}
+.impbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;position:sticky;top:0;z-index:2;background:var(--ground);padding:6px 0}
+.improw{justify-content:flex-start;padding:8px 14px;cursor:pointer}
+.improw:last-child{border-bottom:0}
+.improw input{width:18px;height:18px;flex:none;accent-color:var(--gules)}
+.imt{display:flex;flex-direction:column;min-width:0;flex:1}
+.imn{font:600 15px/1.25 var(--serif);overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.imm{font-size:13px;color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.improw .flag{flex:none;font-size:12px;padding:2px 8px;border-radius:999px;border:1px solid var(--rule);color:var(--soft)}
+.improw .flag.read{color:var(--ink)}
+.improw.dup .imn{color:var(--soft)}
+.impmeter{height:6px;border-radius:3px;background:var(--rule2);overflow:hidden}
+.impmeter span{display:block;height:100%;background:var(--gules);transition:width .2s}

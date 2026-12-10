@@ -166,6 +166,8 @@
     opt(K.value, form.value);
     opt(K.date, form.date);
     opt(K.place, form.places && form.places.length ? form.places : null);
+    // Extra fields from an import (Forlag, Sider, Emner, Serie, Lagt til); empty ones are left out.
+    for (const [k, v] of Object.entries(form.extra || {})) if (!(k in ch)) opt(k, v);
     const tags = asList(had[K.tags]).map(String);
     if (!tags.some(t => t.replace(/^#/, '').toLowerCase() === BOOK_TAG.toLowerCase())) tags.push(BOOK_TAG);
     ch[K.tags] = tags;

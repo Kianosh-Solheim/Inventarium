@@ -308,6 +308,7 @@
     return {
       kind: 'memory', files: F, saved,
       ocr: (blob, say) => root.Receipt.browserOcr(blob, say),
+      lookupBook: webBookLookup,
       info() { return { platform: 'memory', vault: 'Testhvelv' }; },
       async pick() { return { ok: true, name: 'Testhvelv' }; },
       async list() { return [...F.entries()].filter(([p]) => !p.startsWith('.trash/')).map(([p, b]) => ({ p, s: b.size, m: 0 })); },

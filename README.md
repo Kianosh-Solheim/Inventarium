@@ -102,6 +102,12 @@ og for enkeltbøker gjerne `Verdi (kr)` og `Anskaffelse`. Bøker i en samling te
 ISBN kan skannes, og med nett hentes tittel, forfatter, år og omslag fra Open Library eller Google Books.
 Ved eksport velger du hvilke bøker i hver samling som skal være med; de vises på en egen side som et rutenett.
 
+## Importer bøker fra CSV
+
+På Bøker-siden: **Importer CSV**. Appen leser eksport fra Libib, Goodreads og StoryGraph, og vanlige regneark med en tittelkolonne (komma, semikolon eller tabulator). Den finner ut hvilke rader som er bøker (Libibs `item_type`, ISBN, eller en forfatterkolonne) og hopper over filmer, musikk og spill. Bøker som allerede finnes (samme ISBN, eller samme tittel og forfatter) er ikke valgt.
+
+Hver bok blir et eget notat i Bøker-mappen, eventuelt i en samling, med Forfatter, Utgitt, ISBN, Lest, Lest dato og Verdi (kr) når filen har dem, pluss Forlag, Sider, Serie, Emner og Lagt til. Beskrivelsen blir teksten i notatet. Når oppslag på nett er slått på, hentes omslag og manglende år og forfatter fra Open Library og Google Books. Bøker som mangler omslag kan hentes senere med **Hent manglende omslag** på samme side. Koden ligger i `js/csv.js`.
+
 ## Les kvittering
 
 *Les kvittering* (på oversikten, og når du legger en kvittering på en eiendel) finner butikk, kjøpsdato,
