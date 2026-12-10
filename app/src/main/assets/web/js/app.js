@@ -45,6 +45,7 @@
     grid: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
     export: '<path d="M12 3v12M7 8l5-5 5 5M5 15v5h14v-5"/>',
     import: '<path d="M12 3v12M7 10l5 5 5-5M5 15v5h14v-5"/>',
+    edit: '<path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/>',
     gear: '<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7 7 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z"/>',
     photo: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="m21 17-5-5-8 7"/>',
     camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
@@ -1654,25 +1655,26 @@
 
   // ------------------------------------------------------------------ a book opened from the shelf
 
-  /** The shelf stays as it is; the book comes out and opens over it: the cover on the left page, the facts on the right. */
+  /** The shelf stays as it is; the book comes out and opens over it: the cover on the left page, the facts on the right,
+      and the description runs on over the next pages, which you turn like in a book. */
   function openSpread(path, holder, order, animate) {
     const b = S.bookByPath.get(path);
     if (!b) { S.spread = null; return; }
+    if (S.spread !== path) S.spreadPage = 0;
     S.spread = path;
     if (window.Shelf) Shelf.pick(path, true);
     const old = holder.querySelector('.spread-ov');
     const ov = spreadView(b, holder, order);
-    if (old) { old.replaceWith(ov); ov.classList.add('turn'); requestAnimationFrame(() => requestAnimationFrame(() => ov.classList.remove('turn'))); }
+    if (old) { old.replaceWith(ov); if (animate !== 'keep') { ov.classList.add('turn'); requestAnimationFrame(() => requestAnimationFrame(() => ov.classList.remove('turn'))); } }
     else {
       holder.append(ov);
       if (animate) { ov.classList.add('wait'); setTimeout(() => ov.classList.remove('wait'), matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 430); }
     }
-    const t = ov.querySelector('.sp-r');
-    if (t) requestAnimationFrame(() => { const body = t.querySelector('.sp-body'); const more = t.querySelector('.sp-more'); if (body && more && body.scrollHeight > body.clientHeight + 4) more.hidden = false; });
+    requestAnimationFrame(() => ov.paginate && ov.paginate());
   }
 
   function closeSpread() {
-    S.spread = null; S.spreadNav = null;
+    S.spread = null; S.spreadNav = null; S.spreadPage = 0;
     if (window.Shelf) Shelf.pick(null);
     const ov = document.querySelector('.spread-ov');
     if (ov) { ov.classList.add('wait'); setTimeout(() => ov.remove(), 180); }
@@ -1681,37 +1683,92 @@
   function spreadView(b, holder, order) {
     const col = b.collection ? S.byPath.get(b.collection) : null;
     const i = order.indexOf(b.path);
-    const step = d => { const n = order[(i + d + order.length) % order.length]; if (n && n !== b.path) openSpread(n, holder, order, false); };
-    S.spreadNav = { prev: () => step(-1), next: () => step(1), close: closeSpread };
+    const toBook = d => { const n = order[(i + d + order.length) % order.length]; if (n && n !== b.path) { S.spreadPage = d < 0 ? -1 : 0; openSpread(n, holder, order, false); } };
     const P = k => { const v = b.props[k]; return Array.isArray(v) ? v.map(String).filter(Boolean).join(', ') : (v === null || v === undefined ? '' : String(v)); };
     const facts = [['Utgitt', b.year], ['Forlag', P('Forlag')], ['Sider', P('Sider')], ['Serie', P('Serie')], ['ISBN', b.isbn], ['Emner', P('Emner')],
       ['Samling', col ? col.name : ''], ['Verdi', !b.collection && b.value !== null ? M.kr(b.value) : ''], ['Lest', b.read && b.readDate ? M.dateLong(b.readDate) : '']].filter(f => f[1]);
     const body = bodyHtml(b);
-    const r = h('div', { class: 'sp-page sp-r' },
+    const narrow = () => matchMedia('(max-width: 999px)').matches;
+
+    // One flow of text, set in page-wide columns; each spread shows two of them (the first spread: the cover and column one).
+    const flow = h('div', { class: 'sp-flow' },
       h('div', { class: 'sp-k' }, (col ? col.name : 'Enkeltbok') + (order.length > 1 ? ', bok ' + (i + 1) + ' av ' + order.length : '')),
       h('h2', { class: 'sp-t', id: 'sp-title' }, b.name),
       b.authors.length ? h('div', { class: 'sp-a' }, b.authors.join(', ')) : null,
+      h('label', { class: 'sp-read' }, h('input', { type: 'checkbox', checked: b.read, onchange: async e => { e.target.nextSibling.textContent = e.target.checked ? 'Lest' : 'Ikke lest'; await saveBookQuick(b, { read: e.target.checked, readDate: e.target.checked ? (b.readDate || new Date().toISOString().slice(0, 10)) : '' }); } }), b.read ? 'Lest' : 'Ikke lest'),
       facts.length ? h('dl', { class: 'sp-dl' }, ...facts.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])) : null,
-      body ? h('div', { class: 'sp-body md', html: body }) : h('p', { class: 'sp-none' }, 'Ingen beskrivelse.'),
-      h('div', { class: 'sp-foot' },
-        h('label', { class: 'sp-read' }, h('input', { type: 'checkbox', checked: b.read, onchange: async e => { e.target.nextSibling.textContent = e.target.checked ? 'Lest' : 'Ikke lest'; await saveBookQuick(b, { read: e.target.checked, readDate: e.target.checked ? (b.readDate || new Date().toISOString().slice(0, 10)) : '' }); } }), b.read ? 'Lest' : 'Ikke lest'),
-        h('button', { class: 'sp-btn sp-more', hidden: true, onclick: e => { const on = r.classList.toggle('full'); e.target.textContent = on ? 'Vis mindre' : 'Les mer'; } }, 'Les mer'),
-        h('a', { class: 'sp-btn primary', href: '#/be/' + b.path.split('/').map(encodeURIComponent).join('/'), onclick: () => { S.spread = null; S.spreadNav = null; } }, 'Rediger')));
-    const left = h('div', { class: 'sp-page sp-l' },
+      body ? h('div', { class: 'sp-body md', html: body }) : h('p', { class: 'sp-none' }, 'Ingen beskrivelse.'));
+    const win = h('div', { class: 'sp-win' }, flow);
+    const cover = h('div', { class: 'sp-coverpage' },
       h('button', { class: 'sp-coverbtn', 'aria-label': 'Vis omslaget', onclick: () => { const imgs = b.images.filter(x => x.path); if (imgs.length) openImages(imgs.map(x => x.path), 0, b.name); } }, bookCover(b, 'bcover sp-cover')),
       h('p', { class: 'sp-cap' }, [P('Forlag'), b.year].filter(Boolean).join(', ')));
-    const book = h('article', { class: 'sp-book', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'sp-title' }, left, h('span', { class: 'sp-gutter', 'aria-hidden': 'true' }), r,
+    const numL = h('span', { class: 'sp-num l' }), numR = h('span', { class: 'sp-num r' }), cont = h('span', { class: 'sp-cont' }, 'Bla om');
+    const book = h('article', { class: 'sp-book', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'sp-title' },
+      h('div', { class: 'sp-page sp-l' }), h('div', { class: 'sp-page sp-r' }), cover, win, h('span', { class: 'sp-gutter', 'aria-hidden': 'true' }), numL, numR, cont,
       h('button', { class: 'sp-x', 'aria-label': 'Legg boken tilbake', onclick: closeSpread }, icon('close', 20)));
-    // a swipe sideways turns to the next book on the shelf
+
+    let cols = 1, spreads = 1, s = 0, W = 0, busy = false;
+    const PAD = 52;
+    function paginate() {
+      if (narrow()) { flow.removeAttribute('style'); spreads = 1; s = 0; show(); return; }
+      W = book.clientWidth / 2;
+      Object.assign(flow.style, { width: (W - 2 * PAD) + 'px', columnWidth: (W - 2 * PAD) + 'px', columnGap: 2 * PAD + 'px' });
+      cols = Math.max(1, Math.round((flow.scrollWidth + 2 * PAD) / W));
+      spreads = 1 + Math.ceil((cols - 1) / 2);
+      s = S.spreadPage < 0 ? spreads - 1 : Math.min(S.spreadPage || 0, spreads - 1);
+      show();
+    }
+    function show() {
+      S.spreadPage = s;
+      if (!narrow()) flow.style.transform = 'translateX(' + (-(2 * s - 1) * W) + 'px)';
+      cover.hidden = s !== 0;
+      book.classList.toggle('first', s === 0);
+      const l = 2 * s - 1, r = 2 * s;           // column numbers shown on the left and right page
+      numL.textContent = s > 0 ? String(l + 1) : '';
+      numR.textContent = spreads > 1 && r < cols ? String(r + 1) : '';
+      cont.hidden = s >= spreads - 1;
+      // the text on a hidden page cannot take focus
+      flow.querySelectorAll('input,a').forEach(el => { el.tabIndex = s === 0 || narrow() ? 0 : -1; });
+    }
+    function turn(d) {
+      const n = s + d;
+      if (n < 0 || n >= spreads || busy) return false;
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) { s = n; show(); return true; }
+      // a blank leaf swings over the gutter; the next pages are there when it lands
+      busy = true;
+      const leaf = h('div', { class: 'sp-leaf ' + (d > 0 ? 'fwd' : 'back') });
+      book.append(leaf);
+      requestAnimationFrame(() => requestAnimationFrame(() => leaf.classList.add('go')));
+      setTimeout(() => { s = n; show(); }, 210);
+      setTimeout(() => { leaf.remove(); busy = false; }, 440);
+      return true;
+    }
+    const forward = () => turn(1) || toBook(1);
+    const backward = () => turn(-1) || toBook(-1);
+    S.spreadNav = { prev: backward, next: forward, close: closeSpread };
+    // a click on the right page turns forward, on the left page back; links, buttons and the cover keep their own clicks
+    book.addEventListener('click', e => {
+      if (narrow() || e.target.closest('a,button,input,label')) return;
+      const r = book.getBoundingClientRect();
+      if (e.clientX > r.left + r.width / 2) turn(1); else turn(-1);
+    });
+    // a swipe sideways turns the page, and past the last page to the next book
     let sx = null;
     book.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') sx = [e.clientX, e.clientY]; });
-    book.addEventListener('pointerup', e => { if (!sx) return; const dx = e.clientX - sx[0], dy = e.clientY - sx[1]; sx = null; if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) step(dx < 0 ? 1 : -1); });
+    book.addEventListener('pointerup', e => { if (!sx) return; const dx = e.clientX - sx[0], dy = e.clientY - sx[1]; sx = null; if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) (dx < 0 ? forward : backward)(); });
+    new ResizeObserver(() => { if (book.isConnected) paginate(); }).observe(book);
     fillImages(book);
-    return h('div', { class: 'spread-ov' },
+    const edit = h('a', { class: 'sp-edit', href: '#/be/' + b.path.split('/').map(encodeURIComponent).join('/'), onclick: () => { S.spread = null; S.spreadNav = null; } }, icon('edit', 17), 'Rediger');
+    const many = order.length > 1;
+    const ov = h('div', { class: 'spread-ov' },
       h('div', { class: 'sp-scrim', onclick: closeSpread }),
-      order.length > 1 ? h('button', { class: 'sp-nav prev', 'aria-label': 'Forrige bok', onclick: () => step(-1) }, icon('back', 22)) : null,
       book,
-      order.length > 1 ? h('button', { class: 'sp-nav next', 'aria-label': 'Neste bok', onclick: () => step(1) }, h('span', { style: 'display:inline-flex;transform:scaleX(-1)' }, icon('back', 22))) : null);
+      h('div', { class: 'sp-bar' },
+        many ? h('button', { class: 'sp-nav', 'aria-label': 'Forrige bok', onclick: () => toBook(-1) }, icon('back', 20)) : null,
+        edit,
+        many ? h('button', { class: 'sp-nav', 'aria-label': 'Neste bok', onclick: () => toBook(1) }, h('span', { style: 'display:inline-flex;transform:scaleX(-1)' }, icon('back', 20))) : null));
+    ov.paginate = paginate;
+    return ov;
   }
 
   function bookView(b, inPanel) {
