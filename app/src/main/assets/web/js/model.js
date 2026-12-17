@@ -11,6 +11,7 @@
     category: 'Kategori', warranty: 'Garanti til', barcode: 'Strekkode', carry: 'Følger med meg', home: 'Fast plass',
     author: 'Forfatter', year: 'Utgitt', isbn: 'ISBN', read: 'Lest', readDate: 'Lest dato', collection: 'Samling',
     how: 'Anskaffet som', newPrice: 'Nypris (kr)', seller: 'Kjøpt fra', originals: 'Original kvittering', giver: 'Gave fra', lapp: 'Lapp',
+    paid: 'Betalt (kr)', origPrice: 'Originalpris',
   };
   /**
    * How a thing came to be owned: bought new (no mark), bought used, or a gift. For a used thing, Verdi (kr) is what
@@ -33,6 +34,8 @@
     return {
       how, newPrice: num(props[K.newPrice]), seller: plainText(props[K.seller]), giver: plainText(props[K.giver]), lapp: plainText(props[K.lapp]),
       originals: fileLinks(props[K.originals], path, idx),
+      // what was paid when it differs from the value (free in a bundle), and the price in the receipt's own currency
+      paid: num(props[K.paid]), origPrice: plainText(props[K.origPrice]),
     };
   }
 
@@ -409,6 +412,8 @@
       if (form.carry && form.home && !form.places.includes(form.home)) ch[K.place] = [form.home, ...form.places];
     }
     if ('collection' in form) opt(K.collection, form.collection ? wikilink(form.collection) : '');
+    if ('paid' in form) ch[K.paid] = form.paid !== null && form.paid !== undefined ? form.paid : (K.paid in had ? null : undefined);
+    if ('origPrice' in form) opt(K.origPrice, form.origPrice);
     ch[K.receipt] = form.receipts.length === 0 ? (K.receipt in had ? undefined : undefined)
       : form.receipts.length === 1 ? wikilink(form.receipts[0]) : form.receipts.map(wikilink);
     if ('how' in form) writeAcquisition(ch, form);

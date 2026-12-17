@@ -403,6 +403,12 @@ class MainActivity : ComponentActivity() {
       io.execute { emit("ocr", runCatching { Ocr.read(this@MainActivity, android.util.Base64.decode(base64, android.util.Base64.DEFAULT)) }.getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "Feil") }) }
     }
 
+    /** Norges Bank's exchange rates around a date. Answers with the "rates" event. */
+    @JavascriptInterface
+    fun exchangeRates(currency: String, date: String) {
+      io.execute { emit("rates", runCatching { ExchangeRates.csv(currency, date) }.getOrElse { JSONObject().put("ok", false).put("error", netError(it)) }) }
+    }
+
     /** Looks an ISBN up online. Answers with the "book" event. */
     @JavascriptInterface
     fun lookupBook(isbn: String) {

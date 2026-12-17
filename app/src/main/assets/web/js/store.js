@@ -68,6 +68,7 @@
       scan: N.scanBarcode ? async () => { const p = wait('barcode'); N.scanBarcode(); return p; } : null,
       async lookup(code) { const p = wait('lookup'); N.lookupBarcode(code); return p; },
       async lookupBook(isbn) { const p = wait('book'); N.lookupBook(isbn); return p; },
+      rates: N.exchangeRates ? async (cur, date) => { const p = wait('rates'); N.exchangeRates(cur, date); return p; } : null,
       takeShared: N.takeShared ? () => JSON.parse(N.takeShared()) : null,
       ocr: N.ocr ? async blob => { const p = wait('ocr'); N.ocr(await blobToBase64(blob)); return p; } : null,
       print: N.printHtml ? (html, title) => { N.printHtml(html, title); } : null,
@@ -200,6 +201,7 @@
       openExternally(path) { this.urlAsync(path).then(u => root.open(u, '_blank')); },
       lookup: webLookup,
       lookupBook: webBookLookup,
+      rates: webRates,
       ocr: (blob, say) => root.Receipt.browserOcr(blob, say),
       backup: { native: false },
     };
@@ -254,6 +256,7 @@
       openExternally(path) { root.open(this.url(path), '_blank'); },
       async lookup(code) { try { return await api('lookup?code=' + encodeURIComponent(code)); } catch (e) { return { ok: false, error: e.message }; } },
       async lookupBook(isbn) { try { return await api('book?isbn=' + encodeURIComponent(isbn)); } catch (e) { return { ok: false, error: e.message }; } },
+      async rates(cur, date) { try { return await api('rates?cur=' + encodeURIComponent(cur) + '&date=' + encodeURIComponent(date)); } catch (e) { return { ok: false, error: e.message }; } },
       // the phone reads the picture, as in the app
       async ocr(blob) { try { return await api('ocr', { method: 'POST', body: blob }); } catch (e) { return { ok: false, error: e.message }; } },
       backup: { native: false },
@@ -278,6 +281,19 @@
   }
 
   /** An ISBN looked up straight from the browser: Open Library, then Google Books. */
+  /** Norges Bank's exchange rates, straight from the browser on the computer. */
+  async function webRates(cur, date) {
+    const end = /^\d{4}-\d{2}-\d{2}$/.test(date || '') ? new Date(date + 'T12:00:00Z') : new Date();
+    const start = new Date(end.getTime() - 10 * 86400000);
+    const d = x => x.toISOString().slice(0, 10);
+    try {
+      const r = await fetch('https://data.norges-bank.no/api/data/EXR/B.' + encodeURIComponent(cur) + '.NOK.SP?format=csv&locale=en&startPeriod=' + d(start) + '&endPeriod=' + d(end));
+      if (r.status === 404) return { ok: true, text: '' };
+      if (!r.ok) return { ok: false, error: 'Norges Bank svarte ' + r.status };
+      return { ok: true, text: await r.text() };
+    } catch (_) { return { ok: false, error: 'Fikk ikke kontakt med Norges Bank' }; }
+  }
+
   async function webBookLookup(isbn) {
     const cover = async url => {
       if (!url) return null;
