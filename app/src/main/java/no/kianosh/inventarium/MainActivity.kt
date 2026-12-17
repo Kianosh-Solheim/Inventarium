@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.provider.MediaStore
 import android.util.Base64
+import android.view.KeyEvent
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
@@ -149,6 +150,10 @@ class MainActivity : ComponentActivity() {
         showFileChooser(callback, params)
     }
     web.addJavascriptInterface(Bridge(), "InvNative")
+    // Keys from a D-pad or a controller go to the page (js/dpad.js moves the focus with them).
+    web.isFocusable = true
+    web.isFocusableInTouchMode = true
+    web.requestFocus()
 
     onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
       override fun handleOnBackPressed() {
@@ -201,6 +206,28 @@ class MainActivity : ComponentActivity() {
     val first = files.getJSONObject(0)
     sharedImage = JSONObject().put("ok", true).put("mime", first.getString("mime")).put("data", first.getString("data")).put("files", files)
     return true
+  }
+
+  /**
+   * A D-pad's middle button and a controller's A button press what has focus, like Enter; B goes back.
+   * The arrows reach the page as they are.
+   */
+  override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    val to = when (event.keyCode) {
+      KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_SELECT -> KeyEvent.KEYCODE_ENTER
+      KeyEvent.KEYCODE_BUTTON_B -> KeyEvent.KEYCODE_BACK
+      else -> null
+    }
+    if (to != null) {
+      if (to == KeyEvent.KEYCODE_BACK) {
+        if (event.action == KeyEvent.ACTION_UP) onBackPressedDispatcher.onBackPressed()
+        return true
+      }
+      if (!web.hasFocus()) web.requestFocus()
+      return web.dispatchKeyEvent(KeyEvent(event.downTime, event.eventTime, event.action, to, event.repeatCount, event.metaState))
+    }
+    if (event.keyCode in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT && !web.hasFocus()) web.requestFocus()
+    return super.dispatchKeyEvent(event)
   }
 
   override fun onNewIntent(intent: Intent) {

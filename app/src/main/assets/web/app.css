@@ -33,6 +33,9 @@ button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 a{color:var(--gules)}
 :focus-visible{outline:2px solid var(--gules);outline-offset:2px}
+/* D-pad and arrow keys (js/dpad.js): a clearer ring, only while keys are in use */
+.dpad :focus{scroll-margin:24px 0 96px;outline:3px solid var(--gules);outline-offset:2px;box-shadow:0 0 0 6px color-mix(in srgb,var(--or) 55%,transparent)}
+.dpad label:has(> input:focus){outline:3px solid var(--gules);outline-offset:2px;border-radius:8px}
 .serif{font-family:var(--serif)}
 .soft{color:var(--soft)}
 .num{font-variant-numeric:lining-nums tabular-nums}
