@@ -8,7 +8,7 @@
   const K = {
     place: 'Plassering', photo: 'Photo', images: 'Bilder', value: 'Verdi (kr)',
     date: 'Anskaffelse', receipt: 'Kvittering/Bankutskrift', tags: 'tags',
-    category: 'Kategori', warranty: 'Garanti til', barcode: 'Strekkode',
+    category: 'Kategori', warranty: 'Garanti til', barcode: 'Strekkode', carry: 'Følger med meg', home: 'Fast plass',
     author: 'Forfatter', year: 'Utgitt', isbn: 'ISBN', read: 'Lest', readDate: 'Lest dato', collection: 'Samling',
   };
   /** Book notes carry this tag instead of Inventarium, so they stay out of the main list. */
@@ -102,6 +102,10 @@
     const doc = FM.parse(text);
     const props = FM.props(doc);
     if (!hasTag(props)) return null;
+    const carry = truthy(props[K.carry]);
+    const home = carry && props[K.home] ? String(asList(props[K.home])[0]).trim() : '';
+    const places = asList(props[K.place]).map(String).filter(Boolean);
+    if (home && !places.includes(home)) places.unshift(home);
     const imgsRaw = asList(props[K.images]).length ? asList(props[K.images]) : asList(props[K.photo]);
     const images = imgsRaw.map(r => ({ link: linkTarget(r), path: idx ? idx.resolve(r, path) : null })).filter(x => x.link);
     const receipts = asList(props[K.receipt]).map(r => ({ link: linkTarget(r), path: idx ? idx.resolve(r, path) : null })).filter(x => x.link);
@@ -109,7 +113,7 @@
       path, name: stem(path), doc, props, body: doc.body,
       value: num(props[K.value]),
       date: isoDate(props[K.date]),
-      places: asList(props[K.place]).map(String).filter(Boolean),
+      places, carry, home,
       category: props[K.category] ? String(asList(props[K.category])[0]).trim() : '',
       warranty: isoDate(props[K.warranty]),
       barcode: props[K.barcode] === null || props[K.barcode] === undefined ? '' : String(props[K.barcode]).trim(),
@@ -293,9 +297,21 @@
     return [...m.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'nb'));
   }
 
+  /**
+   * Where an item is, in words. Things you take with you (Følger med meg, like a laptop between home and the
+   * reading room) say so, and name their fixed place (Fast plass) when they have one; other things list their places.
+   */
+  function placeText(i) {
+    const ps = i.places || [];
+    if (!i.carry) return ps.join(', ');
+    const rest = ps.filter(p => p !== i.home);
+    const parts = [i.home, ...rest].filter(Boolean);
+    return parts.length ? parts.join(', ') + ', følger med meg' : 'Følger med meg';
+  }
+
   function matches(i, q) {
     if (!q) return true;
-    const hay = (i.name + ' ' + i.places.join(' ') + ' ' + (i.category || '') + ' ' + (i.barcode || '') + ' ' + i.body).toLowerCase();
+    const hay = (i.name + ' ' + i.places.join(' ') + (i.carry ? ' følger med meg ' + (i.home || '') : '') + ' ' + (i.category || '') + ' ' + (i.barcode || '') + ' ' + i.body).toLowerCase();
     return q.toLowerCase().split(/\s+/).filter(Boolean).every(w => hay.includes(w));
   }
 
@@ -314,6 +330,12 @@
     if ('category' in form) opt(K.category, form.category);
     if ('warranty' in form) opt(K.warranty, form.warranty);
     if ('barcode' in form) opt(K.barcode, form.barcode);
+    if ('carry' in form) {
+      // only things that follow you around have a fixed place; it is also one of their places, so filters find it
+      ch[K.carry] = form.carry ? true : undefined;
+      ch[K.home] = form.carry && form.home ? form.home : undefined;
+      if (form.carry && form.home && !form.places.includes(form.home)) ch[K.place] = [form.home, ...form.places];
+    }
     ch[K.receipt] = form.receipts.length === 0 ? (K.receipt in had ? undefined : undefined)
       : form.receipts.length === 1 ? wikilink(form.receipts[0]) : form.receipts.map(wikilink);
     const tags = asList(had[K.tags]).map(String);
@@ -407,7 +429,7 @@
     byCategory, byPlace, timeline, qrText, qrPath, toDate,
     K, TAG, basename, dirname, stem, ext, isImage, isPdf, join, linkTarget, wikilink, fileIndex, item,
     itemsFolder, filesFolder, kr, dateLong, dateShort, stamp, safeName, freePath, SORTS, SORT_NAMES,
-    total, places, matches, noteText, num, isoDate, asList,
+    total, places, matches, noteText, num, isoDate, asList, placeText,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Model = api;

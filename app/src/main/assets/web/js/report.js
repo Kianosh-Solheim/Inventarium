@@ -119,7 +119,7 @@ ${M.byPlace(items, rates).length > 1 ? `<table style="max-width:120mm;margin-top
 
     parts.push(`<section class="summary"><h2 class="sec">Oversikt</h2>
 <table><thead><tr><th>Eiendel</th><th>Kategori</th><th>Plassering</th><th>Anskaffet</th><th class="r">Kjøpesum</th><th class="r">Anslått i dag</th><th>Garanti til</th><th>Kvittering</th></tr></thead>
-<tbody>${list.map(i => `<tr><td>${esc(i.name)}</td><td>${esc(i.category || '–')}</td><td>${esc(i.places.join(', ') || '–')}</td><td class="num">${esc(i.date ? M.dateShort(i.date) : '–')}</td><td class="r num">${esc(i.value === null ? '–' : M.kr(i.value, { bare: true, decimals: true }))}</td><td class="r num">${esc(i.value === null ? '–' : M.kr(M.valueAt(i, rates), { bare: true, decimals: true }))}</td><td class="num">${esc(i.warranty ? M.dateShort(i.warranty) : '–')}</td><td>${i.receipts.length ? (i.receipts.every(r => r.path) ? 'Ja' : '<span class="missing">Mangler fil</span>') : '–'}</td></tr>`).join('')}</tbody>
+<tbody>${list.map(i => `<tr><td>${esc(i.name)}</td><td>${esc(i.category || '–')}</td><td>${esc(M.placeText(i) || '–')}</td><td class="num">${esc(i.date ? M.dateShort(i.date) : '–')}</td><td class="r num">${esc(i.value === null ? '–' : M.kr(i.value, { bare: true, decimals: true }))}</td><td class="r num">${esc(i.value === null ? '–' : M.kr(M.valueAt(i, rates), { bare: true, decimals: true }))}</td><td class="num">${esc(i.warranty ? M.dateShort(i.warranty) : '–')}</td><td>${i.receipts.length ? (i.receipts.every(r => r.path) ? 'Ja' : '<span class="missing">Mangler fil</span>') : '–'}</td></tr>`).join('')}</tbody>
 <tfoot><tr><td colspan="4">${items.length} eiendeler</td><td class="r num">${esc(M.kr(total, { bare: true, decimals: true }))}</td><td class="r num">${esc(M.kr(today, { bare: true, decimals: true }))}</td><td colspan="2"></td></tr></tfoot></table>
 <footer>Beløp i kroner.</footer></section>`);
 
@@ -161,7 +161,7 @@ ${M.byPlace(items, rates).length > 1 ? `<table style="max-width:120mm;margin-top
         ['Anslått verdi i dag', i.value === null ? '–' : M.kr(M.valueAt(i, rates), { decimals: true }) + (i.date ? '' : ' (uten dato, ingen verdifall)')],
         ['Anskaffet', i.date ? M.dateLong(i.date) : 'Ikke oppgitt'],
         ['Kategori', i.category || '–'],
-        ['Plassering', i.places.join(', ') || '–'],
+        ['Plassering', M.placeText(i) || '–'],
         ['Garanti til', i.warranty ? M.dateLong(i.warranty) + (wd !== null && wd < 0 ? ' (utløpt)' : '') : '–'],
         ['Strekkode', i.barcode || '–'],
       ];

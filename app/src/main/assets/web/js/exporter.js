@@ -51,7 +51,7 @@
     for (const it of items) {
       const o = {
         name: it.name, value: it.value, valueText: M.kr(it.value), date: it.date || '', dateText: M.dateLong(it.date),
-        places: it.places, images: [], receipts: [], body: ctx.renderBody(it.body),
+        places: it.places, placeText: M.placeText(it), images: [], receipts: [], body: ctx.renderBody(it.body),
       };
       if (ctx.includeFiles) {
         for (const im of it.images) if (im.path) {
@@ -333,7 +333,7 @@ function chips() {
 const SORT = { 'value-desc': (a, b) => (b.value ?? -1) - (a.value ?? -1), 'value-asc': (a, b) => (a.value ?? 1e15) - (b.value ?? 1e15), name: (a, b) => a.name.localeCompare(b.name, 'nb'), 'date-desc': (a, b) => (b.date || '').localeCompare(a.date || '') };
 function shown() {
   const q = S.q.toLowerCase().split(/\\s+/).filter(Boolean);
-  return D.items.filter(i => (!S.place || i.places.includes(S.place)) && q.every(w => (i.name + ' ' + i.places.join(' ')).toLowerCase().includes(w))).sort(SORT[S.sort]);
+  return D.items.filter(i => (!S.place || i.places.includes(S.place)) && q.every(w => (i.name + ' ' + i.places.join(' ') + ' ' + (i.placeText || '')).toLowerCase().includes(w))).sort(SORT[S.sort]);
 }
 function draw() {
   chips();
@@ -372,7 +372,7 @@ function open(i) {
     el('div', { class: 'top' }, el('span', { class: 'muted' }, D.title), el('button', { class: 'close', 'aria-label': 'Lukk', onclick: () => d.close() }, '×')),
     i.images.length ? el('div', { class: 'gal' }, big, i.images.length > 1 ? th : '') : '',
     el('div', { class: 'info' }, el('h2', {}, i.name), el('div', { class: 'val' }, kr(i.value)),
-      el('dl', {}, el('dt', {}, 'Plassering'), el('dd', {}, i.places.join(', ') || '–'), el('dt', {}, 'Anskaffet'), el('dd', {}, i.dateText || 'Ikke oppgitt')),
+      el('dl', {}, el('dt', {}, 'Plassering'), el('dd', {}, i.placeText || i.places.join(', ') || '–'), el('dt', {}, 'Anskaffet'), el('dd', {}, i.dateText || 'Ikke oppgitt')),
       i.receipts.length ? el('div', {}, el('div', { class: 'muted', style: 'font-size:13px;margin-bottom:6px' }, 'Kvittering'), rc) : '',
       i.col !== undefined ? el('button', { class: 'colbtn', onclick: () => { d.close(); location.hash = 'samling-' + i.col; } }, 'Vis bøkene i samlingen (' + COLS[i.col].books.length + ')') : '',
       i.body.trim() ? body : '')));
