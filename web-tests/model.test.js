@@ -265,3 +265,17 @@ test('books carry the same marks and their own receipts', () => {
   assert.equal(M.howOf('gift'), 'gave');
   assert.equal(M.howOf('Ny'), '');
 });
+
+test('Betalt (kr) and Originalpris are written from a receipt and survive an edit', () => {
+  const out = M.noteText(null, { places: ['Fantoft'], images: [], value: 4490, date: '2026-01-03', receipts: ['k.pdf'], body: 'Tekst\n', category: '', warranty: null, barcode: '', paid: 0, origPrice: '$71.34' });
+  const it = M.item('Inventarium/Klokke.md', out, M.fileIndex([]));
+  assert.equal(it.value, 4490);
+  assert.equal(it.paid, 0);
+  assert.equal(it.origPrice, '$71.34');
+  // the item form does not know these fields and leaves them be
+  const again = M.item('Inventarium/Klokke.md', M.noteText(it, { places: ['Fantoft'], images: [], value: 4000, date: it.date, receipts: ['k.pdf'], body: it.body, category: 'Elektronikk' }), M.fileIndex([]));
+  assert.equal(again.paid, 0);
+  assert.equal(again.origPrice, '$71.34');
+  // nothing is written when nothing differs
+  assert.ok(!M.noteText(null, { places: [], images: [], value: 5, date: null, receipts: [], body: '', paid: null, origPrice: '' }).includes('Betalt'));
+});

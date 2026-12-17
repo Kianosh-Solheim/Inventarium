@@ -229,3 +229,27 @@ object Warranty {
 class WarrantyWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
   override fun doWork(): Result = try { Warranty.run(applicationContext); Result.success() } catch (_: Exception) { Result.retry() }
 }
+
+/**
+ * Norges Bank's daily exchange rates for a foreign receipt: the rates of the ten days up to the purchase date,
+ * as Norges Bank's CSV (the web page picks the day). Only the currency and the dates are sent.
+ */
+object ExchangeRates {
+  fun csv(currency: String, date: String): JSONObject {
+    val cur = currency.uppercase(Locale.ROOT)
+    if (!Regex("[A-Z]{3}").matches(cur) || cur == "NOK") return JSONObject().put("ok", false).put("error", "Ukjent valuta")
+    val end = runCatching { LocalDate.parse(date) }.getOrNull() ?: LocalDate.now()
+    val start = end.minusDays(10)
+    val url = "https://data.norges-bank.no/api/data/EXR/B.$cur.NOK.SP?format=csv&locale=en&startPeriod=$start&endPeriod=$end"
+    val con = URL(url).openConnection() as HttpURLConnection
+    con.connectTimeout = 8000; con.readTimeout = 10000
+    con.setRequestProperty("User-Agent", "Inventarium-app/${BuildConfig.VERSION_NAME}")
+    return try {
+      when (val code = con.responseCode) {
+        200 -> JSONObject().put("ok", true).put("text", con.inputStream.bufferedReader().readText())
+        404 -> JSONObject().put("ok", true).put("text", "")
+        else -> JSONObject().put("ok", false).put("error", "Norges Bank svarte $code")
+      }
+    } finally { con.disconnect() }
+  }
+}

@@ -217,7 +217,11 @@
         continue;
       }
       pending = []; closed = false;
-      if (discounts && am.every(a => a.value <= 0) && DISCOUNT.test(head) && !GIFT.test(head)) { discounts.push(am[am.length - 1].value); last = null; continue; }
+      if (discounts && am.every(a => a.value <= 0) && DISCOUNT.test(head) && !GIFT.test(head)) {
+        const label = tidy(head.split(/\s{2,}|\t/).map(x => x.trim()).filter(x => /\p{L}/u.test(x)).join(' '));
+        discounts.push({ value: am[am.length - 1].value, label, after: items.length - 1 });
+        last = null; continue;
+      }
       if (NOT_ITEM.test(head) || LABEL_COLUMN(head) || /\b\d+\s+(item|items|varer|vare|produkter?)\b/i.test(raw)) { last = null; continue; }
       let segs = head.split(/\s{2,}|\t/).map(s => s.trim()).filter(Boolean);
       let qty = 1;
@@ -267,16 +271,59 @@
     const vat = findVat(lines);
     // One thing gets the whole total further down anyway.
     if (total && vat > 0 && items.length > 1) {
-      const net = items.reduce((s, x) => s + x.price * x.qty, 0) + discounts.reduce((s, d) => s + d, 0);
+      const net = items.reduce((s, x) => s + x.price * x.qty, 0) + discounts.reduce((s, d) => s + d.value, 0);
       const base = findBase(lines);
       if (net > 0 && Math.abs(net + vat - total.value) <= 1 && (base === null || Math.abs(base - net) <= 1)) {
         const f = (net + vat) / net;
-        for (const x of items) { x.listPrice = Math.round(x.price * f * 100) / 100; x.price = x.listPrice; }
+        for (const x of items) x.price = Math.round(x.price * f * 100) / 100;
+        for (const d of discounts) d.value = Math.round(d.value * f * 100) / 100;
+      }
+    }
+    // A discount keeps the list price as the value, and says what was paid: a discount line right under a thing
+    // ("Bundle Rabatt" under the watch that came free) belongs to that thing, any other is shared by price.
+    if (items.length > 1 && discounts.length) {
+      const loose = [];
+      for (const d of discounts) {
+        const x = items[d.after];
+        if (x && -d.value <= x.price * x.qty + 0.01) { x.paid = Math.round((x.price * x.qty + d.value) * 100) / 100; x.discount = d.label; }
+        else loose.push(d);
+      }
+      const rest = loose.reduce((s, d) => s + d.value, 0);
+      const gross = items.reduce((s, x) => s + (x.paid !== undefined ? x.paid : x.price * x.qty), 0);
+      if (rest && gross > 0) for (const x of items) {
+        const had = x.paid !== undefined ? x.paid : x.price * x.qty;
+        x.paid = Math.round(had * (1 + rest / gross) * 100) / 100;
+        x.discount = x.discount || loose.map(d => d.label).join(', ');
       }
     }
     // One thing on the receipt: what it cost is what was paid, shipping and tax included.
     if (items.length === 1 && items[0].qty === 1 && total && total.value >= items[0].price * 0.5) { items[0].listPrice = items[0].price; items[0].price = total.value; }
     return { store: findStore(lines), date: findPurchaseDate(lines), order: findOrder(all), currency, total: total ? total.value : null, items, text: all };
+  }
+
+  // ------------------------------------------------------------------ exchange rates
+
+  /**
+   * The rate on [date] (or the last bank day before it) out of Norges Bank's CSV: kroner for one unit.
+   * Returns { rate, date } or null. Rates quoted per 100 units (SEK, DKK, JPY) are divided down.
+   */
+  function rateFrom(csv, date) {
+    const rows = String(csv || '').replace(/\r/g, '').split('\n').filter(l => l.trim());
+    if (rows.length < 2) return null;
+    const sep = rows[0].includes(';') ? ';' : ',';
+    const cells = l => l.split(sep).map(c => c.trim().replace(/^"|"$/g, ''));
+    const head = cells(rows[0]).map(c => c.toUpperCase());
+    const ti = head.indexOf('TIME_PERIOD'), vi = head.indexOf('OBS_VALUE'), mi = head.indexOf('UNIT_MULT');
+    if (ti < 0 || vi < 0) return null;
+    let best = null;
+    for (const l of rows.slice(1)) {
+      const c = cells(l);
+      const d = c[ti], v = Number(String(c[vi]).replace(',', '.'));
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !isFinite(v) || v <= 0) continue;
+      if (date && d > date) continue;
+      if (!best || d > best.date) best = { date: d, rate: v / Math.pow(10, mi >= 0 ? Number(c[mi]) || 0 : 0) };
+    }
+    return best;
   }
 
   // ------------------------------------------------------------------ text out of positioned pieces
@@ -448,6 +495,6 @@
     }
   }
 
-  root.Receipt = { amounts, findDate, parse, rowsFromPieces, categoryFor, matchItem, readFile, browserOcr, browserOcrAvailable, STORES };
+  root.Receipt = { amounts, findDate, parse, rateFrom, rowsFromPieces, categoryFor, matchItem, readFile, browserOcr, browserOcrAvailable, STORES };
   if (typeof module !== 'undefined') module.exports = root.Receipt;
 })(typeof window !== 'undefined' ? window : globalThis);

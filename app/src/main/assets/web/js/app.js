@@ -585,6 +585,8 @@
         : [h('dt', {}, 'Plassering'), h('dd', {}, it.places.join(', ') || '–')],
       h('dt', {}, it.how === 'gave' ? 'Fikk den' : 'Anskaffet'), h('dd', { style: it.date ? null : 'color:var(--soft)' }, it.date ? M.dateLong(it.date) : 'Ikke oppgitt'),
       acqFacts(it),
+      it.paid !== null && it.paid !== undefined && it.paid !== it.value ? [h('dt', {}, 'Betalt'), h('dd', {}, M.kr(it.paid), it.value !== null ? h('span', { class: 'soft' }, ' (verdien er listeprisen)') : null)] : null,
+      it.origPrice ? [h('dt', {}, 'Pris på kvitteringen'), h('dd', { class: 'num' }, it.origPrice)] : null,
       h('dt', {}, 'Kategori'), h('dd', { style: it.category ? null : 'color:var(--soft)' }, it.category || 'Ingen'),
       it.value !== null && !it.parts ? [h('dt', {}, 'Anslått verdi i dag'), h('dd', {}, M.kr(Math.round(today)), h('span', { class: 'soft' }, it.date ? ' (' + M.rateOf(it, S.settings.rates) + ' % i året)' : ' (uten dato)'))] : null,
       it.warranty ? [h('dt', {}, 'Garanti til'), h('dd', { class: wd !== null && wd >= 0 && wd <= (S.settings.warnDays || 60) ? 'warnText' : null }, M.dateLong(it.warranty), h('span', { class: 'soft' }, wd < 0 ? ' (utløpt)' : ' (' + whenText(wd) + ')'))] : null,
@@ -1242,7 +1244,7 @@
     const match = RC.matchItem(x.name, S.items, 0.6);
     return {
       on: true, name: M.safeName(x.name), qty: x.qty || 1, currency: x.currency || p.currency, price: x.price,
-      value: nok ? valueText(x.price * (x.qty || 1)) : '',
+      value: nok ? valueText(x.price * (x.qty || 1)) : '', paid: x.paid !== undefined ? x.paid : null, discount: x.discount || '', rate: null, suggested: null,
       category: RC.categoryFor(x.name, S.items), match: match ? match.item : null, useMatch: !!match,
     };
   }
@@ -1255,6 +1257,34 @@
     S.rc.parsed = p; S.rc.status = 'done'; S.rc.date = p.date || '';
     S.rc.rows = p.items.map(x => receiptRow(p, x));
     if (skip !== undefined && S.rc.rows[skip]) S.rc.rows[skip].on = false;
+    fillRates(S.rc);
+  }
+
+  /**
+   * A receipt in another currency: suggests the value in kroner with Norges Bank's rate on the purchase date
+   * (online, can be turned off with the other lookups). A value the person typed is left alone.
+   */
+  async function fillRates(rc) {
+    const curs = [...new Set(rc.rows.filter(r => r.currency && r.currency !== 'NOK' && r.price !== null).map(r => r.currency))];
+    rc.rateMsg = '';
+    if (!curs.length || S.settings.lookup === false || !S.store.rates) return;
+    const now = new Date(), date = rc.date || [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-');
+    rc.rateMsg = 'Henter valutakurs fra Norges Bank …';
+    for (const cur of curs) {
+      let got = null, error = '';
+      try {
+        const r = await S.store.rates(cur, date);
+        if (r && r.ok) got = RC.rateFrom(r.text, date); else error = (r && r.error) || 'Fant ingen kurs';
+      } catch (e) { error = e.message || String(e); }
+      if (S.rc !== rc) return;
+      for (const row of rc.rows.filter(r => r.currency === cur)) {
+        if (!got) { row.rate = null; continue; }
+        row.rate = { rate: got.rate, date: got.date, cur };
+        if (row.value === '' || row.value === row.suggested) { row.value = valueText(Math.round(row.price * row.qty * got.rate)); row.suggested = row.value; }
+      }
+      rc.rateMsg = got ? '' : 'Fant ingen kurs for ' + cur + (error ? ' (' + error + ')' : '') + '. Skriv inn beløpet i kroner selv.';
+    }
+    if (route().kind === 'kvittering') render();
   }
   async function readInto(rc) {
     try { const p = await readReceipt(rc.blob, rc.name, t => { rc.msg = t; if (S.rc === rc && route().kind === 'kvittering') render(); }); if (S.rc === rc) setParsed(p); }
@@ -1292,7 +1322,7 @@
     page.append(h('div', { class: 'box' },
       h('div', { class: 'row' }, h('span', {}, 'Fil'), h('span', { class: 'v' }, rc.name)),
       h('div', { class: 'row' }, h('span', {}, 'Butikk'), h('span', { class: 'v' }, p.store || 'Ikke funnet')),
-      h('label', { class: 'row' }, h('span', {}, 'Kjøpsdato'), h('input', { type: 'date', class: 'input', style: 'height:36px;width:auto', value: rc.date, onchange: e => { rc.date = e.target.value; } })),
+      h('label', { class: 'row' }, h('span', {}, 'Kjøpsdato'), h('input', { type: 'date', class: 'input', style: 'height:36px;width:auto', value: rc.date, onchange: e => { rc.date = e.target.value; fillRates(rc); } })),
       p.order ? h('div', { class: 'row' }, h('span', {}, 'Ordre- eller fakturanummer'), h('span', { class: 'v num' }, p.order)) : null,
       p.total !== null ? h('div', { class: 'row' }, h('span', {}, 'Totalt'), h('span', { class: 'v num' }, money(p.total, p.currency))) : null));
 
@@ -1313,7 +1343,10 @@
           h('label', { class: 'f' }, 'Verdi (kr)', h('input', { class: 'input num', inputmode: 'decimal', value: row.value, placeholder: foreign ? curText(row.price * row.qty, row.currency) + ' i kr' : '0', oninput: e => { row.value = e.target.value; } })),
           h('label', { class: 'f' }, 'Kategori', h('input', { class: 'input', list: 'rccats', value: row.category, placeholder: 'Velg eller skriv', oninput: e => { row.category = e.target.value.trim(); } }))),
         row.qty > 1 ? h('p', { class: 'hint' }, row.qty + ' stykk à ' + curText(row.price, row.currency) + '. Verdien gjelder alle.') : null,
-        foreign ? h('p', { class: 'hint' }, 'Kvitteringen er i ' + row.currency + '. Skriv inn hva det kostet i kroner, for eksempel fra kontoutskriften.') : null,
+        foreign ? h('p', { class: 'hint' }, row.rate
+          ? curText(row.price * row.qty, row.currency) + ' omregnet med Norges Banks kurs ' + M.dateLong(row.rate.date) + ': ' + String(Math.round(row.rate.rate * 10000) / 10000).replace('.', ',') + ' kr per ' + row.rate.cur + '. Rett gjerne til beløpet på kontoutskriften.'
+          : rc.rateMsg || 'Kvitteringen er i ' + row.currency + '. Skriv inn hva det kostet i kroner, for eksempel fra kontoutskriften.') : null,
+        row.paid !== null && Math.abs(row.paid - row.price * row.qty) > 0.005 ? h('p', { class: 'hint' }, 'Betalt ' + money(row.paid, row.currency) + (row.discount ? ' etter «' + row.discount + '»' : '') + '. Verdien er listeprisen, og det du betalte lagres for seg.') : null,
         row.match ? h('div', { class: 'seg rcmatch', role: 'radiogroup', 'aria-label': 'Ny eller eksisterende' },
           h('button', { type: 'button', role: 'radio', 'aria-checked': String(row.useMatch), 'aria-pressed': String(row.useMatch), onclick: () => { row.useMatch = true; rerender(); } }, 'Legg kvitteringen til «' + row.match.name + '»'),
           h('button', { type: 'button', role: 'radio', 'aria-checked': String(!row.useMatch), 'aria-pressed': String(!row.useMatch), onclick: () => { row.useMatch = false; rerender(); } }, 'Ny eiendel')) : null));
@@ -1377,8 +1410,17 @@
         const name = M.safeName(r.name);
         const path = M.freePath(S.itemsDir, name + '.md', isTaken);
         taken.add(path);
-        const body = [about ? about + '.' : '', r.qty > 1 ? 'Antall: ' + r.qty + '.' : ''].filter(Boolean).join(' ');
-        const text = M.noteText(null, { places: rc.place ? [rc.place] : [], images: [], value, date: rc.date || null, receipts: [link], body: body ? body + '\n' : '', category: r.category, warranty: null, barcode: '' });
+        const foreign = r.currency && r.currency !== 'NOK' && r.price !== null;
+        const listed = r.price !== null ? r.price * r.qty : null;
+        const converted = foreign && r.rate && r.value === r.suggested;
+        // what was paid, when a discount made it differ from the list price; in kroner, converted like the value
+        const differs = r.paid !== null && listed !== null && Math.abs(r.paid - listed) > 0.005;
+        const paid = !differs ? null : !foreign ? r.paid : r.rate ? Math.round(r.paid * r.rate.rate) : null;
+        const body = [about ? about + '.' : '', r.qty > 1 ? 'Antall: ' + r.qty + '.' : '',
+          foreign ? 'Pris på kvitteringen: ' + curText(listed, r.currency) + '.' + (converted ? ' Verdien er omregnet med Norges Banks kurs ' + M.dateLong(r.rate.date) + ' (' + String(Math.round(r.rate.rate * 10000) / 10000).replace('.', ',') + ' kr per ' + r.rate.cur + ').' : '') : '',
+          differs ? 'Betalt ' + money(r.paid, r.currency) + (r.discount ? ' etter «' + r.discount + '»' : '') + '. Verdien er listeprisen.' : ''].filter(Boolean).join(' ');
+        const text = M.noteText(null, { places: rc.place ? [rc.place] : [], images: [], value, date: rc.date || null, receipts: [link], body: body ? body + '\n' : '', category: r.category, warranty: null, barcode: '',
+          paid, origPrice: foreign ? curText(listed, r.currency) : '' });
         await S.store.writeText(path, text);
         first = first || path;
       }
@@ -2327,10 +2369,10 @@
     page.append(h('h2', { class: 'sec' }, 'Garantier og strekkoder'), h('div', { class: 'box' },
       h('label', { class: 'row' }, h('span', {}, 'Varsle før garantien går ut'), h('select', { style: 'border:0;background:transparent;color:var(--soft);font-size:14px', onchange: async e => { S.settings.warnDays = Number(e.target.value); await saveSettings(); render(); } },
         [[0, 'Aldri'], [14, '14 dager'], [30, '30 dager'], [60, '60 dager'], [90, '90 dager']].map(([v, t]) => h('option', { value: v, selected: (S.settings.warnDays ?? 60) === v }, t)))),
-      h('div', { class: 'row' }, h('span', {}, 'Slå opp navn fra strekkode på nett'),
+      h('div', { class: 'row' }, h('span', {}, 'Oppslag på nett (strekkoder, bøker, valutakurs)'),
         h('div', { class: 'seg', role: 'radiogroup' }, [[true, 'På'], [false, 'Av']].map(([v, t]) => h('button', { role: 'radio', 'aria-checked': String((S.settings.lookup !== false) === v), 'aria-pressed': String((S.settings.lookup !== false) === v), onclick: async () => { S.settings.lookup = v; await saveSettings(); render(); } }, t))))));
     page.append(h('p', { class: 'hint' }, (S.store.kind === 'android' ? 'Telefonen varsler også når garantien nærmer seg, og igjen en uke før. ' : '') +
-      'Strekkodeoppslaget sender bare koden til UPCitemdb (100 oppslag om dagen, uten konto), og ellers til Open Products Facts. Dekningen er best for kjente merker innen elektronikk.'));
+      'Strekkodeoppslaget sender bare koden til UPCitemdb (100 oppslag om dagen, uten konto), og ellers til Open Products Facts. Dekningen er best for kjente merker innen elektronikk. For kvitteringer i utenlandsk valuta hentes Norges Banks kurs på kjøpsdatoen; bare valutaen og datoen sendes.'));
 
     page.append(h('h2', { class: 'sec' }, 'Backup'));
     const B = S.store.backup;

@@ -189,3 +189,30 @@ test('an American order page reads dollars', () => {
   assert.strictEqual(r.total, 62.5);
   assert.deepStrictEqual(r.items.map(i => [i.name, i.price, i.listPrice]), [['Small bronze figurine of an owl', 62.5, 40]]);
 });
+
+test('a thing that came free with a bundle keeps its list price and says what was paid', () => {
+  const r = R.parse([
+    'Nummer  Beskrivelse  Antall  Pris  Beløp',
+    '1000001  Example phone  1  8 000,00  8 000,00',
+    '1000002  Example watch  1  2 000,00  2 000,00',
+    '000019  Bundle Rabatt  1  -2 000,00  -2 000,00',
+    'Momsgrunnlag  8 000,00',
+    'Momsbeløp (25%)  2 000,00',
+    'Total beløp (NOK)  10 000,00',
+  ].join('\n'));
+  assert.deepStrictEqual(r.items.map(i => [i.name, i.price, i.paid]), [['Example phone', 10000, undefined], ['Example watch', 2500, 0]]);
+  assert.strictEqual(r.items[1].discount, 'Bundle Rabatt');
+});
+
+test("Norges Bank's rates: the purchase day or the bank day before, per one unit", () => {
+  const csv = [
+    'FREQ;Frequency;BASE_CUR;Base Currency;QUOTE_CUR;Quote Currency;TENOR;Tenor;DECIMALS;CALCULATED;UNIT_MULT;Unit Multiplier;COLLECTION;Collection Indicator;TIME_PERIOD;OBS_VALUE',
+    'B;Business;USD;US dollar;NOK;Norwegian krone;SP;Spot;4;false;0;Units;C;ECB concertation time 14:15 CET;2023-02-16;10.2001',
+    'B;Business;USD;US dollar;NOK;Norwegian krone;SP;Spot;4;false;0;Units;C;ECB concertation time 14:15 CET;2023-02-17;10.3000',
+  ].join('\n');
+  assert.deepStrictEqual(R.rateFrom(csv, '2023-02-18'), { date: '2023-02-17', rate: 10.3 });
+  assert.deepStrictEqual(R.rateFrom(csv, '2023-02-16'), { date: '2023-02-16', rate: 10.2001 });
+  const sek = 'TIME_PERIOD,OBS_VALUE,UNIT_MULT\n2026-01-02,"95.50",2\n';
+  assert.deepStrictEqual(R.rateFrom(sek, '2026-01-03'), { date: '2026-01-02', rate: 0.955 });
+  assert.strictEqual(R.rateFrom('', '2026-01-03'), null);
+});

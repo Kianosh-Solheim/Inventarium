@@ -173,10 +173,13 @@ ${M.byPlace(counts, rates).length > 1 ? `<table style="max-width:120mm;margin-to
       }
       const wd = M.warrantyDays(i);
       const pv = valueOf(i);
+      const paidOther = x => x.paid !== null && x.paid !== undefined && x.paid !== x.value;
       const facts = [
         parentOf(i) ? ['Del av samling', parentOf(i).name + (covered(i) ? ' (prisen gjelder hele samlingen)' : '')] : null,
         partsOf(i).length ? ['Inneholder', partsOf(i).map(p => p.name + (p.value !== null ? ' (' + M.kr(p.value) + ')' : '')).join(', ')] : null,
-        [i.how === 'brukt' ? 'Kjøpesum (brukt)' : i.how === 'gave' ? 'Verdi (gave)' : 'Kjøpesum', pv === null ? 'Ikke oppgitt' : M.kr(pv, { decimals: true }) + (i.parts && i.value === null ? ' (summen av delene)' : '')],
+        [i.how === 'brukt' ? 'Kjøpesum (brukt)' : i.how === 'gave' ? 'Verdi (gave)' : paidOther(i) ? 'Verdi (listepris)' : 'Kjøpesum', pv === null ? 'Ikke oppgitt' : M.kr(pv, { decimals: true }) + (i.parts && i.value === null ? ' (summen av delene)' : '')],
+        ...(paidOther(i) ? [['Betalt', M.kr(i.paid, { decimals: true })]] : []),
+        ...(i.origPrice ? [['Pris på kvitteringen', i.origPrice]] : []),
         ...(i.how ? [['Anskaffet som', M.HOW_NAMES[i.how]]] : []),
         ...(i.how && i.newPrice !== null && i.newPrice !== undefined ? [['Nypris', M.kr(i.newPrice, { decimals: true })]] : []),
         ...(i.how === 'brukt' && i.seller ? [['Kjøpt fra', i.seller]] : []),
