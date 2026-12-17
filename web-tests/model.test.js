@@ -309,3 +309,35 @@ test('complaint period: 5 years for things meant to last, 2 for the rest, none f
   assert.strictEqual(M.autoWarranty({ date: '2026-11-02', category: 'Møbler', warranty: '2027-01-01' }), null);
   assert.strictEqual(M.autoWarranty({ date: null, category: 'Møbler' }), null);
 });
+
+test('history: read from and written back to the note body under "## Historikk"', () => {
+  const body = 'Serienummer 123.\n\n## Historikk\n\n- 2025-03-01 – 2025-03-20: På reparasjon hos Elkjøp\n- 17.3.2026 - nå: Lånt ut til Ola\n- 2024: Flyttet\n- Uten dato\n\n## Annet\n\nMer tekst.\n';
+  const r = M.splitHistory(body);
+  assert.equal(r.notes, 'Serienummer 123.\n\n## Annet\n\nMer tekst.\n');
+  assert.deepEqual(r.history, [
+    { from: '2025-03-01', to: '2025-03-20', text: 'På reparasjon hos Elkjøp' },
+    { from: '2026-03-17', to: M.NOW, text: 'Lånt ut til Ola' },
+    { from: '2024', to: '', text: 'Flyttet' },
+    { from: '', to: '', text: 'Uten dato' },
+  ]);
+  const out = M.joinHistory(r.notes, r.history);
+  assert.match(out, /## Historikk\n\n- 2024: Flyttet\n- 2025-03-01 – 2025-03-20: På reparasjon hos Elkjøp\n- 2026-03-17 – nå: Lånt ut til Ola\n- Uten dato\n$/);
+  assert.deepEqual(M.splitHistory(out).history.map(e => e.text), ['Flyttet', 'På reparasjon hos Elkjøp', 'Lånt ut til Ola', 'Uten dato']);
+  assert.equal(M.joinHistory('Bare notater.\n', []), 'Bare notater.\n');
+  assert.equal(M.joinHistory('', [{ from: '2026-01-02', to: '', text: 'Service' }]), '## Historikk\n\n- 2026-01-02: Service\n');
+  assert.equal(M.historyWhen({ from: '2025-03-01', to: '2025-03-20' }), '1. mars 2025 – 20. mars 2025');
+  assert.equal(M.historyWhen({ from: '2026-11-02', to: M.NOW }), 'Fra 2. november 2026, pågår');
+  assert.equal(M.historyWhen({ from: '2025-03', to: '' }), 'Mars 2025');
+});
+
+test('history: items and books carry it, and saving keeps the front matter', () => {
+  const text = '---\nVerdi (kr): 100\ntags:\n  - Inventarium\n---\nNotat.\n\n## Historikk\n\n- 2026-01-01: Service\n';
+  const it = M.item('Inventarium/Ting.md', text, null);
+  assert.equal(it.notes, 'Notat.\n');
+  assert.equal(it.history.length, 1);
+  assert.equal(FM.stringify(it.doc, {}, M.joinHistory(it.notes, [...it.history, { from: '2026-02-01', to: M.NOW, text: 'Lånt ut' }])),
+    '---\nVerdi (kr): 100\ntags:\n  - Inventarium\n---\nNotat.\n\n## Historikk\n\n- 2026-01-01: Service\n- 2026-02-01 – nå: Lånt ut\n');
+  const b = M.book('Bøker/B.md', '---\ntags: [Bok]\n---\n## Historikk\n- 2025-05-05: Lånt ut\n', null);
+  assert.equal(b.history[0].text, 'Lånt ut');
+  assert.equal(b.notes, '');
+});

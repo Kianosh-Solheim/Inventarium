@@ -69,6 +69,96 @@
     return Math.round((toDate(i.lentDue) - (at || todayDate())) / DAY);
   }
 
+  // ------------------------------------------------------------------ history
+
+  /**
+   * A thing's history lives in its note, under a "## Historikk" heading: one list line per event, with a date, or a
+   * span of dates, and what happened. "nå" as the end means it is still going on. Readable and editable in Obsidian:
+   *
+   *   ## Historikk
+   *
+   *   - 2025-03-01 – 2025-03-20: På reparasjon hos Elkjøp (ny skjerm)
+   *   - 2026-11-02 – nå: Lånt ut til Ola
+   *   - 2024-06-12: Flyttet til Fantoft
+   */
+  const HISTORY = 'Historikk';
+  const NOW = 'nå';
+  const HIST_HEAD = /^(#{1,6})[ \t]+historikk[ \t]*#*[ \t]*$/i;
+  const DATE = String.raw`\d{4}(?:-\d{1,2}(?:-\d{1,2})?)?|\d{1,2}\.\d{1,2}\.\d{2,4}`;
+  const HIST_LINE = new RegExp(String.raw`^(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(?:\*\*)?(${DATE})(?:\s*(?:–|—|-|til)\s*(${DATE}|nå|na|pågår|now|\.\.\.|…))?(?:\*\*)?\s*(?::|–|—|-)?\s*(.*)$`, 'i');
+  const LIST = /^(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(.*)$/;
+
+  /** "17.3.2025" → "2025-03-17", "2025-3" → "2025-03"; other forms are kept as they are. */
+  function histDate(s) {
+    const t = String(s || '').trim();
+    let m = /^(\d{1,2})\.(\d{1,2})\.(\d{2,4})$/.exec(t);
+    if (m) { const y = m[3].length === 2 ? '20' + m[3] : m[3]; return y + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0'); }
+    m = /^(\d{4})(?:-(\d{1,2}))?(?:-(\d{1,2}))?$/.exec(t);
+    if (m) return m[1] + (m[2] ? '-' + m[2].padStart(2, '0') : '') + (m[3] ? '-' + m[3].padStart(2, '0') : '');
+    return t;
+  }
+
+  /**
+   * Splits a note body into its notes and its history: { notes, history: [{ from, to, text }] }. [to] is '' for a
+   * single day and NOW for something still going on. The notes are the body with the history section taken out.
+   */
+  function splitHistory(body) {
+    const lines = String(body || '').split(/\r?\n/);
+    let start = -1, level = 0;
+    for (let k = 0; k < lines.length; k++) { const m = HIST_HEAD.exec(lines[k]); if (m) { start = k; level = m[1].length; break; } }
+    if (start < 0) return { notes: String(body || ''), history: [] };
+    let end = lines.length;
+    for (let k = start + 1; k < lines.length; k++) { const m = /^(#{1,6})\s/.exec(lines[k]); if (m && m[1].length <= level) { end = k; break; } }
+    const history = [];
+    for (const raw of lines.slice(start + 1, end)) {
+      const line = raw.trim();
+      if (!line) continue;
+      const m = HIST_LINE.exec(line);
+      if (m) {
+        const to = m[2] ? (/^(nå|na|pågår|now|\.\.\.|…)$/i.test(m[2]) ? NOW : histDate(m[2])) : '';
+        history.push({ from: histDate(m[1]), to, text: m[3].trim() });
+      } else if (LIST.test(line)) history.push({ from: '', to: '', text: LIST.exec(line)[1].trim() });
+      else if (history.length && /^\s/.test(raw)) history[history.length - 1].text += ' ' + line;   // a wrapped line
+      else history.push({ from: '', to: '', text: line });
+    }
+    const before = lines.slice(0, start).join('\n').replace(/\s+$/, '');
+    const after = lines.slice(end).join('\n').replace(/^\s+/, '').replace(/\s+$/, '');
+    const notes = [before, after].filter(Boolean).join('\n\n');
+    return { notes: notes ? notes + '\n' : '', history };
+  }
+
+  /** History in time order: dated events oldest first, undated ones last, each as it was written otherwise. */
+  function sortHistory(list) {
+    return list.map((e, k) => [e, k]).sort(([a, i], [b, j]) => (a.from ? 0 : 1) - (b.from ? 0 : 1) || (a.from || '').localeCompare(b.from || '') || i - j).map(([e]) => e);
+  }
+
+  /** One event as its Markdown line. */
+  function historyLine(e) {
+    const text = String(e.text || '').replace(/\s*\n\s*/g, ' ').trim();
+    const from = histDate(e.from);
+    if (!from) return '- ' + text;
+    const to = e.to === NOW ? NOW : histDate(e.to);
+    return '- ' + from + (to && to !== from ? ' – ' + to : '') + (text ? ': ' + text : '');
+  }
+
+  /** The body with [history] written as its "## Historikk" section, after the notes; no section when it is empty. */
+  function joinHistory(notes, history) {
+    const list = sortHistory((history || []).filter(e => (e.from || '').trim() || (e.text || '').trim()));
+    const n = String(notes || '').replace(/\s+$/, '');
+    if (!list.length) return n ? n + '\n' : '';
+    return (n ? n + '\n\n' : '') + '## ' + HISTORY + '\n\n' + list.map(historyLine).join('\n') + '\n';
+  }
+
+  /** "1. mars 2025 – 20. mars 2025", "Fra 2. november 2026, pågår", "Mars 2025". */
+  function historyWhen(e) {
+    const one = d => /^\d{4}-\d{2}-\d{2}$/.test(d) ? dateLong(d) : /^\d{4}-\d{2}$/.test(d) ? MONTHS[Number(d.slice(5)) - 1] + ' ' + d.slice(0, 4) : d;
+    if (!e.from) return '';
+    if (e.to === NOW) return 'Fra ' + one(e.from) + ', pågår';
+    if (e.to && e.to !== e.from) return one(e.from) + ' – ' + one(e.to);
+    const s = one(e.from);
+    return s.charAt(0).toUpperCase() + s.slice(1);
+  }
+
   /** Book notes carry this tag instead of Inventarium, so they stay out of the main list. */
   const BOOK_TAG = 'Bok';
 
@@ -170,7 +260,7 @@
     const colLink = props[K.collection] ? linkTarget(asList(props[K.collection])[0]) : '';
     const col = colLink && idx ? idx.resolve(colLink, path) : null;
     return {
-      path, name: stem(path), doc, props, body: doc.body,
+      path, name: stem(path), doc, props, body: doc.body, ...splitHistory(doc.body),
       // The collection this item is a part of (a painting in its frame, a set): the link, and the note it finds.
       collectionLink: colLink, collection: col && col !== path ? col : null,
       value: num(props[K.value]),
@@ -218,7 +308,7 @@
     const colLink = props[K.collection] ? linkTarget(asList(props[K.collection])[0]) : '';
     const y = props[K.year] === null || props[K.year] === undefined ? '' : String(props[K.year]).trim();
     return {
-      kind: 'book', path, name: stem(path), doc, props, body: doc.body,
+      kind: 'book', path, name: stem(path), doc, props, body: doc.body, ...splitHistory(doc.body),
       authors: asList(props[K.author]).map(a => linkTarget(a) || String(a)).map(s => s.trim()).filter(Boolean),
       year: /^\d{4}/.test(y) ? y.slice(0, 4) : y,
       isbn: props[K.isbn] === null || props[K.isbn] === undefined ? '' : String(props[K.isbn]).replace(/[^0-9Xx]/g, '').toUpperCase(),
@@ -558,6 +648,7 @@
 
   const api = {
     HOW, HOW_NAMES, howOf, acquisition, saved,
+    HISTORY, NOW, splitHistory, joinHistory, sortHistory, historyLine, historyWhen, histDate,
     BOOK_TAG, book, bookText, counted, groupValue, partPath, bookPath, BOOK_SORTS, bookMatches, isbn13, lastName,
     CATEGORIES, DEFAULT_RATES, FALLBACK_RATE, rateOf, valueAt, totalToday, warrantyDays, warrantySoon, addYears,
     byCategory, byPlace, timeline, qrText, qrPath, toDate,

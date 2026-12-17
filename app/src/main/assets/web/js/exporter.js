@@ -39,6 +39,9 @@
 
   // ------------------------------------------------------------------ interactive web page
 
+  /** A thing's history for the page: when (in words), what, and whether it is still going on; oldest first. */
+  const histData = it => M.sortHistory(it.history || []).map(e => ({ when: M.historyWhen(e), text: e.text, now: e.to === M.NOW }));
+
   /**
    * [ctx]: { store, items, settings, logoBlob, includeFiles, renderBody(md) → html, onProgress(done, total) }
    */
@@ -51,7 +54,7 @@
     for (const it of items) {
       const o = {
         name: it.name, value: it.value, valueText: M.kr(it.value), date: it.date || '', dateText: M.dateLong(it.date),
-        places: it.places, placeText: M.placeText(it), images: [], receipts: [], originals: [], body: ctx.renderBody(it.body),
+        places: it.places, placeText: M.placeText(it), images: [], receipts: [], originals: [], body: ctx.renderBody(it.notes !== undefined ? it.notes : it.body), history: histData(it),
         how: it.how ? M.HOW_NAMES[it.how] : '', newPriceText: it.newPrice !== null && it.newPrice !== undefined ? M.kr(it.newPrice) : '',
         seller: it.seller || '', giver: it.giver || '', lapp: it.lapp || '', used: it.how === 'brukt',
         paidText: it.paid !== null && it.paid !== undefined && it.paid !== it.value ? M.kr(it.paid) : '', origPrice: it.origPrice || '',
@@ -91,7 +94,7 @@
     const bookData = async b => ({
       title: b.name, authors: b.authors, year: b.year || '', isbn: b.isbn || '', read: !!b.read, value: b.collection ? null : b.value,
       cover: ctx.includeFiles && b.images.find(x => x.path) ? await store.readBlob(b.images.find(x => x.path).path).then(x => shrink(x, 500)).catch(() => null) : null,
-      body: ctx.renderBody(b.body),
+      body: ctx.renderBody(b.notes !== undefined ? b.notes : b.body), history: histData(b),
     });
     for (const g of ctx.bookGroups || []) {
       if (!g.books.length) continue;
@@ -292,6 +295,15 @@ dt{color:var(--soft)}dd{margin:0}
 .lapp blockquote{margin:0;font-style:italic;font-size:18px;line-height:1.4;white-space:pre-wrap;font-family:'EB Garamond',Georgia,serif}
 .lapp figcaption{margin-top:6px;font-size:13px;text-align:right;color:#6B5E3A}
 .body{font:18px/1.5 'EB Garamond',Georgia,serif}
+.tl{list-style:none;margin:0;padding:0}
+.tl li{position:relative;padding:0 0 12px 22px}
+.tl li::before{content:'';position:absolute;left:4px;top:6px;bottom:-4px;width:2px;background:var(--rule,#D9DDDB)}
+.tl li:last-child::before{display:none}
+.tl li::after{content:'';position:absolute;left:0;top:4px;width:6px;height:6px;border-radius:50%;background:#fff;border:2px solid #A8202B}
+.tl li.now::after{background:#A8202B}
+.tl .w{font-size:13px;font-weight:600}
+.tl .w b{margin-left:6px;font-size:11px;padding:1px 7px;border-radius:9px;background:#F8E7E6;color:#A8202B}
+.tl .t{font:17px/1.35 'EB Garamond',Georgia,serif}
 .body img{max-width:100%}
 iframe.pdf{width:100%;height:70vh;border:1px solid var(--rule);border-radius:10px}
 .foot{margin-top:40px;color:var(--soft);font-size:12px;text-align:center}
@@ -444,6 +456,7 @@ function open(i) {
       i.originals && i.originals.length ? el('div', {}, el('div', { class: 'muted', style: 'font-size:13px;margin-bottom:6px' }, 'Original kvittering (fra første eier)'), files(i.originals)) : '',
       i.parts ? el('div', {}, el('div', { class: 'muted', style: 'font-size:13px;margin-bottom:6px' }, 'Inneholder'), el('div', { class: 'grid parts' }, i.parts.map(n => card(D.items[n], true)))) : '',
       i.col !== undefined ? el('button', { class: 'colbtn', onclick: () => { closeDlg(); location.hash = 'samling-' + i.col; } }, 'Vis bøkene i samlingen (' + COLS[i.col].books.length + ')') : '',
+      hist(i.history),
       i.body.trim() ? body : '')));
   if (pics.length) show(0);
   showDlg();
@@ -456,6 +469,11 @@ if (COLS.length) {
     el('span', { class: 'stack' }, c.books.slice(0, 3).map(b => b.cover ? el('span', { style: 'background:#fff center/cover url(' + b.cover + ')' }) : el('span', { style: 'background:#A8202B' }))),
     el('span', { style: 'margin-left:18px' }, el('b', {}, c.name), el('span', { class: 'muted', style: 'font-size:13px' }, c.books.length + (c.books.length === 1 ? ' bok' : ' bøker') + ', ' + c.books.filter(b => b.read).length + ' lest')))));
 }
+function hist(list) {
+  if (!list || !list.length) return '';
+  return el('div', {}, el('div', { class: 'muted', style: 'font-size:13px;margin-bottom:6px' }, 'Historikk'),
+    el('ol', { class: 'tl' }, list.map(e => el('li', { class: e.now ? 'now' : '' }, el('div', { class: 'w' }, e.when || 'Uten dato', e.now ? el('b', {}, 'Pågår') : ''), el('div', { class: 't' }, e.text)))));
+}
 function openBook(b, c) {
   const d = $('#dlg'); d.innerHTML = '';
   const body = el('div', { class: 'body' }); body.innerHTML = b.body || '';
@@ -465,6 +483,7 @@ function openBook(b, c) {
       el('div', { style: 'display:flex;flex-direction:column;gap:10px' }, el('h2', {}, b.title), el('div', { class: 'val' }, b.authors.join(', ')),
         el('dl', {}, el('dt', {}, 'Utgitt'), el('dd', {}, b.year || '–'), el('dt', {}, 'ISBN'), el('dd', {}, b.isbn || '–'), el('dt', {}, 'Lest'), el('dd', {}, b.read ? 'Ja' : 'Nei'),
           b.value !== null && b.value !== undefined ? [el('dt', {}, 'Verdi'), el('dd', {}, kr(b.value))] : null),
+        hist(b.history),
         (b.body || '').trim() ? body : ''))));
   showDlg();
 }
