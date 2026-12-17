@@ -159,15 +159,15 @@ ${M.byPlace(counts, rates).length > 1 ? `<table style="max-width:120mm;margin-to
         try { photos.push(await X.shrink(await store.readBlob(im.path), 1000)); } catch (_) {}
       }
       const receipts = [];
-      for (const r of i.receipts) {
+      for (const r of [...i.receipts, ...(i.originals || []).map(o => Object.assign({ original: true }, o))]) {
         if (!r.path) { receipts.push(`<div class="receipt"><h3>${esc(r.link)}</h3><p class="missing">Filen finnes ikke i hvelvet.</p></div>`); continue; }
         try {
           const blob = await store.readBlob(r.path);
           if (M.isPdf(r.path)) {
             const p = await pdfPages(blob, 4, 1400);
-            receipts.push(`<div class="receipt"><h3>${esc(M.basename(r.path))}</h3>${p.pages.map(u => `<img src="${u}" alt="">`).join('')}${p.more ? `<p class="soft">${p.more} sider til i originalfilen.</p>` : ''}</div>`);
+            receipts.push(`<div class="receipt"><h3>${r.original ? 'Original kvittering: ' : ''}${esc(M.basename(r.path))}</h3>${p.pages.map(u => `<img src="${u}" alt="">`).join('')}${p.more ? `<p class="soft">${p.more} sider til i originalfilen.</p>` : ''}</div>`);
           } else if (M.isImage(r.path)) {
-            receipts.push(`<div class="receipt"><h3>${esc(M.basename(r.path))}</h3><img src="${await X.shrink(blob, 1600)}" alt=""></div>`);
+            receipts.push(`<div class="receipt"><h3>${r.original ? 'Original kvittering: ' : ''}${esc(M.basename(r.path))}</h3><img src="${await X.shrink(blob, 1600)}" alt=""></div>`);
           }
         } catch (_) { receipts.push(`<div class="receipt"><h3>${esc(M.basename(r.path))}</h3><p class="missing">Kunne ikke leses.</p></div>`); }
       }
@@ -176,7 +176,11 @@ ${M.byPlace(counts, rates).length > 1 ? `<table style="max-width:120mm;margin-to
       const facts = [
         parentOf(i) ? ['Del av samling', parentOf(i).name + (covered(i) ? ' (prisen gjelder hele samlingen)' : '')] : null,
         partsOf(i).length ? ['Inneholder', partsOf(i).map(p => p.name + (p.value !== null ? ' (' + M.kr(p.value) + ')' : '')).join(', ')] : null,
-        ['Kjøpesum', pv === null ? 'Ikke oppgitt' : M.kr(pv, { decimals: true }) + (i.parts && i.value === null ? ' (summen av delene)' : '')],
+        [i.how === 'brukt' ? 'Kjøpesum (brukt)' : i.how === 'gave' ? 'Verdi (gave)' : 'Kjøpesum', pv === null ? 'Ikke oppgitt' : M.kr(pv, { decimals: true }) + (i.parts && i.value === null ? ' (summen av delene)' : '')],
+        ...(i.how ? [['Anskaffet som', M.HOW_NAMES[i.how]]] : []),
+        ...(i.how && i.newPrice !== null && i.newPrice !== undefined ? [['Nypris', M.kr(i.newPrice, { decimals: true })]] : []),
+        ...(i.how === 'brukt' && i.seller ? [['Kjøpt fra', i.seller]] : []),
+        ...(i.how === 'gave' && i.giver ? [['Gave fra', i.giver]] : []),
         ['Anslått verdi i dag', i.value === null ? '–' : M.kr(M.valueAt(i, rates), { decimals: true }) + (i.date ? '' : ' (uten dato, ingen verdifall)')],
         ['Anskaffet', i.date ? M.dateLong(i.date) : 'Ikke oppgitt'],
         ['Kategori', i.category || '–'],

@@ -51,18 +51,20 @@
     for (const it of items) {
       const o = {
         name: it.name, value: it.value, valueText: M.kr(it.value), date: it.date || '', dateText: M.dateLong(it.date),
-        places: it.places, images: [], receipts: [], body: ctx.renderBody(it.body),
+        places: it.places, images: [], receipts: [], originals: [], body: ctx.renderBody(it.body),
+        how: it.how ? M.HOW_NAMES[it.how] : '', newPriceText: it.newPrice !== null && it.newPrice !== undefined ? M.kr(it.newPrice) : '',
+        seller: it.seller || '', giver: it.giver || '', lapp: it.lapp || '', used: it.how === 'brukt',
       };
       if (ctx.includeFiles) {
         for (const im of it.images) if (im.path) {
           try { o.images.push(await shrink(await store.readBlob(im.path), 1400)); } catch (_) {}
         }
-        for (const r of it.receipts) if (r.path) {
+        for (const [from, to] of [[it.receipts, o.receipts], [it.originals || [], o.originals]]) for (const r of from) if (r.path) {
           try {
             const b = await store.readBlob(r.path);
-            o.receipts.push({ name: M.basename(r.path), kind: M.isPdf(r.path) ? 'pdf' : 'image', data: M.isPdf(r.path) ? await blobToDataUrl(new Blob([b], { type: 'application/pdf' })) : await shrink(b, 1800) });
+            to.push({ name: M.basename(r.path), kind: M.isPdf(r.path) ? 'pdf' : 'image', data: M.isPdf(r.path) ? await blobToDataUrl(new Blob([b], { type: 'application/pdf' })) : await shrink(b, 1800) });
           } catch (_) {}
-        } else o.receipts.push({ name: r.link, kind: 'missing', data: null });
+        } else to.push({ name: r.link, kind: 'missing', data: null });
       }
       data.items.push(o);
       ctx.onProgress && ctx.onProgress(++done, items.length);
@@ -125,13 +127,13 @@
     for (const it of items) {
       await add(it.path);
       if (ctx.includeFiles) {
-        for (const f of [...it.images, ...it.receipts]) await add(f.path);
+        for (const f of [...it.images, ...it.receipts, ...(it.originals || [])]) await add(f.path);
         for (const p of ctx.embedsOf(it)) await add(p);
       }
     }
     for (const b of ctx.books || []) {
       await add(b.path);
-      if (ctx.includeFiles) for (const f of [...b.images, ...b.receipts]) await add(f.path);
+      if (ctx.includeFiles) for (const f of [...b.images, ...b.receipts, ...(b.originals || [])]) await add(f.path);
     }
     if ((ctx.books || []).length && !ctx.allPaths.some(p => /(^|\/)Bøker\.base$/i.test(p))) {
       zip.file(M.join(M.dirname(ctx.booksDir || 'Bøker'), 'Bøker.base'), BOOKS_BASE.replace('__DIR__', () => ctx.booksDir || 'Bøker'));
@@ -261,8 +263,11 @@ tr.row{cursor:pointer}tr.row:hover{background:var(--hover)}
 .places{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;margin:28px 0 0}
 .places div{background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:12px 14px}
 .places b{display:block;font:600 18px 'EB Garamond',Georgia,serif}
-dialog{border:1px solid var(--rule);background:var(--paper);color:var(--ink);border-radius:16px;padding:0;max-width:760px;width:calc(100% - 24px);max-height:calc(100% - 24px)}
+dialog{border:1px solid var(--rule);background:var(--paper);color:var(--ink);border-radius:16px;padding:0;max-width:760px;width:calc(100% - 24px);max-height:calc(100% - 24px);position:fixed;inset:0;margin:auto;height:fit-content;overflow:auto;overscroll-behavior:contain;z-index:1001}
+dialog:not([open]){display:none}
 dialog::backdrop{background:rgba(21,25,30,.55)}
+.dlgbg{position:fixed;inset:0;background:rgba(21,25,30,.55);z-index:1000}
+html.dlgopen,html.dlgopen body{overflow:hidden}
 .dlg{display:flex;flex-direction:column}
 .dlg .top{display:flex;justify-content:space-between;align-items:center;padding:8px 8px 8px 20px;border-bottom:1px solid var(--rule)}
 .close{width:44px;height:44px;border:0;background:transparent;color:var(--ink);font-size:26px;line-height:1}
@@ -281,6 +286,9 @@ dt{color:var(--soft)}dd{margin:0}
 .rc{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--rule);border-radius:12px;background:var(--paper);text-decoration:none;color:inherit}
 .rc .tag{width:36px;height:44px;border-radius:6px;background:var(--tint);color:var(--gules);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;flex:none}
 .rc.missing .tag{background:var(--warnbg);color:var(--warn)}
+.lapp{margin:12px 0;padding:12px 16px;background:#FFF8DC;color:#2E2A1E;border-radius:2px;box-shadow:0 6px 14px -8px rgba(0,0,0,.35);transform:rotate(-.6deg)}
+.lapp blockquote{margin:0;font-style:italic;font-size:18px;line-height:1.4;white-space:pre-wrap;font-family:'EB Garamond',Georgia,serif}
+.lapp figcaption{margin-top:6px;font-size:13px;text-align:right;color:#6B5E3A}
 .body{font:18px/1.5 'EB Garamond',Georgia,serif}
 .body img{max-width:100%}
 iframe.pdf{width:100%;height:70vh;border:1px solid var(--rule);border-radius:10px}
@@ -325,6 +333,7 @@ h2.colh{font:600 26px 'EB Garamond',Georgia,serif;margin:36px 0 12px}
   <p class="foot" id="foot"></p>
 </main>
 <main class="wrap" id="colpage" hidden></main>
+<div class="dlgbg" id="dlgbg" hidden></div>
 <dialog id="dlg"></dialog>
 <script>
 const D = /*DATA*/null;
@@ -372,6 +381,24 @@ function draw() {
   }
 }
 function card(i, inside) { const im = imgs(i)[0]; return el('button', { class: 'card', onclick: () => open(i) }, el('span', { class: 'ph' }, im ? el('img', { src: im, alt: '' }) : el('span', { class: 'muted' }, 'Uten bilde')), el('span', { class: 'nm' }, i.name), el('span', { class: 'mt' }, el('b', {}, kr(i.value)), el('span', { class: 'muted' }, inside ? i.places.join(', ') : sub(i)))); }
+// Detaljvinduet skal alltid legge seg over det du ser på. Nettlesere og filvisere uten <dialog>
+// (eller uten showModal) viste det ellers nederst på siden, så da lager vi overlegget selv.
+function showDlg() {
+  const d = $('#dlg');
+  document.documentElement.classList.add('dlgopen');
+  if (typeof d.showModal === 'function') { try { if (!d.open) d.showModal(); d.scrollTop = 0; return; } catch (e) { /* faller tilbake */ } }
+  d.setAttribute('open', ''); $('#dlgbg').hidden = false; d.scrollTop = 0;
+  const f = d.querySelector('.close'); if (f) f.focus();
+}
+function closeDlg() {
+  const d = $('#dlg');
+  if (typeof d.close === 'function' && d.open) d.close(); else d.removeAttribute('open');
+  $('#dlgbg').hidden = true; document.documentElement.classList.remove('dlgopen');
+}
+$('#dlg').addEventListener('close', closeDlg);
+$('#dlg').addEventListener('click', e => { if (e.target === e.currentTarget) closeDlg(); });
+$('#dlgbg').addEventListener('click', closeDlg);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#dlg').hasAttribute('open')) { e.preventDefault(); closeDlg(); } });
 function pdfUrl(d) { const b = atob(d.split(',')[1]); const u = new Uint8Array(b.length); for (let k = 0; k < b.length; k++) u[k] = b.charCodeAt(k); return URL.createObjectURL(new Blob([u], { type: 'application/pdf' })); }
 function open(i) {
   const d = $('#dlg'); d.innerHTML = '';
@@ -381,28 +408,39 @@ function open(i) {
   const pics = imgs(i), recs = rcs(i);
   const show = k => { cur = k; big.innerHTML = ''; if (pics[k]) big.append(el('img', { src: pics[k], alt: i.name + ', bilde ' + (k + 1) })); [...th.children].forEach((b, n) => b.setAttribute('aria-current', String(n === k))); };
   pics.forEach((src, k) => th.append(el('button', { 'aria-label': 'Bilde ' + (k + 1), onclick: () => show(k) }, el('img', { src, alt: '' }))));
-  const rc = el('div', { style: 'display:flex;flex-direction:column;gap:8px' });
-  for (const r of recs) {
-    if (r.kind === 'missing') { rc.append(el('div', { class: 'rc missing' }, el('span', { class: 'tag' }, 'Mangler'), el('span', {}, r.name))); continue; }
-    const view = el('div');
-    const a = el('a', { class: 'rc', href: '#', onclick: e => { e.preventDefault(); if (view.childNodes.length) { view.innerHTML = ''; return; } view.append(r.kind === 'pdf' ? el('iframe', { class: 'pdf', src: pdfUrl(r.data), title: r.name }) : el('img', { src: r.data, alt: r.name, style: 'max-width:100%' })); } }, el('span', { class: 'tag' }, r.kind === 'pdf' ? 'PDF' : 'Bilde'), el('span', {}, r.name));
-    const dl = el('a', { href: r.data, download: r.name, style: 'font-size:13px' }, 'Last ned');
-    rc.append(a, dl, view);
-  }
+  const files = list => {
+    const rc = el('div', { style: 'display:flex;flex-direction:column;gap:8px' });
+    for (const r of list) {
+      if (r.kind === 'missing') { rc.append(el('div', { class: 'rc missing' }, el('span', { class: 'tag' }, 'Mangler'), el('span', {}, r.name))); continue; }
+      const view = el('div');
+      const a = el('a', { class: 'rc', href: '#', onclick: e => { e.preventDefault(); if (view.childNodes.length) { view.innerHTML = ''; return; } view.append(r.kind === 'pdf' ? el('iframe', { class: 'pdf', src: pdfUrl(r.data), title: r.name }) : el('img', { src: r.data, alt: r.name, style: 'max-width:100%' })); } }, el('span', { class: 'tag' }, r.kind === 'pdf' ? 'PDF' : 'Bilde'), el('span', {}, r.name));
+      const dl = el('a', { href: r.data, download: r.name, style: 'font-size:13px' }, 'Last ned');
+      rc.append(a, dl, view);
+    }
+    return rc;
+  };
+  const rc = files(recs);
+  const acq = [];
+  if (i.how) acq.push(el('dt', {}, 'Anskaffet som'), el('dd', {}, i.how));
+  if (i.newPriceText) acq.push(el('dt', {}, 'Nypris'), el('dd', {}, i.newPriceText));
+  if (i.seller) acq.push(el('dt', {}, 'Kjøpt fra'), el('dd', {}, i.seller));
+  if (i.giver) acq.push(el('dt', {}, 'Gave fra'), el('dd', {}, i.giver));
   const body = el('div', { class: 'body' }); body.innerHTML = i.body;
   d.append(el('div', { class: 'dlg' },
-    el('div', { class: 'top' }, el('span', { class: 'muted' }, D.title), el('button', { class: 'close', 'aria-label': 'Lukk', onclick: () => d.close() }, '×')),
+    el('div', { class: 'top' }, el('span', { class: 'muted' }, D.title), el('button', { class: 'close', 'aria-label': 'Lukk', onclick: closeDlg }, '×')),
     pics.length ? el('div', { class: 'gal' }, big, pics.length > 1 ? th : '') : '',
     el('div', { class: 'info' }, el('h2', {}, i.name), el('div', { class: 'val' }, kr(i.value)),
       i.parts && i.sum && i.value !== null ? el('div', { class: 'muted', style: 'font-size:13px;margin-top:-10px' }, 'Samlet verdi av ' + sub(i)) : '',
       i.of !== undefined ? el('button', { class: 'colbtn', onclick: () => open(D.items[i.of]) }, 'Del av samlingen ' + D.items[i.of].name + (i.covered ? ', som har en pris for alt' : '')) : '',
-      el('dl', {}, el('dt', {}, 'Plassering'), el('dd', {}, i.places.join(', ') || '–'), el('dt', {}, 'Anskaffet'), el('dd', {}, i.dateText || 'Ikke oppgitt')),
-      recs.length ? el('div', {}, el('div', { class: 'muted', style: 'font-size:13px;margin-bottom:6px' }, recs !== i.receipts ? 'Kvittering, felles for samlingen' : 'Kvittering'), rc) : '',
+      el('dl', {}, el('dt', {}, 'Plassering'), el('dd', {}, i.places.join(', ') || '–'), el('dt', {}, 'Anskaffet'), el('dd', {}, i.dateText || 'Ikke oppgitt'), ...acq),
+      i.lapp ? el('figure', { class: 'lapp' }, el('blockquote', {}, i.lapp), i.giver ? el('figcaption', {}, 'Fra ' + i.giver) : '') : '',
+      recs && recs.length ? el('div', {}, el('div', { class: 'muted', style: 'font-size:13px;margin-bottom:6px' }, recs !== i.receipts ? 'Kvittering, felles for samlingen' : i.used ? 'Kvittering for kjøpet' : 'Kvittering'), rc) : '',
+      i.originals && i.originals.length ? el('div', {}, el('div', { class: 'muted', style: 'font-size:13px;margin-bottom:6px' }, 'Original kvittering (fra første eier)'), files(i.originals)) : '',
       i.parts ? el('div', {}, el('div', { class: 'muted', style: 'font-size:13px;margin-bottom:6px' }, 'Inneholder'), el('div', { class: 'grid parts' }, i.parts.map(n => card(D.items[n], true)))) : '',
-      i.col !== undefined ? el('button', { class: 'colbtn', onclick: () => { d.close(); location.hash = 'samling-' + i.col; } }, 'Vis bøkene i samlingen (' + COLS[i.col].books.length + ')') : '',
+      i.col !== undefined ? el('button', { class: 'colbtn', onclick: () => { closeDlg(); location.hash = 'samling-' + i.col; } }, 'Vis bøkene i samlingen (' + COLS[i.col].books.length + ')') : '',
       i.body.trim() ? body : '')));
   if (pics.length) show(0);
-  d.showModal();
+  showDlg();
 }
 const COLS = D.collections || [];
 const cover = b => b.cover ? el('span', { class: 'cv img' }, el('img', { src: b.cover, alt: '' })) : el('span', { class: 'cv' }, el('span', { class: 't' }, b.title), el('span', { class: 'a' }, b.authors[0] || ''));
@@ -416,13 +454,13 @@ function openBook(b, c) {
   const d = $('#dlg'); d.innerHTML = '';
   const body = el('div', { class: 'body' }); body.innerHTML = b.body || '';
   d.append(el('div', { class: 'dlg' },
-    el('div', { class: 'top' }, el('span', { class: 'muted' }, c.name), el('button', { class: 'close', 'aria-label': 'Lukk', onclick: () => d.close() }, '×')),
+    el('div', { class: 'top' }, el('span', { class: 'muted' }, c.name), el('button', { class: 'close', 'aria-label': 'Lukk', onclick: closeDlg }, '×')),
     el('div', { class: 'info', style: 'flex-direction:row;gap:18px;align-items:flex-start' }, el('div', { style: 'width:120px;flex:none' }, cover(b)),
       el('div', { style: 'display:flex;flex-direction:column;gap:10px' }, el('h2', {}, b.title), el('div', { class: 'val' }, b.authors.join(', ')),
         el('dl', {}, el('dt', {}, 'Utgitt'), el('dd', {}, b.year || '–'), el('dt', {}, 'ISBN'), el('dd', {}, b.isbn || '–'), el('dt', {}, 'Lest'), el('dd', {}, b.read ? 'Ja' : 'Nei'),
           b.value !== null && b.value !== undefined ? [el('dt', {}, 'Verdi'), el('dd', {}, kr(b.value))] : null),
         (b.body || '').trim() ? body : ''))));
-  d.showModal();
+  showDlg();
 }
 function colPage() {
   const m = /^#samling-(\\d+)$/.exec(location.hash);
