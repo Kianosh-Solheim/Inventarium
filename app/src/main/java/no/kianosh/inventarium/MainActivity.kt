@@ -27,6 +27,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.WebViewAssetLoader
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.Executors
@@ -170,15 +171,35 @@ class MainActivity : ComponentActivity() {
 
   private fun routeOf(i: Intent?): String = i?.getStringExtra(EXTRA_ROUTE)?.takeIf { it.startsWith("#/") }.orEmpty()
 
-  /** A picture shared to the app (from Google Images in the browser, the gallery …): kept until the page takes it. */
+  /**
+   * Files shared to the app: a picture (from Google Images in the browser, the gallery …) or receipts as PDF or
+   * pictures (from mail, the browser, the files app), one or several. Kept until the page takes them.
+   */
   @Volatile private var sharedImage: JSONObject? = null
   private fun takeSharedImage(i: Intent?): Boolean {
-    if (i?.action != Intent.ACTION_SEND || i.type?.startsWith("image/") != true) return false
+    if (i == null || (i.action != Intent.ACTION_SEND && i.action != Intent.ACTION_SEND_MULTIPLE)) return false
     @Suppress("DEPRECATION")
-    val uri = (if (Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java) else i.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri) ?: return false
-    val bytes = runCatching { contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull() ?: return false
-    if (bytes.size > 25 * 1024 * 1024) return false
-    sharedImage = JSONObject().put("ok", true).put("mime", i.type).put("data", android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP))
+    val uris: List<Uri> = if (i.action == Intent.ACTION_SEND) {
+      listOfNotNull(if (Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java) else i.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri)
+    } else {
+      (if (Build.VERSION.SDK_INT >= 33) i.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java) else i.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)).orEmpty()
+    }
+    val files = JSONArray()
+    var total = 0L
+    for (uri in uris.take(50)) {
+      val mime = contentResolver.getType(uri) ?: i.type ?: continue
+      if (!mime.startsWith("image/") && mime != "application/pdf") continue
+      val bytes = runCatching { contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull() ?: continue
+      if (bytes.size > 25 * 1024 * 1024 || total + bytes.size > 80L * 1024 * 1024) continue
+      total += bytes.size
+      val name = runCatching {
+        contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+      }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: ""
+      files.put(JSONObject().put("mime", mime).put("name", name).put("data", android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)))
+    }
+    if (files.length() == 0) return false
+    val first = files.getJSONObject(0)
+    sharedImage = JSONObject().put("ok", true).put("mime", first.getString("mime")).put("data", first.getString("data")).put("files", files)
     return true
   }
 

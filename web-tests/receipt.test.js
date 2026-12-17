@@ -216,3 +216,38 @@ test("Norges Bank's rates: the purchase day or the bank day before, per one unit
   assert.deepStrictEqual(R.rateFrom(sek, '2026-01-03'), { date: '2026-01-02', rate: 0.955 });
   assert.strictEqual(R.rateFrom('', '2026-01-03'), null);
 });
+
+test('serial numbers and IMEIs go on the thing printed above them', () => {
+  // made-up phone invoice: two IMEIs (valid check digits), a serial number, and a case with its own serial
+  const r = R.parse([
+    'Telefonbutikken AS                              Faktura',
+    'Fakturadato 02.11.2026                          Fakturanummer 4400012345',
+    'Beskrivelse                                     Antall   Pris',
+    'Nordphone 12 256 GB, grønn                      1        8 990,00',
+    'IMEI1: 490154203237518',
+    'IMEI 2:',
+    '35 209900 176148 1',
+    'S/N: NP12A00X9931',
+    'Deksel til Nordphone 12                         1        299,00',
+    'Serienr.: CASE-7781',
+    'Totalt inkl. mva                                         9 289,00',
+  ].join('\n'));
+  assert.strictEqual(r.items.length, 2);
+  assert.deepStrictEqual(r.items[0].imeis, ['490154203237518', '352099001761481']);
+  assert.deepStrictEqual(r.items[0].serials, ['NP12A00X9931']);
+  assert.deepStrictEqual(r.items[1].serials, ['CASE-7781']);
+  assert.strictEqual(r.items[1].imeis, undefined);
+  assert.deepStrictEqual(r.ids, []);
+});
+
+test('a 15-digit number without a valid check digit is no IMEI, and one thing takes a serial printed above it', () => {
+  const r = R.parse([
+    'Serienummer: SX-55-0192',
+    'IMEI: 490154203237519',
+    'Hodetelefoner X5          2 490,00',
+    'Totalt                    2 490,00',
+  ].join('\n'));
+  assert.strictEqual(r.items.length, 1);
+  assert.deepStrictEqual(r.items[0].serials, ['SX-55-0192']);
+  assert.strictEqual(r.items[0].imeis, undefined);
+});

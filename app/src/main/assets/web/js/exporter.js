@@ -58,6 +58,7 @@
         how: it.how ? M.HOW_NAMES[it.how] : '', newPriceText: it.newPrice !== null && it.newPrice !== undefined ? M.kr(it.newPrice) : '',
         seller: it.seller || '', giver: it.giver || '', lapp: it.lapp || '', used: it.how === 'brukt',
         paidText: it.paid !== null && it.paid !== undefined && it.paid !== it.value ? M.kr(it.paid) : '', origPrice: it.origPrice || '',
+        serials: (it.serials || []).join(', '), imeis: (it.imeis || []).join(', '),
       };
       if (ctx.includeFiles) {
         for (const im of it.images) if (im.path) {
@@ -434,6 +435,8 @@ function open(i) {
   };
   const rc = files(recs);
   const acq = [];
+  if (i.serials) acq.push(el('dt', {}, 'Serienummer'), el('dd', {}, i.serials));
+  if (i.imeis) acq.push(el('dt', {}, 'IMEI'), el('dd', {}, i.imeis));
   if (i.how) acq.push(el('dt', {}, 'Anskaffet som'), el('dd', {}, i.how));
   if (i.newPriceText) acq.push(el('dt', {}, 'Nypris'), el('dd', {}, i.newPriceText));
   if (i.seller) acq.push(el('dt', {}, 'Kjøpt fra'), el('dd', {}, i.seller));
