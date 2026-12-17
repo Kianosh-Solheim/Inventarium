@@ -616,6 +616,7 @@
           S.store.scan ? h('button', { class: 'btn small', onclick: () => scanBook(it.path) }, icon('scan', 16), 'Skann ISBN') : null,
           inside.length ? h('a', { class: 'btn small ghost', href: '#/boker', onclick: () => { S.bookFilter = it.path; } }, 'Vis på Bøker-siden') : null)));
     }
+    d.append(historySection(it));
     const body = bodyHtml(it);
     d.append(h('section', { style: 'display:flex;flex-direction:column;gap:8px' }, h('h2', { class: 'sec', style: 'margin:0' }, 'Notater'),
       body ? h('div', { class: 'md', html: body }) : h('p', { class: 'placeholder' }, 'Ingen notater ennå.')));
@@ -687,7 +688,7 @@
   /** The note's body for the item page: the receipt and photo embeds are shown above, so left out here. */
   function bodyHtml(it) {
     const known = new Set([...it.images, ...it.receipts].map(x => x.link.toLowerCase()));
-    const body = String(it.body || '');
+    const body = String(it.notes !== undefined ? it.notes : it.body || '');
     if (!body.trim()) return '';
     const html = renderMarkdown(body, (target, isEmbed, label) => {
       if (isEmbed && known.has(target.toLowerCase())) return null;
@@ -793,6 +794,110 @@
       box);
   }
 
+  // ------------------------------------------------------------------ history: a timeline of what happened to a thing
+
+  const todayIso = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+  /** Words offered for what happened; anything else can be typed. */
+  const HIST_KINDS = ['På reparasjon', 'Service', 'Lånt ut', 'Utlånt til', 'Flyttet til', 'Skadet', 'Reparert', 'Oppgradert', 'Rengjort', 'Batteri byttet', 'Reklamert', 'Forsikringssak'];
+  const isFullDate = s => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
+  /** "20 dager", "3 måneder": how long a span lasted, or how long it has gone on; '' when the dates are not whole days. */
+  function spanText(e) {
+    const end = e.to === M.NOW ? todayIso() : e.to;
+    if (!isFullDate(e.from) || !isFullDate(end) || end < e.from) return '';
+    const days = Math.round((M.toDate(end) - M.toDate(e.from)) / 86400000) + (e.to === M.NOW ? 0 : 1);
+    if (days < 2 && e.to !== M.NOW) return '';
+    if (days < 60) return days + (days === 1 ? ' dag' : ' dager');
+    const months = Math.round(days / 30.44);
+    return months < 24 ? months + ' måneder' : (Math.round(days / 365.25 * 10) / 10).toString().replace('.', ',') + ' år';
+  }
+  /** Where a thing's timeline begins: the day it was bought or given, when that is known. */
+  function originEvent(it) {
+    if (!it.date) return null;
+    const text = it.how === 'gave' ? 'Fikk den' + (it.giver ? ' av ' + it.giver : '') : it.how === 'brukt' ? 'Kjøpt brukt' + (it.seller ? ' fra ' + it.seller : '') : 'Anskaffet';
+    return { from: it.date, to: '', text, origin: true };
+  }
+
+  /** The history as a vertical timeline, oldest first. [onEnd(k)]: ends the k-th (sorted) event that is still going on. */
+  function historyTimeline(it, onEnd) {
+    const list = M.sortHistory(it.history || []);
+    const origin = originEvent(it);
+    const nodes = [...list];
+    if (origin) { const at = nodes.findIndex(e => !e.from || e.from >= origin.from); nodes.splice(at < 0 ? nodes.length : at, 0, origin); }
+    return h('ol', { class: 'tl' }, nodes.map(e => {
+      const now = e.to === M.NOW, span = spanText(e);
+      return h('li', { class: 'tl-e' + (e.origin ? ' origin' : '') + (now ? ' now' : '') + (e.from ? '' : ' undated') },
+        h('div', { class: 'tl-when' }, M.historyWhen(e) || 'Uten dato', span ? h('span', { class: 'soft' }, ' · ' + span + (now ? ' så langt' : '')) : null),
+        e.text ? h('div', { class: 'tl-what' }, e.text) : null,
+        now && onEnd ? h('button', { type: 'button', class: 'linkbtn tl-end', onclick: () => onEnd(list.indexOf(e)) }, 'Ferdig i dag') : null);
+    }));
+  }
+
+  /** Writes a new history into the note, leaving everything else as it is. */
+  async function saveHistory(it, history, msg) {
+    try { await S.store.writeText(it.path, FM.stringify(it.doc, {}, M.joinHistory(it.notes, history))); await load(); render(); toast(msg || 'Historikken er lagret'); }
+    catch (e) { toast(e.message || String(e)); }
+  }
+
+  /** The history section of a detail page: the timeline, and a small form to add an event right here. */
+  function historySection(it) {
+    const sorted = M.sortHistory(it.history || []);
+    const holder = h('div');
+    const add = h('button', { type: 'button', class: 'btn small', onclick: () => { add.hidden = true; holder.replaceChildren(quickForm()); holder.querySelector('input[name=what]').focus(); } }, icon('plus', 16), 'Legg til');
+    function quickForm() {
+      const E = { from: todayIso(), to: '', now: false, text: '' };
+      const toIn = h('input', { class: 'input', type: 'date', 'aria-label': 'Til', oninput: e => { E.to = e.target.value; } });
+      const err = h('p', { class: 'err', role: 'alert', hidden: true });
+      const f = h('form', { class: 'box histquick', onsubmit: async e => {
+        e.preventDefault();
+        if (!E.text.trim()) { err.hidden = false; err.textContent = 'Skriv hva som skjedde.'; return; }
+        if (E.to && E.from && E.to < E.from) { err.hidden = false; err.textContent = 'Til-datoen kommer før fra-datoen.'; return; }
+        await saveHistory(it, [...it.history, { from: E.from, to: E.now ? M.NOW : E.to, text: E.text }], 'Lagt til i historikken');
+      } },
+        h('label', { class: 'f' }, 'Hva skjedde', h('input', { class: 'input', name: 'what', list: 'histkinds', placeholder: 'På reparasjon hos …, lånt ut til …', oninput: e => { E.text = e.target.value; } }), histKindsList()),
+        h('div', { class: 'two' },
+          h('label', { class: 'f' }, 'Fra', h('input', { class: 'input', type: 'date', value: E.from, oninput: e => { E.from = e.target.value; } })),
+          h('label', { class: 'f' }, 'Til', toIn)),
+        h('label', { class: 'checkrow' }, h('input', { type: 'checkbox', onchange: e => { E.now = e.target.checked; toIn.disabled = E.now; if (E.now) { toIn.value = ''; E.to = ''; } } }), 'Pågår fortsatt'),
+        h('p', { class: 'hint' }, 'La «Til» stå tom for noe som skjedde på én dag.'), err,
+        h('div', { style: 'display:flex;gap:8px' }, h('button', { class: 'btn small primary', type: 'submit' }, 'Lagre'),
+          h('button', { type: 'button', class: 'btn small ghost', onclick: () => { holder.replaceChildren(); add.hidden = false; } }, 'Avbryt')));
+      return f;
+    }
+    const onEnd = k => saveHistory(it, sorted.map((e, j) => j === k ? Object.assign({}, e, { to: todayIso() }) : e), 'Avsluttet i dag');
+    return h('section', { class: 'histsec', style: 'display:flex;flex-direction:column;gap:8px' },
+      h('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:8px' }, h('h2', { class: 'sec', style: 'margin:0' }, 'Historikk'), add),
+      sorted.length ? historyTimeline(it, onEnd) : h('p', { class: 'placeholder', style: 'margin:0' }, 'Ingen hendelser ennå. Reparasjoner, service, utlån og flytting kan føres her.'),
+      holder);
+  }
+  const histKindsList = () => h('datalist', { id: 'histkinds' }, HIST_KINDS.map(k => h('option', { value: k })));
+
+  /** The history in the edit form: one row per event, with dates, "pågår" and what happened. */
+  function historyEditor(D, rerender) {
+    const box = h('div', { class: 'f histed' },
+      h('span', { style: 'display:flex;justify-content:space-between;gap:8px;align-items:baseline' }, fieldLabel('Historikk'), h('span', { class: 'hint' }, 'Vises som en tidslinje')), histKindsList());
+    const dateIn = (e, key, label) => {
+      const v = key === 'to' && e.to === M.NOW ? '' : e[key] || '';
+      // a date written by hand in Obsidian ("2025-03", "2024") stays as text so it is not lost
+      return h('input', { class: 'input', type: !v || isFullDate(v) ? 'date' : 'text', value: v, 'aria-label': label, disabled: key === 'to' && e.to === M.NOW, oninput: ev => { e[key] = ev.target.value; } });
+    };
+    D.history.forEach((e, k) => box.append(h('div', { class: 'histrow' },
+      h('input', { class: 'input what', list: 'histkinds', value: e.text, placeholder: 'Hva skjedde', 'aria-label': 'Hva skjedde', oninput: ev => { e.text = ev.target.value; } }),
+      h('div', { class: 'dates' }, dateIn(e, 'from', 'Fra'), h('span', { class: 'soft' }, '–'), dateIn(e, 'to', 'Til')),
+      h('div', { class: 'rowend' },
+        h('label', { class: 'checkrow' }, h('input', { type: 'checkbox', checked: e.to === M.NOW, onchange: ev => { e.to = ev.target.checked ? M.NOW : ''; rerender(); } }), 'Pågår'),
+        h('button', { type: 'button', class: 'btn small ghost', onclick: () => { D.history.splice(k, 1); rerender(); } }, 'Fjern')))));
+    box.append(h('div', {}, h('button', { type: 'button', class: 'btn small', onclick: () => { D.history.push({ from: todayIso(), to: '', text: '' }); rerender(); setTimeout(() => { const all = document.querySelectorAll('.histrow .what'); if (all.length) all[all.length - 1].focus(); }); } }, icon('plus', 16), D.history.length ? 'Legg til en hendelse til' : 'Legg til hendelse')));
+    return box;
+  }
+  /** Checks the history rows; returns an error text or null. */
+  function historyError(D) {
+    for (const e of D.history) {
+      if ((e.from || e.to) && !String(e.text || '').trim()) return 'En hendelse i historikken mangler tekst. Skriv hva som skjedde, eller fjern den.';
+      if (e.to && e.to !== M.NOW && e.from && isFullDate(e.from) && isFullDate(e.to) && e.to < e.from) return 'I historikken kommer en til-dato før fra-datoen.';
+    }
+    return null;
+  }
+
   /** Draft fields for the acquisition, from an item or a book (or empty for a new one). */
   function acqDraft(it) {
     return {
@@ -878,7 +983,8 @@
       home: it ? (it.home || '') : '',
       images: it ? it.images.map(i => ({ link: i.link, path: i.path })) : [],
       receipts: it ? it.receipts.map(r => ({ link: r.link, path: r.path })) : [],
-      body: it ? it.body : '',
+      body: it ? it.notes : '',
+      history: it ? it.history.map(e => Object.assign({}, e)) : [],
       category: it ? it.category : '',
       warranty: it ? (it.warranty || '') : '',
       barcode: it ? it.barcode : (S.newBarcode || ''),
@@ -1029,6 +1135,7 @@
       if (D.how === 'brukt') f.append(attachList(D.originals, h('span', { style: 'display:flex;justify-content:space-between;gap:8px;align-items:baseline' }, fieldLabel('Original kvittering'), h('span', { class: 'hint' }, 'Fra den som kjøpte den ny')), 'Legg til original kvittering', rerender));
       f.append(lappField(D));
 
+      f.append(historyEditor(D, rerender));
       f.append(h('label', { class: 'f' }, 'Notater', h('textarea', { class: 'input', rows: 5, placeholder: 'Serienummer, garanti, tilstand …', oninput: e => { D.body = e.target.value; } }, D.body)));
       if (D.error) f.append(h('p', { class: 'err', role: 'alert' }, D.error));
       if (it) f.append(h('button', { type: 'button', class: 'btn danger', style: 'align-self:flex-start;height:44px', onclick: () => remove(it) }, 'Flytt til papirkurv'));
@@ -1042,6 +1149,7 @@
       const value = D.value.trim() === '' ? null : M.num(D.value);
       if (D.value.trim() !== '' && value === null) { D.error = 'Verdien må være et tall, for eksempel 1499 eller 1341,88.'; return rerender(); }
       if (acqError(D)) { D.error = acqError(D); return rerender(); }
+      if (historyError(D)) { D.error = historyError(D); return rerender(); }
       D.saving = true; D.error = null; saveBtn.disabled = true; saveBtn.textContent = 'Lagrer …';
       try {
         const taken = new Set(S.files.map(f => f.p));
@@ -1073,7 +1181,7 @@
           else { path = want; moved = true; }
         }
         const acq = await acqForm(D, isTaken, taken);
-        const text = M.noteText(it, { places: D.places, images, value, date: D.date || null, receipts, body: D.body, category: D.category, warranty: D.warranty || null, barcode: D.barcode, carry: D.carry, home: D.carry ? D.home : '', collection: col ? col.name : '', ...acq });
+        const text = M.noteText(it, { places: D.places, images, value, date: D.date || null, receipts, body: M.joinHistory(D.body, D.history), category: D.category, warranty: D.warranty || null, barcode: D.barcode, carry: D.carry, home: D.carry ? D.home : '', collection: col ? col.name : '', ...acq });
         if (D.warranty && S.store.askNotifications) S.store.askNotifications();
         S.newBarcode = null;
         await S.store.writeText(path, text);
@@ -1552,7 +1660,7 @@
         try {
           const items = selected();
           const doc = E.format === 'report'
-            ? await R.insuranceHtml({ store: S.store, items, bookGroups: bookGroups(items), settings: S.settings, logoBlob: await logoBlob(), rates: S.settings.rates, renderBody: it => E.files ? bodyForPrint(it) : exportBody(it.body), onProgress: (a, b) => { progress.textContent = 'Henter bilder og kvitteringer: ' + a + ' av ' + b; } })
+            ? await R.insuranceHtml({ store: S.store, items, bookGroups: bookGroups(items), settings: S.settings, logoBlob: await logoBlob(), rates: S.settings.rates, renderBody: it => E.files ? bodyForPrint(it) : exportBody(it.notes), onProgress: (a, b) => { progress.textContent = 'Henter bilder og kvitteringer: ' + a + ' av ' + b; } })
             : await R.labelsHtml({ items, settings: S.settings });
           progress.textContent = 'Åpner utskrift …';
           await printDoc(doc);
@@ -1652,7 +1760,7 @@
   /** The note's text for the printed report, without the embeds shown elsewhere. */
   function bodyForPrint(it) {
     const known = new Set([...it.images, ...it.receipts].map(x => x.link.toLowerCase()));
-    return renderMarkdown(it.body, (target, isEmbed, label) => (isEmbed && known.has(target.toLowerCase())) || isEmbed ? null : escText(label || target)).replace(/<p>\s*<\/p>/g, '').trim();
+    return renderMarkdown(it.notes !== undefined ? it.notes : it.body, (target, isEmbed, label) => (isEmbed && known.has(target.toLowerCase())) || isEmbed ? null : escText(label || target)).replace(/<p>\s*<\/p>/g, '').trim();
   }
 
   /** Prints a document: Android's print dialog in the app, the browser's in a browser. Both can save a PDF. */
@@ -2008,6 +2116,7 @@
       b.authors.length ? h('div', { class: 'sp-a' }, b.authors.join(', ')) : null,
       h('label', { class: 'sp-read' }, h('input', { type: 'checkbox', checked: b.read, onchange: async e => { e.target.nextSibling.textContent = e.target.checked ? 'Lest' : 'Ikke lest'; await saveBookQuick(b, { read: e.target.checked, readDate: e.target.checked ? (b.readDate || new Date().toISOString().slice(0, 10)) : '' }); } }), b.read ? 'Lest' : 'Ikke lest'),
       facts.length ? h('dl', { class: 'sp-dl' }, ...facts.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])) : null,
+      b.history && b.history.length ? h('div', { class: 'sp-hist' }, h('div', { class: 'sp-k' }, 'Historikk'), historyTimeline(b)) : null,
       body ? h('div', { class: 'sp-body md', html: body }) : h('p', { class: 'sp-none' }, 'Ingen beskrivelse.'));
     const win = h('div', { class: 'sp-win' }, flow);
     const cover = h('div', { class: 'sp-coverpage' },
@@ -2111,6 +2220,7 @@
       d.append(h('section', { style: 'display:flex;flex-direction:column;gap:8px' }, h('h2', { class: 'sec', style: 'margin:0' }, (b.receipts.length > 1 ? 'Kvitteringer' : 'Kvittering') + (b.how === 'brukt' ? ' for kjøpet' : '')), box));
     }
     const og = originalsSection(b); if (og) d.append(og);
+    d.append(historySection(b));
     const body = bodyHtml(b);
     d.append(h('section', { style: 'display:flex;flex-direction:column;gap:8px' }, h('h2', { class: 'sec', style: 'margin:0' }, 'Notater'),
       body ? h('div', { class: 'md', html: body }) : h('p', { class: 'placeholder' }, 'Ingen notater ennå.')));
@@ -2146,7 +2256,7 @@
         read: b ? b.read : false, readDate: b ? (b.readDate || '') : '', collection: b ? (b.collection || '') : (collectionArg && S.byPath.has(collectionArg) ? collectionArg : ''),
         images: b ? b.images.map(i => ({ link: i.link, path: i.path })) : [], value: b && b.value !== null ? String(b.value).replace('.', ',') : '', date: b ? (b.date || '') : '',
         receipts: b ? b.receipts.map(r => ({ link: r.link, path: r.path })) : [], ...acqDraft(b),
-        body: b ? b.body : '', msg: '', error: null, saving: false,
+        body: b ? b.notes : '', history: b ? b.history.map(e => Object.assign({}, e)) : [], msg: '', error: null, saving: false,
       };
       S.newIsbn = null;
     }
@@ -2225,6 +2335,7 @@
       if (!D.collection) f.append(attachList(D.receipts, fieldLabel(D.how === 'brukt' ? 'Kvittering for kjøpet (Finn, Vipps, bankutskrift)' : 'Kvittering'), 'Legg til kvittering', rerender));
       if (D.how === 'brukt') f.append(attachList(D.originals, h('span', { style: 'display:flex;justify-content:space-between;gap:8px;align-items:baseline' }, fieldLabel('Original kvittering'), h('span', { class: 'hint' }, 'Fra den som kjøpte den ny')), 'Legg til original kvittering', rerender));
       f.append(lappField(D));
+      f.append(historyEditor(D, rerender));
       f.append(h('label', { class: 'f' }, 'Notater', h('textarea', { class: 'input', rows: 4, placeholder: 'Utgave, tilstand, tanker om boken …', oninput: e => { D.body = e.target.value; } }, D.body)));
       if (D.error) f.append(h('p', { class: 'err', role: 'alert' }, D.error));
       if (b) f.append(h('button', { type: 'button', class: 'btn danger', style: 'align-self:flex-start;height:44px', onclick: async () => {
@@ -2241,6 +2352,7 @@
       const value = D.collection || D.value.trim() === '' ? null : M.num(D.value);
       if (!D.collection && D.value.trim() !== '' && value === null) { D.error = 'Verdien må være et tall.'; return rerender(); }
       if (acqError(D)) { D.error = acqError(D); return rerender(); }
+      if (historyError(D)) { D.error = historyError(D); return rerender(); }
       D.saving = true; D.error = null; saveBtn.disabled = true; saveBtn.textContent = 'Lagrer …';
       try {
         const taken = new Set(S.files.map(f => f.p));
@@ -2258,7 +2370,7 @@
         }
         const want = M.bookPath(S.booksDir, title, col ? col.name : null);
         const text = M.bookText(b, { authors: D.authors.split(',').map(x => x.trim()).filter(Boolean), year: D.year, isbn: D.isbn ? (M.isbn13(D.isbn) || D.isbn) : '',
-          read: D.read, readDate: D.readDate, collection: col ? col.name : '', images, value, date: col ? '' : D.date, places: b ? b.places : [], body: D.body,
+          read: D.read, readDate: D.readDate, collection: col ? col.name : '', images, value, date: col ? '' : D.date, places: b ? b.places : [], body: M.joinHistory(D.body, D.history),
           receipts: col ? (b ? b.receipts.map(r => r.path ? M.basename(r.path) : r.link) : []) : await storeFiles(D.receipts, isTaken, taken), ...await acqForm(D, isTaken, taken) });
         let path = b ? b.path : null;
         if (!b) path = isTaken(want) ? M.freePath(M.dirname(want), title + '.md', isTaken) : want;
