@@ -246,8 +246,11 @@ tr.row{cursor:pointer}tr.row:hover{background:var(--hover)}
 .places{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;margin:28px 0 0}
 .places div{background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:12px 14px}
 .places b{display:block;font:600 18px 'EB Garamond',Georgia,serif}
-dialog{border:1px solid var(--rule);background:var(--paper);color:var(--ink);border-radius:16px;padding:0;max-width:760px;width:calc(100% - 24px);max-height:calc(100% - 24px)}
+dialog{border:1px solid var(--rule);background:var(--paper);color:var(--ink);border-radius:16px;padding:0;max-width:760px;width:calc(100% - 24px);max-height:calc(100% - 24px);position:fixed;inset:0;margin:auto;height:fit-content;overflow:auto;overscroll-behavior:contain;z-index:1001}
+dialog:not([open]){display:none}
 dialog::backdrop{background:rgba(21,25,30,.55)}
+.dlgbg{position:fixed;inset:0;background:rgba(21,25,30,.55);z-index:1000}
+html.dlgopen,html.dlgopen body{overflow:hidden}
 .dlg{display:flex;flex-direction:column}
 .dlg .top{display:flex;justify-content:space-between;align-items:center;padding:8px 8px 8px 20px;border-bottom:1px solid var(--rule)}
 .close{width:44px;height:44px;border:0;background:transparent;color:var(--ink);font-size:26px;line-height:1}
@@ -309,6 +312,7 @@ h2.colh{font:600 26px 'EB Garamond',Georgia,serif;margin:36px 0 12px}
   <p class="foot" id="foot"></p>
 </main>
 <main class="wrap" id="colpage" hidden></main>
+<div class="dlgbg" id="dlgbg" hidden></div>
 <dialog id="dlg"></dialog>
 <script>
 const D = /*DATA*/null;
@@ -351,6 +355,24 @@ function draw() {
     t.append(tb); box.append(el('div', { class: 'tablebox' }, t));
   }
 }
+// Detaljvinduet skal alltid legge seg over det du ser på. Nettlesere og filvisere uten <dialog>
+// (eller uten showModal) viste det ellers nederst på siden, så da lager vi overlegget selv.
+function showDlg() {
+  const d = $('#dlg');
+  document.documentElement.classList.add('dlgopen');
+  if (typeof d.showModal === 'function') { try { if (!d.open) d.showModal(); d.scrollTop = 0; return; } catch (e) { /* faller tilbake */ } }
+  d.setAttribute('open', ''); $('#dlgbg').hidden = false; d.scrollTop = 0;
+  const f = d.querySelector('.close'); if (f) f.focus();
+}
+function closeDlg() {
+  const d = $('#dlg');
+  if (typeof d.close === 'function' && d.open) d.close(); else d.removeAttribute('open');
+  $('#dlgbg').hidden = true; document.documentElement.classList.remove('dlgopen');
+}
+$('#dlg').addEventListener('close', closeDlg);
+$('#dlg').addEventListener('click', e => { if (e.target === e.currentTarget) closeDlg(); });
+$('#dlgbg').addEventListener('click', closeDlg);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#dlg').hasAttribute('open')) { e.preventDefault(); closeDlg(); } });
 function pdfUrl(d) { const b = atob(d.split(',')[1]); const u = new Uint8Array(b.length); for (let k = 0; k < b.length; k++) u[k] = b.charCodeAt(k); return URL.createObjectURL(new Blob([u], { type: 'application/pdf' })); }
 function open(i) {
   const d = $('#dlg'); d.innerHTML = '';
@@ -369,15 +391,15 @@ function open(i) {
   }
   const body = el('div', { class: 'body' }); body.innerHTML = i.body;
   d.append(el('div', { class: 'dlg' },
-    el('div', { class: 'top' }, el('span', { class: 'muted' }, D.title), el('button', { class: 'close', 'aria-label': 'Lukk', onclick: () => d.close() }, '×')),
+    el('div', { class: 'top' }, el('span', { class: 'muted' }, D.title), el('button', { class: 'close', 'aria-label': 'Lukk', onclick: closeDlg }, '×')),
     i.images.length ? el('div', { class: 'gal' }, big, i.images.length > 1 ? th : '') : '',
     el('div', { class: 'info' }, el('h2', {}, i.name), el('div', { class: 'val' }, kr(i.value)),
       el('dl', {}, el('dt', {}, 'Plassering'), el('dd', {}, i.places.join(', ') || '–'), el('dt', {}, 'Anskaffet'), el('dd', {}, i.dateText || 'Ikke oppgitt')),
       i.receipts.length ? el('div', {}, el('div', { class: 'muted', style: 'font-size:13px;margin-bottom:6px' }, 'Kvittering'), rc) : '',
-      i.col !== undefined ? el('button', { class: 'colbtn', onclick: () => { d.close(); location.hash = 'samling-' + i.col; } }, 'Vis bøkene i samlingen (' + COLS[i.col].books.length + ')') : '',
+      i.col !== undefined ? el('button', { class: 'colbtn', onclick: () => { closeDlg(); location.hash = 'samling-' + i.col; } }, 'Vis bøkene i samlingen (' + COLS[i.col].books.length + ')') : '',
       i.body.trim() ? body : '')));
   if (i.images.length) show(0);
-  d.showModal();
+  showDlg();
 }
 const COLS = D.collections || [];
 const cover = b => b.cover ? el('span', { class: 'cv img' }, el('img', { src: b.cover, alt: '' })) : el('span', { class: 'cv' }, el('span', { class: 't' }, b.title), el('span', { class: 'a' }, b.authors[0] || ''));
@@ -391,13 +413,13 @@ function openBook(b, c) {
   const d = $('#dlg'); d.innerHTML = '';
   const body = el('div', { class: 'body' }); body.innerHTML = b.body || '';
   d.append(el('div', { class: 'dlg' },
-    el('div', { class: 'top' }, el('span', { class: 'muted' }, c.name), el('button', { class: 'close', 'aria-label': 'Lukk', onclick: () => d.close() }, '×')),
+    el('div', { class: 'top' }, el('span', { class: 'muted' }, c.name), el('button', { class: 'close', 'aria-label': 'Lukk', onclick: closeDlg }, '×')),
     el('div', { class: 'info', style: 'flex-direction:row;gap:18px;align-items:flex-start' }, el('div', { style: 'width:120px;flex:none' }, cover(b)),
       el('div', { style: 'display:flex;flex-direction:column;gap:10px' }, el('h2', {}, b.title), el('div', { class: 'val' }, b.authors.join(', ')),
         el('dl', {}, el('dt', {}, 'Utgitt'), el('dd', {}, b.year || '–'), el('dt', {}, 'ISBN'), el('dd', {}, b.isbn || '–'), el('dt', {}, 'Lest'), el('dd', {}, b.read ? 'Ja' : 'Nei'),
           b.value !== null && b.value !== undefined ? [el('dt', {}, 'Verdi'), el('dd', {}, kr(b.value))] : null),
         (b.body || '').trim() ? body : ''))));
-  d.showModal();
+  showDlg();
 }
 function colPage() {
   const m = /^#samling-(\\d+)$/.exec(location.hash);
