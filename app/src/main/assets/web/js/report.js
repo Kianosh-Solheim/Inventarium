@@ -74,6 +74,10 @@ tr{page-break-inside:avoid}
 .facts{display:grid;grid-template-columns:38mm 1fr;gap:1.5mm 4mm;margin:3mm 0 4mm;font-size:9.5pt}
 .facts dt{color:#5B6A70}.facts dd{margin:0}
 .notes{font-size:9.5pt}.notes img{max-width:60mm}
+.hist{margin:0 0 4mm;page-break-inside:avoid}.hist h3{font-size:10pt;margin:0 0 1.5mm}
+.hist ol{list-style:none;margin:0;padding:0 0 0 4mm;border-left:0.6mm solid #D9DDDB;font-size:9.5pt}
+.hist li{margin:0 0 1.2mm;position:relative}.hist li::before{content:'';position:absolute;left:-5.4mm;top:1.3mm;width:2mm;height:2mm;border-radius:50%;background:#fff;border:0.5mm solid #A8202B}
+.hist li.now::before{background:#A8202B}.hist .w{color:#5B6A70;font-weight:600}
 .receipt{page-break-inside:avoid;margin-top:5mm}
 .receipt h3{font-size:12pt;margin-bottom:2mm}
 .receipt img{display:block;max-width:100%;max-height:230mm;border:1px solid #D9DDDB;margin-bottom:3mm}
@@ -193,9 +197,12 @@ ${M.byPlace(counts, rates).length > 1 ? `<table style="max-width:120mm;margin-to
         !i.receipts.length && parentOf(i) && parentOf(i).receipts.length ? ['Kvittering', 'Felles for samlingen, se ' + parentOf(i).name] : null,
       ].filter(Boolean);
       const notes = ctx.renderBody ? ctx.renderBody(i) : '';
+      const hist = M.sortHistory(i.history || []);
+      const histHtml = hist.length ? `<div class="hist"><h3>Historikk</h3><ol>${hist.map(e => `<li${e.to === M.NOW ? ' class="now"' : ''}><span class="w">${esc(M.historyWhen(e) || 'Uten dato')}${e.to === M.NOW ? ' (pågår)' : ''}</span> ${esc(e.text)}</li>`).join('')}</ol></div>` : '';
       parts.push(`<section class="item"><h2>${esc(i.name)}</h2>
 ${photos.length ? `<div class="photos${photos.length > 1 ? ' many' : ''}">${photos.map(u => `<img src="${u}" alt="">`).join('')}</div>` : ''}
 <dl class="facts num">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+${histHtml}
 ${notes ? `<div class="notes">${notes}</div>` : ''}
 ${receipts.join('')}</section>`);
       const g = groups.find(x => x.item === i && x.books.length);

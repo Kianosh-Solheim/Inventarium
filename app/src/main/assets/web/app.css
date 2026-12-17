@@ -480,3 +480,28 @@ body:has(.updbar) .toast{bottom:140px}
 .lapp blockquote{margin:0;font:italic 500 18px/1.4 var(--serif);white-space:pre-wrap}
 .lapp figcaption{margin-top:8px;font:500 13px var(--sans);color:#6B5E3A;text-align:right}
 .lappin{font-family:var(--serif);font-style:italic;font-size:17px}
+
+/* history: a timeline of what happened to a thing */
+.tl{list-style:none;margin:0;padding:2px 0 0 0;position:relative}
+.tl-e{position:relative;padding:0 0 16px 26px}
+.tl-e::before{content:'';position:absolute;left:5px;top:6px;bottom:-6px;width:2px;background:var(--rule)}
+.tl-e:last-child::before{display:none}
+.tl-e::after{content:'';position:absolute;left:0;top:4px;width:8px;height:8px;border-radius:50%;background:var(--paper);border:2px solid var(--gules)}
+.tl-e.origin::after{border-color:var(--or-ink);background:var(--or)}
+.tl-e.now::after{background:var(--gules);box-shadow:0 0 0 4px var(--tint)}
+.tl-e.undated::after{border-style:dashed;border-color:var(--soft)}
+.tl-when{font-size:13px;font-weight:600;color:var(--ink2);display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;font-variant-numeric:lining-nums tabular-nums}
+.tl-when .soft{font-weight:400}
+.tl-what{font:500 18px/1.35 var(--serif);margin-top:2px}
+.tl-e.origin .tl-what{color:var(--soft);font-style:italic}
+.badge.tl-now{background:var(--tint);color:var(--gules)}
+.tl-end{font-size:13px;margin-top:4px}
+.histquick{padding:14px;display:flex;flex-direction:column;gap:10px}
+.checkrow{display:inline-flex;align-items:center;gap:8px;font-size:14px;color:var(--ink2)}
+.checkrow input{width:18px;height:18px;accent-color:var(--gules)}
+.histed{gap:8px}
+.histrow{display:grid;grid-template-columns:1fr;gap:6px;padding:10px;border:1px solid var(--rule);border-radius:12px;background:var(--paper)}
+.histrow .dates{display:flex;align-items:center;gap:6px}
+.histrow .dates .input{flex:1;min-width:0;width:0}
+.histrow .rowend{display:flex;justify-content:space-between;align-items:center;gap:8px}
+@media (min-width:700px){.histrow{grid-template-columns:minmax(0,1.3fr) minmax(0,1.4fr) auto;align-items:center}}
