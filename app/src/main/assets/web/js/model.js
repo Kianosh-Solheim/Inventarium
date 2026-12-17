@@ -10,7 +10,48 @@
     date: 'Anskaffelse', receipt: 'Kvittering/Bankutskrift', tags: 'tags',
     category: 'Kategori', warranty: 'Garanti til', barcode: 'Strekkode',
     author: 'Forfatter', year: 'Utgitt', isbn: 'ISBN', read: 'Lest', readDate: 'Lest dato', collection: 'Samling',
+    how: 'Anskaffet som', newPrice: 'Nypris (kr)', seller: 'Kjøpt fra', originals: 'Original kvittering', giver: 'Gave fra', lapp: 'Lapp',
   };
+  /**
+   * How a thing came to be owned: bought new (no mark), bought used, or a gift. For a used thing, Verdi (kr) is what
+   * was paid for it, Nypris (kr) what it cost new, Kvittering/Bankutskrift the receipts of this purchase (a Finn
+   * transaction, a bank statement) and Original kvittering the first owner's receipts. For a gift, Verdi (kr) is what it is
+   * worth, Gave fra who gave it. Lapp is a short card of text, on anything.
+   */
+  const HOW = { brukt: 'Brukt', gave: 'Gave' };
+  const HOW_NAMES = { '': 'Kjøpt ny', brukt: 'Kjøpt brukt', gave: 'Gave' };
+  function howOf(v) {
+    const s = String(v === null || v === undefined ? '' : v).toLowerCase();
+    return /brukt|used|second/.test(s) ? 'brukt' : /gave|gift/.test(s) ? 'gave' : '';
+  }
+  const plainText = v => v === null || v === undefined ? '' : String(Array.isArray(v) ? v.join(', ') : v).trim();
+  const fileLinks = (raw, path, idx) => asList(raw).map(r => ({ link: linkTarget(r), path: idx ? idx.resolve(r, path) : null })).filter(x => x.link);
+
+  /** The acquisition fields of a note, shared by items and books. */
+  function acquisition(props, path, idx) {
+    const how = howOf(props[K.how]);
+    return {
+      how, newPrice: num(props[K.newPrice]), seller: plainText(props[K.seller]), giver: plainText(props[K.giver]), lapp: plainText(props[K.lapp]),
+      originals: fileLinks(props[K.originals], path, idx),
+    };
+  }
+
+  /**
+   * Writes the acquisition fields into [ch]. Only the fields that belong to the chosen kind are kept, so a thing
+   * changed back to "kjøpt ny" carries no seller or original receipt it no longer has.
+   */
+  function writeAcquisition(ch, form) {
+    const set = (key, v) => { ch[key] = v !== null && v !== undefined && v !== '' && !(Array.isArray(v) && !v.length) ? v : undefined; };
+    const how = form.how || '';
+    set(K.how, HOW[how] || '');
+    set(K.newPrice, how && form.newPrice !== null && form.newPrice !== undefined ? form.newPrice : '');
+    set(K.seller, how === 'brukt' ? (form.seller || '').trim() : '');
+    const orig = how === 'brukt' ? (form.originals || []) : [];
+    set(K.originals, orig.length === 1 ? wikilink(orig[0]) : orig.map(wikilink));
+    set(K.giver, how === 'gave' ? (form.giver || '').trim() : '');
+    set(K.lapp, (form.lapp || '').trim());
+  }
+
   /** Book notes carry this tag instead of Inventarium, so they stay out of the main list. */
   const BOOK_TAG = 'Bok';
 
@@ -113,7 +154,7 @@
       category: props[K.category] ? String(asList(props[K.category])[0]).trim() : '',
       warranty: isoDate(props[K.warranty]),
       barcode: props[K.barcode] === null || props[K.barcode] === undefined ? '' : String(props[K.barcode]).trim(),
-      images, receipts,
+      images, receipts, ...acquisition(props, path, idx),
     };
   }
 
@@ -144,7 +185,7 @@
       places: asList(props[K.place]).map(String).filter(Boolean),
       category: props[K.category] ? String(asList(props[K.category])[0]).trim() : 'Bøker',
       warranty: null, barcode: '',
-      images, receipts,
+      images, receipts, ...acquisition(props, path, idx),
     };
   }
 
@@ -166,6 +207,8 @@
     opt(K.value, form.value);
     opt(K.date, form.date);
     opt(K.place, form.places && form.places.length ? form.places : null);
+    if ('receipts' in form) ch[K.receipt] = !form.receipts.length ? undefined : form.receipts.length === 1 ? wikilink(form.receipts[0]) : form.receipts.map(wikilink);
+    if ('how' in form) writeAcquisition(ch, form);
     // Extra fields from an import (Forlag, Sider, Emner, Serie, Lagt til); empty ones are left out.
     for (const [k, v] of Object.entries(form.extra || {})) if (!(k in ch)) opt(k, v);
     const tags = asList(had[K.tags]).map(String);
@@ -173,6 +216,11 @@
     ch[K.tags] = tags;
     return FM.stringify(doc, ch, form.body);
   }
+
+  /** Words to search by for how a thing was acquired: "brukt", "gave", the giver, the seller, the note. */
+  const acqText = i => [i.how ? HOW_NAMES[i.how] + ' ' + i.how : '', i.giver, i.seller, i.lapp].filter(Boolean).join(' ');
+  /** What was saved by buying used: price new less price paid, or null when either is missing. */
+  const saved = i => i.how === 'brukt' && i.newPrice !== null && i.newPrice !== undefined && i.value !== null && i.value !== undefined && i.newPrice > i.value ? i.newPrice - i.value : null;
 
   /** Books that belong to no collection count in the totals; books in a collection are covered by its price. */
   const counted = (items, books) => items.concat((books || []).filter(b => !b.collection && b.value !== null));
@@ -190,7 +238,7 @@
   function lastName(n) { if (!n) return ''; const p = String(n).trim().split(/\s+/); return p[p.length - 1] + ' ' + p.slice(0, -1).join(' '); }
   function bookMatches(b, q) {
     if (!q) return true;
-    const hay = (b.name + ' ' + b.authors.join(' ') + ' ' + b.year + ' ' + b.isbn + ' ' + (b.collectionLink || '') + ' ' + b.body).toLowerCase();
+    const hay = (b.name + ' ' + b.authors.join(' ') + ' ' + b.year + ' ' + b.isbn + ' ' + (b.collectionLink || '') + ' ' + acqText(b) + ' ' + b.body).toLowerCase();
     return q.toLowerCase().split(/\s+/).filter(Boolean).every(w => hay.includes(w));
   }
 
@@ -214,7 +262,7 @@
   /** The folder the attachments are in (photos and receipts), where new ones go. */
   function filesFolder(items, itemsDir) {
     const dirs = [];
-    for (const i of items) for (const f of [...i.images, ...i.receipts]) if (f.path) dirs.push(dirname(f.path));
+    for (const i of items) for (const f of [...i.images, ...i.receipts, ...(i.originals || [])]) if (f.path) dirs.push(dirname(f.path));
     const common = mostCommon(dirs.filter(d => d !== itemsDir));
     if (common !== undefined) return common;
     return join(dirname(itemsDir), 'Filer');
@@ -295,7 +343,7 @@
 
   function matches(i, q) {
     if (!q) return true;
-    const hay = (i.name + ' ' + i.places.join(' ') + ' ' + (i.category || '') + ' ' + (i.barcode || '') + ' ' + i.body).toLowerCase();
+    const hay = (i.name + ' ' + i.places.join(' ') + ' ' + (i.category || '') + ' ' + (i.barcode || '') + ' ' + acqText(i) + ' ' + i.body).toLowerCase();
     return q.toLowerCase().split(/\s+/).filter(Boolean).every(w => hay.includes(w));
   }
 
@@ -316,6 +364,7 @@
     if ('barcode' in form) opt(K.barcode, form.barcode);
     ch[K.receipt] = form.receipts.length === 0 ? (K.receipt in had ? undefined : undefined)
       : form.receipts.length === 1 ? wikilink(form.receipts[0]) : form.receipts.map(wikilink);
+    if ('how' in form) writeAcquisition(ch, form);
     const tags = asList(had[K.tags]).map(String);
     if (!tags.some(t => t.replace(/^#/, '').toLowerCase() === TAG.toLowerCase())) tags.push(TAG);
     ch[K.tags] = tags;
@@ -402,6 +451,7 @@
   const qrPath = text => String(text || '').startsWith(QR_PREFIX) ? String(text).slice(QR_PREFIX.length) : null;
 
   const api = {
+    HOW, HOW_NAMES, howOf, acquisition, saved,
     BOOK_TAG, book, bookText, counted, bookPath, BOOK_SORTS, bookMatches, isbn13, lastName,
     CATEGORIES, DEFAULT_RATES, FALLBACK_RATE, rateOf, valueAt, totalToday, warrantyDays, warrantySoon, addYears,
     byCategory, byPlace, timeline, qrText, qrPath, toDate,

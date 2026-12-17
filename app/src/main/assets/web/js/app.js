@@ -349,10 +349,11 @@
 
   function shown() {
     const soon = S.onlyWarranty ? new Set(M.warrantySoon(S.items, S.settings.warnDays || 60).map(x => x.item)) : null;
-    return S.items.filter(i => (!S.place || i.places.includes(S.place)) && M.matches(i, S.q) && (!S.onlyMissing || missingReceipt(i)) && (!soon || soon.has(i)))
+    const how = S.how === undefined || S.how === null ? null : S.how;
+    return S.items.filter(i => (!S.place || i.places.includes(S.place)) && M.matches(i, S.q) && (!S.onlyMissing || missingReceipt(i)) && (!soon || soon.has(i)) && (how === null || i.how === how))
       .sort(M.SORTS[S.sort] || M.SORTS['value-desc']);
   }
-  const missingReceipt = i => i.receipts.some(r => !r.path);
+  const missingReceipt = i => i.receipts.some(r => !r.path) || (i.originals || []).some(r => !r.path);
 
   function overview(r) {
     const list = shown();
@@ -383,7 +384,11 @@
     if (!wide.matches) frag.append(h('div', { style: 'padding:0 20px 8px' }, search));
     const sortSel = h('select', { 'aria-label': 'Sortering', onchange: e => { S.sort = e.target.value; localStorage.setItem('inv.sort', S.sort); refreshList(); } },
       Object.entries(M.SORT_NAMES).map(([k, v]) => h('option', { value: k, selected: k === S.sort }, v)));
-    frag.append(h('div', { class: 'subbar' }, h('span', { id: 'count' }, countText(list)), sortSel));
+    // Kjøpt ny / brukt / gave: offered once anything is marked.
+    const howSel = S.items.some(i => i.how) || S.how !== null && S.how !== undefined ? h('select', { 'aria-label': 'Anskaffet som', onchange: e => { S.how = e.target.value === 'alle' ? null : e.target.value; refreshList(); } },
+      h('option', { value: 'alle', selected: S.how === null || S.how === undefined }, 'Alle måter'),
+      ['', 'brukt', 'gave'].map(k => h('option', { value: k, selected: S.how === k }, M.HOW_NAMES[k] + ' (' + S.items.filter(i => i.how === k).length + ')'))) : null;
+    frag.append(h('div', { class: 'subbar' }, h('span', { id: 'count' }, countText(list)), h('span', { style: 'display:flex;gap:8px;align-items:center' }, howSel, sortSel)));
     const miss = S.items.filter(missingReceipt).length;
     if (miss) frag.append(h('p', { class: 'notice' }, miss + (miss === 1 ? ' eiendel lenker' : ' eiendeler lenker') + ' til en kvittering som ikke finnes i hvelvet. ',
       h('button', { onclick: () => { S.onlyMissing = !S.onlyMissing; render(); } }, S.onlyMissing ? 'Vis alle' : 'Vis bare disse')));
@@ -423,17 +428,18 @@
         if (p) { const im = h('img', { alt: '', loading: 'lazy' }); setSrc(im, p.path); ph.append(im); }
         else ph.append(h('span', { class: 'soft', style: 'display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px' }, icon('photo', 26), 'Uten bilde'));
         if (missingReceipt(i)) ph.append(h('span', { class: 'badge warn' }, 'Kvittering mangler'));
+        if (i.how) ph.append(h('span', { class: 'badge how corner ' + i.how }, M.HOW[i.how]));
         return h('a', { class: 'card', href: itemHref(i.path), 'aria-current': cur === i.path ? 'true' : null }, ph,
           h('span', { class: 'tx' }, h('b', {}, i.name), h('span', {}, h('strong', { class: 'num' }, M.kr(i.value)), h('span', { class: 'soft' }, S.booksOf.has(i.path) ? bookCount(S.booksOf.get(i.path).length) : i.places.join(', ')))));
       }));
     }
     const frag = document.createDocumentFragment();
     frag.append(h('ul', { class: 'list mob' }, list.map(i => h('li', {}, h('a', { href: itemHref(i.path), 'aria-current': cur === i.path ? 'true' : null }, thumb(i),
-      h('span', { class: 'nm' }, h('b', {}, i.name), h('span', {}, [S.booksOf.has(i.path) ? bookCount(S.booksOf.get(i.path).length) : null, i.places.join(', '), M.dateShort(i.date)].filter(Boolean).join(', '))),
+      h('span', { class: 'nm' }, h('b', {}, i.name), h('span', {}, [i.how ? M.HOW[i.how] : null, S.booksOf.has(i.path) ? bookCount(S.booksOf.get(i.path).length) : null, i.places.join(', '), M.dateShort(i.date)].filter(Boolean).join(', '))),
       h('span', { class: 'val' }, M.kr(i.value)))))));
     if (wide.matches) {
       const rows = list.map(i => h('tr', { 'aria-current': cur === i.path ? 'true' : null, tabindex: '0', onclick: () => go('i', i.path), onkeydown: e => { if (e.key === 'Enter') go('i', i.path); } },
-        h('td', {}, thumb(i)), h('td', { class: 'n' }, i.name, S.booksOf.has(i.path) ? h('span', { class: 'soft', style: 'display:block;font:400 12px var(--sans)' }, bookCount(S.booksOf.get(i.path).length)) : null), h('td', { class: 'r' }, i.value === null ? '–' : M.kr(i.value, { bare: true, decimals: true })),
+        h('td', {}, thumb(i)), h('td', { class: 'n' }, i.name, i.how ? [' ', howBadge(i)] : null, S.booksOf.has(i.path) ? h('span', { class: 'soft', style: 'display:block;font:400 12px var(--sans)' }, bookCount(S.booksOf.get(i.path).length)) : null), h('td', { class: 'r' }, i.value === null ? '–' : M.kr(i.value, { bare: true, decimals: true })),
         h('td', {}, i.places.join(', ')), h('td', { class: 'num', style: i.date ? null : 'color:var(--soft)' }, i.date ? M.dateShort(i.date) : 'Ikke oppgitt'),
         h('td', {}, i.receipts.length ? (missingReceipt(i) ? h('span', { class: 'badge warn' }, 'Fil mangler') : h('span', { class: 'badge pdf' }, M.isPdf(i.receipts[0].path) ? 'PDF' : 'Bilde')) : h('span', { class: 'soft' }, '–'))));
       frag.append(h('div', { class: 'tablebox' }, h('table', { class: 'inv' },
@@ -479,12 +485,14 @@
         inPanel ? h('a', { class: 'iconbtn bare', href: '#/', 'aria-label': 'Lukk' }, icon('close')) : null)));
     const g = gallery(it); if (g) frag.append(g);
     const d = h('div', { class: 'detail' });
-    d.append(h('div', { style: 'display:flex;flex-direction:column;gap:4px' }, h('h2', { class: 'name' }, it.name), h('div', { class: 'value' }, it.value === null ? 'Verdi ikke oppgitt' : M.kr(it.value))));
+    d.append(h('div', { style: 'display:flex;flex-direction:column;gap:4px' }, h('h2', { class: 'name' }, it.name), h('div', { class: 'value' }, it.value === null ? 'Verdi ikke oppgitt' : M.kr(it.value), it.how ? ' ' : null, howBadge(it))));
+    const lp = lappCard(it); if (lp) d.append(lp);
     const today = M.valueAt(it, S.settings.rates);
     const wd = M.warrantyDays(it);
     d.append(h('dl', { class: 'facts box' },
       h('dt', {}, 'Plassering'), h('dd', {}, it.places.join(', ') || '–'),
-      h('dt', {}, 'Anskaffet'), h('dd', { style: it.date ? null : 'color:var(--soft)' }, it.date ? M.dateLong(it.date) : 'Ikke oppgitt'),
+      h('dt', {}, it.how === 'gave' ? 'Fikk den' : 'Anskaffet'), h('dd', { style: it.date ? null : 'color:var(--soft)' }, it.date ? M.dateLong(it.date) : 'Ikke oppgitt'),
+      acqFacts(it),
       h('dt', {}, 'Kategori'), h('dd', { style: it.category ? null : 'color:var(--soft)' }, it.category || 'Ingen'),
       it.value !== null ? [h('dt', {}, 'Anslått verdi i dag'), h('dd', {}, M.kr(Math.round(today)), h('span', { class: 'soft' }, it.date ? ' (' + M.rateOf(it, S.settings.rates) + ' % i året)' : ' (uten dato)'))] : null,
       it.warranty ? [h('dt', {}, 'Garanti til'), h('dd', { class: wd !== null && wd >= 0 && wd <= (S.settings.warnDays || 60) ? 'warnText' : null }, M.dateLong(it.warranty), h('span', { class: 'soft' }, wd < 0 ? ' (utløpt)' : ' (' + whenText(wd) + ')'))] : null,
@@ -495,10 +503,11 @@
       for (const r of it.receipts) box.append(fileRow(r));
       const readable = it.receipts.find(r => r.path && /\.(pdf|png|jpe?g|webp|heic)$/i.test(r.path) && !/bankutskrift|kontoutskrift/i.test(r.path));
       d.append(h('section', { style: 'display:flex;flex-direction:column;gap:8px' },
-        h('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:8px' }, h('h2', { class: 'sec', style: 'margin:0' }, it.receipts.length > 1 ? 'Kvitteringer' : 'Kvittering'),
+        h('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:8px' }, h('h2', { class: 'sec', style: 'margin:0' }, (it.receipts.length > 1 ? 'Kvitteringer' : 'Kvittering') + (it.how === 'brukt' ? ' for kjøpet' : '')),
           readable ? h('button', { class: 'btn small', onclick: () => { S.draft = null; S.autoRead = readable.path; go('e', it.path); } }, icon('receipt', 16), 'Fyll inn fra kvitteringen') : null),
         box));
     }
+    const og = originalsSection(it); if (og) d.append(og);
     const inside = S.booksOf.get(it.path) || [];
     if (inside.length || it.category === 'Bøker') {
       const read = inside.filter(b => b.read).length;
@@ -633,6 +642,112 @@
     }
   }
 
+  // ------------------------------------------------------------------ bought used, gifts, the note card
+
+  /** A small mark beside the name: "Brukt" or "Gave", or nothing for a thing bought new. */
+  const howBadge = i => i.how ? h('span', { class: 'badge how ' + i.how }, M.HOW[i.how]) : null;
+
+  /** The facts on how a thing was acquired, for the detail view's list. */
+  function acqFacts(it) {
+    if (!it.how) return null;
+    const out = [h('dt', {}, 'Anskaffet som'), h('dd', {}, M.HOW_NAMES[it.how])];
+    if (it.how === 'brukt') {
+      if (it.newPrice !== null) out.push(h('dt', {}, 'Nypris'), h('dd', {}, M.kr(it.newPrice)));
+      if (it.value !== null) out.push(h('dt', {}, 'Betalt brukt'), h('dd', {}, M.kr(it.value), M.saved(it) !== null ? h('span', { class: 'soft' }, ' (' + M.kr(M.saved(it)) + ' under nypris)') : null));
+      if (it.seller) out.push(h('dt', {}, 'Kjøpt fra'), h('dd', {}, it.seller));
+    } else {
+      if (it.giver) out.push(h('dt', {}, 'Gave fra'), h('dd', {}, it.giver));
+      if (it.newPrice !== null) out.push(h('dt', {}, 'Nypris'), h('dd', {}, M.kr(it.newPrice)));
+    }
+    return out;
+  }
+
+  /** The note card ("lapp"): a few lines of text, shown like a small paper card. */
+  function lappCard(it) {
+    if (!it.lapp) return null;
+    return h('figure', { class: 'lapp' }, h('blockquote', {}, it.lapp), it.how === 'gave' && it.giver ? h('figcaption', {}, 'Fra ' + it.giver) : null);
+  }
+
+  /** The original receipts of a used thing, as their own box under the purchase's receipts. */
+  function originalsSection(it) {
+    if (!it.originals || !it.originals.length) return null;
+    const box = h('div', { class: 'box' });
+    for (const r of it.originals) box.append(fileRow(r));
+    return h('section', { style: 'display:flex;flex-direction:column;gap:8px' },
+      h('div', { style: 'display:flex;justify-content:space-between;align-items:baseline;gap:8px' }, h('h2', { class: 'sec', style: 'margin:0' }, it.originals.length > 1 ? 'Originale kvitteringer' : 'Original kvittering'), h('span', { class: 'hint' }, 'Fra første eier')),
+      box);
+  }
+
+  /** Draft fields for the acquisition, from an item or a book (or empty for a new one). */
+  function acqDraft(it) {
+    return {
+      how: it ? it.how : '', newPrice: it && it.newPrice !== null && it.newPrice !== undefined ? String(it.newPrice).replace('.', ',') : '',
+      seller: it ? it.seller : '', giver: it ? it.giver : '', lapp: it ? it.lapp : '',
+      originals: it ? it.originals.map(r => ({ link: r.link, path: r.path })) : [],
+    };
+  }
+
+  /** A list of attached files in a form: each with its kind, name and a remove button, and a button to add more. */
+  function attachList(list, label, addLabel, rerender, extra) {
+    const pick = h('input', { type: 'file', accept: 'application/pdf,image/*', multiple: true, style: 'display:none', onchange: e => {
+      const added = [...e.target.files].map(file => ({ blob: file, name: file.name }));
+      list.push(...added); rerender();
+      if (extra && extra.onAdd) extra.onAdd(added);
+    } });
+    const box = h('div', { style: 'display:flex;flex-direction:column;gap:6px' }, label);
+    list.forEach((r, k) => box.append(h('div', { class: 'attach' },
+      h('span', { class: 'badge ' + (r.path || r.blob ? 'pdf' : 'warn') }, r.blob ? 'Ny' : (r.path ? (M.isPdf(r.path) ? 'PDF' : 'Bilde') : 'Mangler')),
+      h('span', { class: 'fn' }, r.blob ? r.name : r.link),
+      extra && extra.button ? extra.button(r) : null,
+      h('button', { type: 'button', class: 'btn small ghost', onclick: () => { list.splice(k, 1); rerender(); } }, 'Fjern'))));
+    box.append(pick, h('div', {}, h('button', { type: 'button', class: 'btn small', onclick: () => pick.click() }, icon('plus', 16), list.length ? 'Legg til en til' : addLabel)));
+    return box;
+  }
+  const fieldLabel = t => h('span', { style: 'font-size:13px;font-weight:500;color:var(--ink2)' }, t);
+
+  /** Kjøpt ny / Kjøpt brukt / Gave, and the fields that belong to the choice. [valueLabel] gets the value field's label. */
+  function acqChooser(D, rerender) {
+    return h('div', { class: 'f' }, fieldLabel('Hvordan fikk du den?'),
+      h('div', { class: 'seg howseg', role: 'group', 'aria-label': 'Anskaffet som' },
+        ['', 'brukt', 'gave'].map(k => h('button', { type: 'button', 'aria-pressed': String(D.how === k), onclick: () => { D.how = k; rerender(); } }, M.HOW_NAMES[k]))));
+  }
+  function acqFields(D) {
+    if (D.how === 'brukt') return h('div', { class: 'two' },
+      h('label', { class: 'f' }, 'Nypris (kr)', h('input', { class: 'input num', inputmode: 'decimal', value: D.newPrice, placeholder: 'Hva den kostet ny', oninput: e => { D.newPrice = e.target.value; } })),
+      h('label', { class: 'f' }, 'Kjøpt fra', h('input', { class: 'input', value: D.seller, placeholder: 'Finn.no, selgerens navn …', oninput: e => { D.seller = e.target.value; } })));
+    if (D.how === 'gave') return h('div', { class: 'two' },
+      h('label', { class: 'f' }, 'Gave fra', h('input', { class: 'input', value: D.giver, placeholder: 'Hvem du fikk den av', oninput: e => { D.giver = e.target.value; } })),
+      h('label', { class: 'f' }, 'Nypris (kr)', h('input', { class: 'input num', inputmode: 'decimal', value: D.newPrice, placeholder: 'Valgfritt', oninput: e => { D.newPrice = e.target.value; } })));
+    return null;
+  }
+  const valueLabel = D => D.how === 'brukt' ? 'Betalt (kr)' : D.how === 'gave' ? 'Verdi (kr)' : 'Verdi (kr)';
+  const valueHint = D => D.how === 'brukt' ? 'Det du betalte for den brukt.' : D.how === 'gave' ? 'Omtrent hva gaven er verdt.' : null;
+  function lappField(D) {
+    return h('label', { class: 'f' }, 'Lapp', h('textarea', { class: 'input lappin', rows: 3, placeholder: D.how === 'gave' ? 'Det som sto på gavelappen, eller en liten hilsen …' : 'En liten lapp: hvorfor, hvem, et minne …', oninput: e => { D.lapp = e.target.value; } }, D.lapp));
+  }
+  /** Checks the acquisition fields; returns an error text or null. */
+  function acqError(D) {
+    if (D.how && D.newPrice.trim() !== '' && M.num(D.newPrice) === null) return 'Nyprisen må være et tall, for eksempel 8990.';
+    return null;
+  }
+  /** Writes new attached files to the files folder and returns the list as link names. */
+  async function storeFiles(list, isTaken, taken) {
+    const out = [];
+    for (const r of list) {
+      if (!r.blob) { out.push(r.path ? M.basename(r.path) : r.link); continue; }
+      const p = M.freePath(S.filesDir, M.safeName(r.name.replace(/\.[^.]+$/, '')) + '.' + (M.ext(r.name) || 'pdf'), isTaken);
+      await S.store.writeBlob(p, r.blob); taken.add(p); out.push(M.basename(p));
+    }
+    return out;
+  }
+  /** The acquisition part of what is saved. */
+  async function acqForm(D, isTaken, taken) {
+    return {
+      how: D.how, newPrice: D.how && D.newPrice.trim() !== '' ? M.num(D.newPrice) : null, seller: D.seller, giver: D.giver, lapp: D.lapp,
+      originals: D.how === 'brukt' ? await storeFiles(D.originals, isTaken, taken) : [],
+    };
+  }
+
   // ------------------------------------------------------------------ edit
 
   function startDraft(it) {
@@ -648,6 +763,7 @@
       category: it ? it.category : '',
       warranty: it ? (it.warranty || '') : '',
       barcode: it ? it.barcode : (S.newBarcode || ''),
+      ...acqDraft(it),
       lookupMsg: '', rcMsg: '', rc: null, rcSuggest: [], rcReading: null,
       error: null, saving: false,
     };
@@ -728,9 +844,12 @@
           } }, icon('scan', 16), 'Skann') : null,
           canLookup ? h('button', { type: 'button', class: 'btn small ghost', style: 'height:44px', disabled: !D.barcode, onclick: lookupNow }, 'Slå opp') : null),
         D.lookupMsg ? h('p', { class: 'hint', role: 'status' }, D.lookupMsg) : null));
+      f.append(acqChooser(D, rerender));
       f.append(h('div', { class: 'two' },
-        h('label', { class: 'f' }, 'Verdi (kr)', h('input', { class: 'input num', inputmode: 'decimal', value: D.value, placeholder: '0', oninput: e => { D.value = e.target.value; } })),
-        h('label', { class: 'f' }, 'Anskaffet', h('input', { class: 'input', type: 'date', value: D.date, oninput: e => { D.date = e.target.value; } }))));
+        h('label', { class: 'f' }, valueLabel(D), h('input', { class: 'input num', inputmode: 'decimal', value: D.value, placeholder: '0', oninput: e => { D.value = e.target.value; } })),
+        h('label', { class: 'f' }, D.how === 'gave' ? 'Fikk den' : 'Anskaffet', h('input', { class: 'input', type: 'date', value: D.date, oninput: e => { D.date = e.target.value; } }))));
+      if (valueHint(D)) f.append(h('p', { class: 'hint', style: 'margin-top:-6px' }, valueHint(D)));
+      const af = acqFields(D); if (af) f.append(af);
 
       // category and warranty
       const cats = [...new Set([...M.CATEGORIES.map(c => c[0]), ...S.items.map(i => i.category).filter(Boolean), ...Object.keys(S.settings.rates || {})])].filter(c => c !== 'Uten kategori');
@@ -760,7 +879,7 @@
         // the first receipt in the batch fills in what it can
         if (added[0] && added[0].name && !/bankutskrift|kontoutskrift/i.test(added[0].name)) readIntoDraft(D, added[0], rerender);
       } });
-      const rec = h('div', { style: 'display:flex;flex-direction:column;gap:6px' }, h('span', { style: 'font-size:13px;font-weight:500;color:var(--ink2)' }, 'Kvittering eller bankutskrift'));
+      const rec = h('div', { style: 'display:flex;flex-direction:column;gap:6px' }, h('span', { style: 'font-size:13px;font-weight:500;color:var(--ink2)' }, D.how === 'brukt' ? 'Kvittering for kjøpet (Finn, Vipps, bankutskrift)' : 'Kvittering eller bankutskrift'));
       D.receipts.forEach((r, k) => rec.append(h('div', { class: 'attach' },
         h('span', { class: 'badge ' + (r.path || r.blob ? 'pdf' : 'warn') }, r.blob ? 'Ny' : (r.path ? (M.isPdf(r.path) ? 'PDF' : 'Bilde') : 'Mangler')),
         h('span', { class: 'fn' }, r.blob ? r.name : r.link),
@@ -770,6 +889,8 @@
       const note = draftReceiptNote(D, rerender);
       if (note) rec.append(note);
       f.append(rec);
+      if (D.how === 'brukt') f.append(attachList(D.originals, h('span', { style: 'display:flex;justify-content:space-between;gap:8px;align-items:baseline' }, fieldLabel('Original kvittering'), h('span', { class: 'hint' }, 'Fra den som kjøpte den ny')), 'Legg til original kvittering', rerender));
+      f.append(lappField(D));
 
       f.append(h('label', { class: 'f' }, 'Notater', h('textarea', { class: 'input', rows: 5, placeholder: 'Serienummer, garanti, tilstand …', oninput: e => { D.body = e.target.value; } }, D.body)));
       if (D.error) f.append(h('p', { class: 'err', role: 'alert' }, D.error));
@@ -783,6 +904,7 @@
       if (!D.name.trim()) { D.error = 'Gi eiendelen et navn.'; return rerender(); }
       const value = D.value.trim() === '' ? null : M.num(D.value);
       if (D.value.trim() !== '' && value === null) { D.error = 'Verdien må være et tall, for eksempel 1499 eller 1341,88.'; return rerender(); }
+      if (acqError(D)) { D.error = acqError(D); return rerender(); }
       D.saving = true; D.error = null; saveBtn.disabled = true; saveBtn.textContent = 'Lagrer …';
       try {
         const taken = new Set(S.files.map(f => f.p));
@@ -808,7 +930,8 @@
           if (taken.has(M.join(M.dirname(it.path), name + '.md'))) throw new Error('Det finnes allerede en eiendel som heter ' + name + '.');
           path = await S.store.rename(it.path, name + '.md');
         }
-        const text = M.noteText(it, { places: D.places, images, value, date: D.date || null, receipts, body: D.body, category: D.category, warranty: D.warranty || null, barcode: D.barcode });
+        const acq = await acqForm(D, isTaken, taken);
+        const text = M.noteText(it, { places: D.places, images, value, date: D.date || null, receipts, body: D.body, category: D.category, warranty: D.warranty || null, barcode: D.barcode, ...acq });
         if (D.warranty && S.store.askNotifications) S.store.askNotifications();
         S.newBarcode = null;
         await S.store.writeText(path, text);
@@ -841,7 +964,8 @@
   // ------------------------------------------------------------------ what is missing, and category suggestions
 
   const GAPS = [
-    ['receipt', 'Kvittering', i => !i.receipts.some(r => r.path)],
+    // A gift has no receipt to keep; a used thing counts the original receipt as one.
+    ['receipt', 'Kvittering', i => i.how !== 'gave' && !i.receipts.some(r => r.path) && !(i.originals || []).some(r => r.path)],
     ['photo', 'Bilde', i => !i.images.some(x => x.path)],
     ['value', 'Verdi', i => i.value === null || i.value === undefined],
     ['date', 'Kjøpsdato', i => !i.date],
@@ -1403,7 +1527,7 @@
     const cur = route().arg;
     return h('ul', { class: 'list' }, list.map(b => h('li', {}, h('a', { href: bookHref(b.path), 'aria-current': cur === b.path ? 'true' : null },
       bookCover(b, 'bthumb'),
-      h('span', { class: 'nm' }, h('b', {}, b.name), h('span', {}, [b.authors.join(', '), b.year, b.collection ? null : 'Enkeltbok'].filter(Boolean).join(', '))),
+      h('span', { class: 'nm' }, h('b', {}, b.name), h('span', {}, [b.authors.join(', '), b.year, b.collection ? null : 'Enkeltbok', b.how ? M.HOW[b.how] + (b.giver ? ' fra ' + b.giver : '') : null].filter(Boolean).join(', '))),
       b.read ? h('span', { class: 'bread' }, icon('check', 12), 'Lest') : h('span', { class: 'soft', style: 'font-size:12px' }, 'Ikke lest')))));
   }
 
@@ -1783,16 +1907,23 @@
     d.append(h('div', { class: 'bhead' }, h('button', { class: 'bbig', 'aria-label': 'Vis omslaget', onclick: () => imgs.length && openImages(imgs.map(x => x.path), 0, b.name) }, bookCover(b, 'bcover big')),
       h('div', { style: 'display:flex;flex-direction:column;gap:6px;min-width:0' }, h('h2', { class: 'name' }, b.name),
         b.authors.length ? h('div', { style: 'font:500 18px var(--serif);color:var(--ink2)' }, b.authors.join(', ')) : null,
+        b.how ? h('div', {}, howBadge(b)) : null,
         h('label', { class: 'readtoggle' }, h('input', { type: 'checkbox', checked: b.read, onchange: async e => { e.target.nextSibling.textContent = e.target.checked ? 'Lest' : 'Ikke lest'; await saveBookQuick(b, { read: e.target.checked, readDate: e.target.checked ? (b.readDate || new Date().toISOString().slice(0, 10)) : '' }); } }), b.read ? 'Lest' + (b.readDate ? ' ' + M.dateShort(b.readDate) : '') : 'Ikke lest'))));
     d.append(h('dl', { class: 'facts box' },
       h('dt', {}, 'Utgitt'), h('dd', { style: b.year ? null : 'color:var(--soft)' }, b.year || 'Ikke oppgitt'),
       h('dt', {}, 'ISBN'), h('dd', { class: 'num', style: b.isbn ? null : 'color:var(--soft)' }, b.isbn || 'Ikke oppgitt'),
       h('dt', {}, 'Samling'), h('dd', {}, col ? h('a', { href: itemHref(col.path) }, col.name) : (b.collectionLink ? b.collectionLink + ' (finnes ikke)' : 'Enkeltbok')),
-      !b.collection && b.value !== null ? [h('dt', {}, 'Verdi'), h('dd', {}, M.kr(b.value))] : null,
-      b.date ? [h('dt', {}, 'Anskaffet'), h('dd', {}, M.dateLong(b.date))] : null,
+      !b.collection && b.value !== null && b.how !== 'brukt' ? [h('dt', {}, 'Verdi'), h('dd', {}, M.kr(b.value))] : null,
+      b.date ? [h('dt', {}, b.how === 'gave' ? 'Fikk den' : 'Anskaffet'), h('dd', {}, M.dateLong(b.date))] : null,
+      acqFacts(b.collection && b.how === 'brukt' ? Object.assign({}, b, { value: null }) : b),
       ...BOOK_EXTRA.map(k => { const v = b.props[k]; const list = Array.isArray(v) ? v.map(String).filter(Boolean) : (v === null || v === undefined || v === '' ? [] : [String(v)]);
         return list.length ? [h('dt', {}, k), h('dd', {}, k === 'Lagt til' && /^\d{4}-\d\d-\d\d/.test(list[0]) ? M.dateLong(list[0].slice(0, 10)) : list.join(', '))] : null; })));
-    if (b.receipts.length) { const box = h('div', { class: 'box' }); for (const r of b.receipts) box.append(fileRow(r)); d.append(box); }
+    const lp = lappCard(b); if (lp) d.append(lp);
+    if (b.receipts.length) {
+      const box = h('div', { class: 'box' }); for (const r of b.receipts) box.append(fileRow(r));
+      d.append(h('section', { style: 'display:flex;flex-direction:column;gap:8px' }, h('h2', { class: 'sec', style: 'margin:0' }, (b.receipts.length > 1 ? 'Kvitteringer' : 'Kvittering') + (b.how === 'brukt' ? ' for kjøpet' : '')), box));
+    }
+    const og = originalsSection(b); if (og) d.append(og);
     const body = bodyHtml(b);
     d.append(h('section', { style: 'display:flex;flex-direction:column;gap:8px' }, h('h2', { class: 'sec', style: 'margin:0' }, 'Notater'),
       body ? h('div', { class: 'md', html: body }) : h('p', { class: 'placeholder' }, 'Ingen notater ennå.')));
@@ -1827,6 +1958,7 @@
         key, title: b ? b.name : '', authors: b ? b.authors.join(', ') : '', year: b ? b.year : '', isbn: b ? b.isbn : (S.newIsbn || ''),
         read: b ? b.read : false, readDate: b ? (b.readDate || '') : '', collection: b ? (b.collection || '') : (collectionArg && S.byPath.has(collectionArg) ? collectionArg : ''),
         images: b ? b.images.map(i => ({ link: i.link, path: i.path })) : [], value: b && b.value !== null ? String(b.value).replace('.', ',') : '', date: b ? (b.date || '') : '',
+        receipts: b ? b.receipts.map(r => ({ link: r.link, path: r.path })) : [], ...acqDraft(b),
         body: b ? b.body : '', msg: '', error: null, saving: false,
       };
       S.newIsbn = null;
@@ -1895,10 +2027,17 @@
       f.append(h('div', { class: 'two' },
         h('label', { class: 'f readrow' }, h('span', {}, 'Lest'), h('input', { type: 'checkbox', checked: D.read, style: 'width:22px;height:22px;accent-color:var(--gules)', onchange: e => { D.read = e.target.checked; if (D.read && !D.readDate) D.readDate = new Date().toISOString().slice(0, 10); rerender(); } })),
         D.read ? h('label', { class: 'f' }, 'Lest dato', h('input', { class: 'input', type: 'date', value: D.readDate, oninput: e => { D.readDate = e.target.value; } })) : h('span')));
-      if (!D.collection) f.append(h('div', { class: 'two' },
-        h('label', { class: 'f' }, 'Verdi (kr)', h('input', { class: 'input num', inputmode: 'decimal', value: D.value, placeholder: 'Valgfritt', oninput: e => { D.value = e.target.value; } })),
-        h('label', { class: 'f' }, 'Anskaffet', h('input', { class: 'input', type: 'date', value: D.date, oninput: e => { D.date = e.target.value; } }))));
-      else f.append(h('p', { class: 'hint', style: 'margin-top:-6px' }, 'Verdien og kvitteringen ligger på samlingen.'));
+      f.append(acqChooser(D, rerender));
+      if (!D.collection) {
+        f.append(h('div', { class: 'two' },
+          h('label', { class: 'f' }, valueLabel(D), h('input', { class: 'input num', inputmode: 'decimal', value: D.value, placeholder: 'Valgfritt', oninput: e => { D.value = e.target.value; } })),
+          h('label', { class: 'f' }, D.how === 'gave' ? 'Fikk den' : 'Anskaffet', h('input', { class: 'input', type: 'date', value: D.date, oninput: e => { D.date = e.target.value; } }))));
+        if (valueHint(D)) f.append(h('p', { class: 'hint', style: 'margin-top:-6px' }, valueHint(D)));
+      } else f.append(h('p', { class: 'hint', style: 'margin-top:-6px' }, 'Verdien og kvitteringen for kjøpet ligger på samlingen.'));
+      const af = acqFields(D); if (af) f.append(af);
+      if (!D.collection) f.append(attachList(D.receipts, fieldLabel(D.how === 'brukt' ? 'Kvittering for kjøpet (Finn, Vipps, bankutskrift)' : 'Kvittering'), 'Legg til kvittering', rerender));
+      if (D.how === 'brukt') f.append(attachList(D.originals, h('span', { style: 'display:flex;justify-content:space-between;gap:8px;align-items:baseline' }, fieldLabel('Original kvittering'), h('span', { class: 'hint' }, 'Fra den som kjøpte den ny')), 'Legg til original kvittering', rerender));
+      f.append(lappField(D));
       f.append(h('label', { class: 'f' }, 'Notater', h('textarea', { class: 'input', rows: 4, placeholder: 'Utgave, tilstand, tanker om boken …', oninput: e => { D.body = e.target.value; } }, D.body)));
       if (D.error) f.append(h('p', { class: 'err', role: 'alert' }, D.error));
       if (b) f.append(h('button', { type: 'button', class: 'btn danger', style: 'align-self:flex-start;height:44px', onclick: async () => {
@@ -1914,6 +2053,7 @@
       if (!D.title.trim()) { D.error = 'Gi boken en tittel.'; return rerender(); }
       const value = D.collection || D.value.trim() === '' ? null : M.num(D.value);
       if (!D.collection && D.value.trim() !== '' && value === null) { D.error = 'Verdien må være et tall.'; return rerender(); }
+      if (acqError(D)) { D.error = acqError(D); return rerender(); }
       D.saving = true; D.error = null; saveBtn.disabled = true; saveBtn.textContent = 'Lagrer …';
       try {
         const taken = new Set(S.files.map(f => f.p));
@@ -1931,7 +2071,8 @@
         }
         const want = M.bookPath(S.booksDir, title, col ? col.name : null);
         const text = M.bookText(b, { authors: D.authors.split(',').map(x => x.trim()).filter(Boolean), year: D.year, isbn: D.isbn ? (M.isbn13(D.isbn) || D.isbn) : '',
-          read: D.read, readDate: D.readDate, collection: col ? col.name : '', images, value, date: col ? '' : D.date, places: b ? b.places : [], body: D.body });
+          read: D.read, readDate: D.readDate, collection: col ? col.name : '', images, value, date: col ? '' : D.date, places: b ? b.places : [], body: D.body,
+          receipts: col ? (b ? b.receipts.map(r => r.path ? M.basename(r.path) : r.link) : []) : await storeFiles(D.receipts, isTaken, taken), ...await acqForm(D, isTaken, taken) });
         let path = b ? b.path : null;
         if (!b) path = isTaken(want) ? M.freePath(M.dirname(want), title + '.md', isTaken) : want;
         else if (want !== b.path) {

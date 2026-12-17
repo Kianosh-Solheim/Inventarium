@@ -160,3 +160,60 @@ test('books: read from notes, kept out of items, written back', () => {
   assert.equal(M.total(M.counted([{ value: 1000 }], [loose, inCol])), 1199);
   assert.equal(M.isbn13('82-03-19353-7'), '9788203193538');
 });
+
+// ------------------------------------------------------------------ bought used, gifts, the note card
+
+test('an item bought used keeps price paid, price new, seller and both kinds of receipt', () => {
+  const idx = M.fileIndex(['I/Kamera.md', 'Filer/Finn.pdf', 'Filer/Original.pdf']);
+  const text = M.noteText(null, { places: [], images: [], value: 3000, date: '2026-05-01', receipts: ['Finn.pdf'], body: '',
+    how: 'brukt', newPrice: 8990, seller: 'Finn.no: Ola', originals: ['Original.pdf'], giver: 'ignorert', lapp: '' });
+  assert.match(text, /Anskaffet som: Brukt\n/);
+  assert.match(text, /Nypris \(kr\): 8990\n/);
+  assert.match(text, /Kjøpt fra: "Finn.no: Ola"\n/);
+  assert.match(text, /Original kvittering: "\[\[Original.pdf\]\]"\n/);
+  assert.doesNotMatch(text, /Gave fra/);
+  const it = M.item('I/Kamera.md', text, idx);
+  assert.equal(it.how, 'brukt');
+  assert.equal(it.value, 3000);
+  assert.equal(it.newPrice, 8990);
+  assert.equal(it.seller, 'Finn.no: Ola');
+  assert.deepEqual(it.receipts.map(r => r.path), ['Filer/Finn.pdf']);
+  assert.deepEqual(it.originals.map(r => r.path), ['Filer/Original.pdf']);
+  assert.equal(M.saved(it), 5990);
+});
+
+test('a gift keeps who gave it and a note card over several lines', () => {
+  const text = M.noteText(null, { places: [], images: [], value: 500, date: null, receipts: [], body: '',
+    how: 'gave', newPrice: null, seller: 'ignorert', originals: ['x.pdf'], giver: 'Mormor', lapp: 'God jul!\nKlem: mormor' });
+  assert.match(text, /Anskaffet som: Gave\n/);
+  assert.match(text, /Gave fra: Mormor\n/);
+  assert.doesNotMatch(text, /Kjøpt fra|Original kvittering|Nypris/);
+  const it = M.item('I/Skjerf.md', text, null);
+  assert.equal(it.how, 'gave');
+  assert.equal(it.giver, 'Mormor');
+  assert.equal(it.lapp, 'God jul!\nKlem: mormor');
+  assert.ok(M.matches(it, 'gave mormor'));
+});
+
+test('changing back to bought new removes the marks, and forms without the fields leave them alone', () => {
+  const used = M.noteText(null, { places: [], images: [], value: 100, date: null, receipts: [], body: '', how: 'brukt', newPrice: 200, seller: 'Finn', originals: [], giver: '', lapp: 'Lapp' });
+  const it = M.item('I/A.md', used, null);
+  const untouched = M.noteText(it, { places: [], images: [], value: 100, date: null, receipts: [], body: '' });
+  assert.match(untouched, /Anskaffet som: Brukt/);
+  assert.match(untouched, /Lapp: Lapp/);
+  const back = M.noteText(it, { places: [], images: [], value: 100, date: null, receipts: [], body: '', how: '', newPrice: 200, seller: 'Finn', originals: [], giver: '', lapp: 'Lapp' });
+  assert.doesNotMatch(back, /Anskaffet som|Nypris|Kjøpt fra/);
+  assert.match(back, /Lapp: Lapp/);
+  assert.equal(M.item('I/A.md', back, null).how, '');
+});
+
+test('books carry the same marks and their own receipts', () => {
+  const text = M.bookText(null, { authors: ['A'], year: '', isbn: '', read: false, readDate: '', collection: '', images: [], value: 80, date: '', places: [], body: '',
+    receipts: ['Finn bok.png'], how: 'brukt', newPrice: 399, seller: 'Finn', originals: [], giver: '', lapp: '' });
+  const b = M.book('Bøker/B.md', text, null);
+  assert.equal(b.how, 'brukt');
+  assert.equal(b.newPrice, 399);
+  assert.deepEqual(b.receipts.map(r => r.link), ['Finn bok.png']);
+  assert.equal(M.howOf('gift'), 'gave');
+  assert.equal(M.howOf('Ny'), '');
+});
