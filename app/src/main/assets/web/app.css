@@ -461,3 +461,15 @@ body:has(.updbar) .toast{bottom:140px}
   .sp-bar .sp-nav{background:rgba(29,34,38,.08);color:#1D2226}
   .sp-x{position:fixed;right:14px;top:14px;background:rgba(29,34,38,.08);color:#1D2226}
 }
+
+/* Bought used, gifts, and the note card */
+.badge.how{background:var(--mute);color:var(--ink2);vertical-align:middle;font-family:var(--sans)}
+.badge.how.gave{background:var(--warnbg);color:var(--or-ink)}
+.value .badge.how{font-family:var(--sans);font-size:11px;position:relative;top:-3px}
+.card .ph .badge.how.corner{left:auto;right:8px}
+.howseg{align-self:flex-start;flex-wrap:wrap}
+.lapp{margin:0;padding:14px 18px 12px;background:#FFF8DC;color:#2E2A1E;border-radius:2px;box-shadow:0 1px 0 rgba(0,0,0,.06),0 6px 14px -8px rgba(0,0,0,.35);transform:rotate(-.6deg);max-width:440px;position:relative}
+.lapp::before{content:"";position:absolute;top:-7px;left:50%;width:64px;height:16px;margin-left:-32px;background:rgba(242,194,0,.35);transform:rotate(2deg)}
+.lapp blockquote{margin:0;font:italic 500 18px/1.4 var(--serif);white-space:pre-wrap}
+.lapp figcaption{margin-top:8px;font:500 13px var(--sans);color:#6B5E3A;text-align:right}
+.lappin{font-family:var(--serif);font-style:italic;font-size:17px}

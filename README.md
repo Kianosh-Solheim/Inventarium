@@ -39,6 +39,12 @@ Nye felt (valgfrie, vises som vanlige egenskaper i Obsidian):
 | `Kategori` | `Lyd og bilde` | Verdifall per kategori og statistikk |
 | `Garanti til` | `2027-10-17` | Garantivarsel i appen og på telefonen |
 | `Strekkode` | `"4548736132597"` | Skanning og oppslag av navn |
+| `Anskaffet som` | `Brukt` eller `Gave` | Merke i listen, filter, rapport. Mangler feltet, er tingen kjøpt ny |
+| `Nypris (kr)` | `8990` | Hva en brukt ting (eller gave) kostet ny. `Verdi (kr)` er da det du betalte brukt, eller gavens verdi |
+| `Kjøpt fra` | `"Finn.no: Ola N."` | Hvem du kjøpte den brukte tingen av |
+| `Original kvittering` | `"[[original.pdf]]"` | Første eiers kvittering. Kvitteringen for ditt kjøp (Finn, Vipps, bankutskrift) står i `Kvittering/Bankutskrift` |
+| `Gave fra` | `Mormor` | Hvem gaven er fra |
+| `Lapp` | `"God jul!\nKlem, mormor"` | En liten lapp, vist som en papirlapp på tingen |
 
 ## Statistikk, verdifall, garantier og rapport
 
@@ -98,7 +104,7 @@ Inventarium/Bøker/<tittel>.md              enkeltbøker
 ```
 
 Egenskaper: `Forfatter`, `Utgitt`, `ISBN`, `Lest`, `Lest dato`, `Samling: "[[<eiendelen med kvitteringen>]]"`, `Photo` (omslag),
-og for enkeltbøker gjerne `Verdi (kr)` og `Anskaffelse`. Bøker i en samling telles ikke i totalen; samlingens kjøpesum dekker dem.
+og for enkeltbøker gjerne `Verdi (kr)`, `Anskaffelse` og `Kvittering/Bankutskrift`. Bøker kan også merkes `Anskaffet som`, med de samme feltene som eiendeler. Bøker i en samling telles ikke i totalen; samlingens kjøpesum dekker dem.
 ISBN kan skannes, og med nett hentes tittel, forfatter, år og omslag fra Open Library eller Google Books.
 Ved eksport velger du hvilke bøker i hver samling som skal være med; de vises på en egen side som et rutenett.
 

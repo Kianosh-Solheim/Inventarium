@@ -41,7 +41,7 @@
     const s = String(v);
     if (s === '') return '""';
     // Plain when YAML reads it back as the same string; quoted otherwise (wikilinks, colons, leading signs…).
-    const plain = /^[^\s\-?:,\[\]{}#&*!|>'"%@`][^:#]*$/.test(s) && !/\s$/.test(s) &&
+    const plain = /^[^\s\-?:,\[\]{}#&*!|>'"%@`][^:#\n\r]*$/.test(s) && !/\s$/.test(s) &&
       !/^(true|false|null|~|-?\d+(\.\d+)?)$/i.test(s);
     if (plain && !/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
     if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
