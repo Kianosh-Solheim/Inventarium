@@ -74,9 +74,21 @@
       const m = /^\s*(?:sold by|selger|solgt av|forhandler|butikk|store|shop)\s*:?\s{1,}(.+)$/i.exec(l);
       if (m) { const k = STORE_RE.exec(m[1]); if (k) return canonical(k[2]); }
     }
-    const top = lines.join('\n');
-    const k = STORE_RE.exec(top);
-    if (k) return canonical(k[2]);
+    // The shop named most often wins, its web address or e-mail counting extra: a parcel sent to a
+    // pick-up point in a grocery store ("Meny Fantoft") does not make the grocery store the seller.
+    const all = new RegExp(STORE_RE.source, 'giu');
+    const score = new Map();
+    let k, firstAt = new Map();
+    for (const l of lines) {
+      all.lastIndex = 0;
+      while ((k = all.exec(l))) {
+        const name = canonical(k[2]);
+        const web = new RegExp('(www\\.|@|https?://)' + esc(k[2]) + '\\.|' + esc(k[2]) + '\\.(no|com|co\\.uk|se|dk|de)\\b', 'i').test(l);
+        score.set(name, (score.get(name) || 0) + (web ? 3 : 1));
+        if (!firstAt.has(name)) firstAt.set(name, firstAt.size);
+      }
+    }
+    if (score.size) return [...score.keys()].sort((a, b) => score.get(b) - score.get(a) || firstAt.get(a) - firstAt.get(b))[0];
     for (const l of lines) {
       const m = /^\s*(?:sold by|selger|solgt av|forhandler)\s*:?\s+(.+?)\s*$/i.exec(l);
       if (m) return m[1].split(/\s{2,}/)[0];
@@ -89,9 +101,11 @@
   function findOrder(text) { const m = ORDER_RE.exec(text); return m ? m[2] : ''; }
 
   const DATE_KEYS = /(kjøpsdato|ordredato|order date|purchased on|purchase date|fakturadato|invoice date|dato|date|kjøpt|paid on|bestilt)/i;
+  // When the order was placed beats a plain "Dato", which on an invoice is often the day after.
+  const ORDER_DATE_KEYS = /(kjøpsdato|ordredato|bestillingsdato|order date|order placed|purchased on|purchase date)/i;
   function findPurchaseDate(lines) {
-    for (const l of lines) {
-      const k = DATE_KEYS.exec(l);
+    for (const keys of [ORDER_DATE_KEYS, DATE_KEYS]) for (const l of lines) {
+      const k = keys.exec(l);
       if (!k) continue;
       const d = findDate(l.slice(k.index));
       if (d) return d.date;
@@ -123,19 +137,40 @@
     return found;
   }
 
+  const VAT_RE = /^(momsbeløp|mva-?beløp|moms|mva|vat|estimated vat|tax)\b(?!\s*grunnlag)/i;
+  // The amount VAT is reckoned from, when the receipt names it.
+  const BASE_RE = /^(momsgrunnlag|mva-?grunnlag|grunnlag|netto(?!\s*vekt)|total before vat|total eks\.? mva|sum eks\.? mva|excl\.? vat)\b/i;
+  function findBase(lines) {
+    for (const l of lines) for (const c of columns(l)) {
+      if (!BASE_RE.test(c.trim())) continue;
+      const a = amounts(c);
+      if (a.length) return a[a.length - 1].value;
+    }
+    return null;
+  }
+  function findVat(lines) {
+    for (const l of lines) for (const c of columns(l)) {
+      if (!VAT_RE.test(c.trim())) continue;
+      const a = amounts(c);
+      if (a.length) return a[a.length - 1].value;
+    }
+    return 0;
+  }
+
   // Lines that are never a bought thing.
-  const NOT_ITEM_START = /^\s*(total|totalt|sum|subtotal|delsum|mva|moms|vat|tax|avgift|frakt|shipping|postage|porto|levering|delivery|pick-?up|hentested|rabatt|discount|kupong|coupon|gavekort|gift ?card|betalt|paid|payment|betaling|kort|card|bank|visa|mastercard|vipps|kontant|veksel|cash|change|saldo|tips|avrunding|rounding|pant|gebyr|fee|beløp|amount|balance|resterende|grunnlag|org|tlf|telefon|phone|faktura|invoice|ordre|order|dato|date|kvittering|receipt)\b/i;
+  const NOT_ITEM_START = /^\s*(total|totalt|sum|subtotal|delsum|mva[\wæøå-]*|moms[\wæøå]*|vat|tax|estimated (?:vat|tax)|avgift|frakt|shipping|postage|porto|levering|delivery|pick-?up|hentested|rabatt|discount|kupong|coupon|gavekort|gift ?card|betalt|paid|payment|betaling|kort|card|bank|visa|mastercard|vipps|kontant|veksel|cash|change|saldo|tips|avrunding|rounding|pant|gebyr|fee|beløp|amount|balance|resterende|grunnlag|org|tlf|telefon|phone|faktura|invoice|ordre|order|dato|date|kvittering|receipt)\b/i;
   const NOT_ITEM_ANY = /\b(subtotal|items? total|item\(s\) total|order summary|ordresammendrag|inkl\.? mva|eks\.? mva|excl\.? vat|amount due|grand total|order total|total before|org\.? ?nr)\b/i;
   const NOT_ITEM = { test: s => NOT_ITEM_START.test(s) || NOT_ITEM_ANY.test(s) };
   const HEADER = /\b(beskrivelse|description|varenavn|vare|varer|produkt|product|artikkel|item|items|tittel|title)\b/i;
   const HEADER2 = /\b(pris|price|beløp|total|sum|amount|qty|antall|ant\.?|stk)\b/i;
-  const END = /^\s*(total|totalt|sum|subtotal|delsum|order summary|ordresammendrag|å betale|invoice total|document total|mva|moms|tax|vat|frakt|shipping charges|shipping)\b/i;
-  const CONT_SKIP = /^\s*(inkludert|included|qty|antall|asin|sku|ean|art\.?\s*nr|artikkelnr|transaction|returns?|return window|eligible|serienr|serial|garanti|warranty|height|size|størrelse|farge|colou?r|variant|levert|delivered|dispatched|arriving|sold by|selger|supplied by|condition|tilstand|buy it again|track package|write a product review|view your item)\b/i;
+  const END = /^\s*(total|totalt|sum|subtotal|delsum|order summary|ordresammendrag|å betale|invoice total|document total|mva[\wæøå-]*|moms[\wæøå]*|tax|vat|frakt|shipping charges|shipping)\b/i;
+  const CONT_SKIP = /^\s*(inkludert|included|qty|antall|asin|sku|ean|art\.?\s*nr|artikkelnr|transaction|returns?|return window|eligible|serienr|serial|imei|garanti|warranty|height|size|størrelse|farge|colou?r|variant|levert|delivered|dispatched|arriving|sold by|selger|supplied by|condition|tilstand|buy it again|track package|write a product review|view your item)\b/i;
   // A label in a column of its own: "Fantoft Studentboliger, F745  Postage & Packing:  £13.95" is a summary line, not a thing.
   const LABEL_COLUMN = s => s.split(/\s{2,}|\t/).some(c => /:\s*$/.test(c) && NOT_ITEM.test(c.trim()));
 
   /** The bought things: [{ name, price, qty, total, currency }]. */
-  function findItems(lines) {
+  const DISCOUNT = /rabatt|discount|bundle|promotion|kampanje|avslag|savings/i;
+  function findItems(lines, discounts) {
     let start = lines.findIndex(l => HEADER.test(l) && HEADER2.test(l) && !amounts(l).length);
     const hadHeader = start >= 0;
     start = hadHeader ? start + 1 : 0;
@@ -182,6 +217,7 @@
         continue;
       }
       pending = []; closed = false;
+      if (discounts && am.every(a => a.value <= 0) && DISCOUNT.test(head) && !GIFT.test(head)) { discounts.push(am[am.length - 1].value); last = null; continue; }
       if (NOT_ITEM.test(head) || LABEL_COLUMN(head) || /\b\d+\s+(item|items|varer|vare|produkter?)\b/i.test(raw)) { last = null; continue; }
       let segs = head.split(/\s{2,}|\t/).map(s => s.trim()).filter(Boolean);
       let qty = 1;
@@ -221,10 +257,23 @@
     const total = findTotal(lines);
     // the currency named most often; "Valuta NOK" or plain kroner win over a stray symbol from the text recognition
     const count = re => (all.match(re) || []).length;
-    const score = { NOK: count(/\bNOK\b|\bkr\b|,-/gi) + 5 * count(/valuta\s+NOK/gi), GBP: count(/£|\bGBP\b/g), EUR: count(/€|\bEUR\b/g), USD: count(/\bUSD\b|US\$/g), SEK: count(/\bSEK\b/g), DKK: count(/\bDKK\b/g) };
+    const score = { NOK: count(/\bNOK\b|\bkr\b|,-/gi) + 5 * count(/valuta\s+NOK/gi), GBP: count(/£|\bGBP\b/g), EUR: count(/€|\bEUR\b/g), USD: count(/\bUSD\b|US\$|\$\s?\d/g), SEK: count(/\bSEK\b/g), DKK: count(/\bDKK\b/g) };
     let currency = Object.keys(score).reduce((a, b) => score[b] > score[a] ? b : a, 'NOK');
     if (!Object.values(score).some(v => v > 0)) currency = 'NOK';
-    const items = findItems(lines).map(x => Object.assign(x, { currency: x.currency || currency }));
+    const discounts = [];
+    const items = findItems(lines, discounts).map(x => Object.assign(x, { currency: x.currency || currency }));
+    // Prices without VAT (Proshop): when the lines, the discounts and the VAT add up to the total,
+    // every price gets its VAT, so a thing is worth what it cost in the shop.
+    const vat = findVat(lines);
+    // One thing gets the whole total further down anyway.
+    if (total && vat > 0 && items.length > 1) {
+      const net = items.reduce((s, x) => s + x.price * x.qty, 0) + discounts.reduce((s, d) => s + d, 0);
+      const base = findBase(lines);
+      if (net > 0 && Math.abs(net + vat - total.value) <= 1 && (base === null || Math.abs(base - net) <= 1)) {
+        const f = (net + vat) / net;
+        for (const x of items) { x.listPrice = Math.round(x.price * f * 100) / 100; x.price = x.listPrice; }
+      }
+    }
     // One thing on the receipt: what it cost is what was paid, shipping and tax included.
     if (items.length === 1 && items[0].qty === 1 && total && total.value >= items[0].price * 0.5) { items[0].listPrice = items[0].price; items[0].price = total.value; }
     return { store: findStore(lines), date: findPurchaseDate(lines), order: findOrder(all), currency, total: total ? total.value : null, items, text: all };
