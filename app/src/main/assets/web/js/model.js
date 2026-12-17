@@ -105,8 +105,12 @@
     const imgsRaw = asList(props[K.images]).length ? asList(props[K.images]) : asList(props[K.photo]);
     const images = imgsRaw.map(r => ({ link: linkTarget(r), path: idx ? idx.resolve(r, path) : null })).filter(x => x.link);
     const receipts = asList(props[K.receipt]).map(r => ({ link: linkTarget(r), path: idx ? idx.resolve(r, path) : null })).filter(x => x.link);
+    const colLink = props[K.collection] ? linkTarget(asList(props[K.collection])[0]) : '';
+    const col = colLink && idx ? idx.resolve(colLink, path) : null;
     return {
       path, name: stem(path), doc, props, body: doc.body,
+      // The collection this item is a part of (a painting in its frame, a set): the link, and the note it finds.
+      collectionLink: colLink, collection: col && col !== path ? col : null,
       value: num(props[K.value]),
       date: isoDate(props[K.date]),
       places: asList(props[K.place]).map(String).filter(Boolean),
@@ -174,8 +178,28 @@
     return FM.stringify(doc, ch, form.body);
   }
 
-  /** Books that belong to no collection count in the totals; books in a collection are covered by its price. */
-  const counted = (items, books) => items.concat((books || []).filter(b => !b.collection && b.value !== null));
+  /**
+   * What the totals add up, so nothing is counted twice. A collection with a price of its own covers its parts and
+   * books; a collection without one counts through its parts. Books on their own count when they have a value.
+   * [all]: every item, when [items] is a filtered list (to know which collections have a price).
+   */
+  function counted(items, books, all) {
+    const priced = new Map((all || items).map(i => [i.path, i.value !== null && i.value !== undefined]));
+    const covered = x => !!x.collection && priced.get(x.collection) === true;
+    return items.filter(i => !covered(i)).concat((books || []).filter(b => !covered(b) && b.value !== null && (!b.collection || priced.has(b.collection))));
+  }
+
+  /** A collection's value: its own price, else what its parts add up to (null when nothing has a value). */
+  function groupValue(col, parts) {
+    if (col.value !== null && col.value !== undefined) return col.value;
+    const vals = (parts || []).map(p => p.value).filter(v => v !== null && v !== undefined);
+    return vals.length ? vals.reduce((s, v) => s + v, 0) : null;
+  }
+
+  /** Where a part's note goes: <items folder>/<collection>/<name>.md. */
+  function partPath(itemsDir, name, collectionName) {
+    return join(join(itemsDir, safeName(collectionName)), safeName(name) + '.md');
+  }
 
   /** Where a book's note goes: Bøker/<collection>/<title>.md, or Bøker/<title>.md on its own. */
   function bookPath(booksDir, title, collectionName) {
@@ -314,6 +338,7 @@
     if ('category' in form) opt(K.category, form.category);
     if ('warranty' in form) opt(K.warranty, form.warranty);
     if ('barcode' in form) opt(K.barcode, form.barcode);
+    if ('collection' in form) opt(K.collection, form.collection ? wikilink(form.collection) : '');
     ch[K.receipt] = form.receipts.length === 0 ? (K.receipt in had ? undefined : undefined)
       : form.receipts.length === 1 ? wikilink(form.receipts[0]) : form.receipts.map(wikilink);
     const tags = asList(had[K.tags]).map(String);
@@ -402,7 +427,7 @@
   const qrPath = text => String(text || '').startsWith(QR_PREFIX) ? String(text).slice(QR_PREFIX.length) : null;
 
   const api = {
-    BOOK_TAG, book, bookText, counted, bookPath, BOOK_SORTS, bookMatches, isbn13, lastName,
+    BOOK_TAG, book, bookText, counted, groupValue, partPath, bookPath, BOOK_SORTS, bookMatches, isbn13, lastName,
     CATEGORIES, DEFAULT_RATES, FALLBACK_RATE, rateOf, valueAt, totalToday, warrantyDays, warrantySoon, addYears,
     byCategory, byPlace, timeline, qrText, qrPath, toDate,
     K, TAG, basename, dirname, stem, ext, isImage, isPdf, join, linkTarget, wikilink, fileIndex, item,

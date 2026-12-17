@@ -67,6 +67,21 @@
       data.items.push(o);
       ctx.onProgress && ctx.onProgress(++done, items.length);
     }
+    // Collections of things: a part points to its collection ([of]), a collection to its parts and is worth its own
+    // price or what they add up to. On the page the parts are folded into their collection.
+    items.forEach((it, k) => {
+      const p = it.parent ? items.indexOf(it.parent) : -1;
+      if (p < 0) return;
+      data.items[k].of = p;
+      data.items[k].covered = it.parent.value !== null && it.parent.value !== undefined;
+      (data.items[p].parts = data.items[p].parts || []).push(k);
+    });
+    data.items.forEach((o, k) => {
+      if (!o.parts) return;
+      o.sum = items[k].value === null;
+      o.value = M.groupValue(items[k], o.parts.map(n => items[n]));
+      o.valueText = M.kr(o.value);
+    });
     // Books: for each collection in the export, the books chosen for it; and the books on their own.
     data.collections = [];
     const bookData = async b => ({
@@ -285,6 +300,7 @@ h2.colh{font:600 26px 'EB Garamond',Georgia,serif;margin:36px 0 12px}
 .cv .t{font:600 15px/1.15 'EB Garamond',Georgia,serif}.cv .a{font-size:10px;border-top:1px solid #F2C200;padding-top:4px;opacity:.9}
 .bk .bt{font:600 15px/1.2 'EB Garamond',Georgia,serif}.bk .ba{font-size:12px;color:var(--soft)}
 .lest{font-size:11px;font-weight:600;color:var(--gules)}
+.grid.parts{grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}.grid.parts .card .ph{height:110px}
 .colbtn{align-self:flex-start;height:40px;padding:0 16px;border-radius:20px;border:1px solid var(--field);background:var(--paper);font-weight:500}
 @media (max-width:600px){.cover h1{font-size:36px}.gal .big{height:240px}.gal .big img{max-height:240px}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media print{.bar,.chips{display:none}body{background:#fff}.card{break-inside:avoid}}
@@ -318,14 +334,18 @@ const nf = new Intl.NumberFormat('nb-NO', { minimumFractionDigits: 0, maximumFra
 const nf2 = new Intl.NumberFormat('nb-NO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const kr = n => n === null || n === undefined ? '–' : (Number.isInteger(n) ? nf.format(n) : nf2.format(n)) + '\\u00a0kr';
 const S = { q: '', place: null, sort: 'value-desc', view: 'cards' };
-const total = D.items.reduce((s, i) => s + (i.value || 0), 0);
+const TOP = D.items.filter(i => i.of === undefined);
+const total = TOP.reduce((s, i) => s + (i.value || 0), 0);
+const imgs = i => i.images.length || i.of === undefined ? i.images : D.items[i.of].images;
+const rcs = i => i.receipts.length || i.of === undefined ? i.receipts : D.items[i.of].receipts;
+const sub = i => i.parts ? i.parts.length + (i.parts.length === 1 ? ' del' : ' deler') : i.of !== undefined ? 'Del av ' + D.items[i.of].name : i.places.join(', ');
 const shield = () => { const s = document.createElement('div'); s.innerHTML = '<svg viewBox="0 0 40 48" width="64" height="77" role="img" aria-label="Våpenskjold"><path d="M2 2h36v20c0 13-8 20-18 24C10 42 2 35 2 22z" fill="#DA202C"/><path d="M2 2h36v10H2z" fill="#FFD500"/><path d="M2 2h36v20c0 13-8 20-18 24C10 42 2 35 2 22z" fill="none" stroke="#00181F" stroke-width="2"/></svg>'; return s.firstChild; };
-$('#cover').append(D.logo ? el('img', { src: D.logo, alt: '' }) : shield(), D.owner ? el('div', { class: 'owner' }, D.owner) : '', el('h1', {}, D.title), el('div', { class: 'when' }, 'eksportert ' + D.stamp), el('div', { class: 'sum' }, D.items.length + ' eiendeler, samlet verdi ' + kr(total)));
+$('#cover').append(D.logo ? el('img', { src: D.logo, alt: '' }) : shield(), D.owner ? el('div', { class: 'owner' }, D.owner) : '', el('h1', {}, D.title), el('div', { class: 'when' }, 'eksportert ' + D.stamp), el('div', { class: 'sum' }, TOP.length + ' eiendeler, samlet verdi ' + kr(total)));
 $('#foot').textContent = 'Laget med Inventarium, ' + D.stamp + '.';
-const places = {}; for (const i of D.items) for (const p of i.places) { places[p] = places[p] || { n: 0, v: 0 }; places[p].n++; places[p].v += i.value || 0; }
+const places = {}; for (const i of TOP) for (const p of i.places) { places[p] = places[p] || { n: 0, v: 0 }; places[p].n++; places[p].v += i.value || 0; }
 function chips() {
   const c = $('#chips'); c.innerHTML = '';
-  c.append(el('button', { class: 'chip', 'aria-pressed': String(!S.place), onclick: () => { S.place = null; draw(); } }, 'Alle ' + D.items.length));
+  c.append(el('button', { class: 'chip', 'aria-pressed': String(!S.place), onclick: () => { S.place = null; draw(); } }, 'Alle ' + TOP.length));
   for (const p of Object.keys(places)) c.append(el('button', { class: 'chip', 'aria-pressed': String(S.place === p), onclick: () => { S.place = p; draw(); } }, p + ' ' + places[p].n));
   const pl = $('#places'); pl.innerHTML = '';
   for (const p of Object.keys(places)) pl.append(el('div', {}, el('span', { class: 'muted' }, p + ', ' + places[p].n + ' eiendeler'), el('b', {}, kr(places[p].v))));
@@ -333,34 +353,36 @@ function chips() {
 const SORT = { 'value-desc': (a, b) => (b.value ?? -1) - (a.value ?? -1), 'value-asc': (a, b) => (a.value ?? 1e15) - (b.value ?? 1e15), name: (a, b) => a.name.localeCompare(b.name, 'nb'), 'date-desc': (a, b) => (b.date || '').localeCompare(a.date || '') };
 function shown() {
   const q = S.q.toLowerCase().split(/\\s+/).filter(Boolean);
-  return D.items.filter(i => (!S.place || i.places.includes(S.place)) && q.every(w => (i.name + ' ' + i.places.join(' ')).toLowerCase().includes(w))).sort(SORT[S.sort]);
+  return (q.length ? D.items : TOP).filter(i => (!S.place || i.places.includes(S.place)) && q.every(w => (i.name + ' ' + i.places.join(' ')).toLowerCase().includes(w))).sort(SORT[S.sort]);
 }
 function draw() {
   chips();
   const list = shown(), box = $('#list'); box.innerHTML = '';
-  $('#count').textContent = list.length + ' av ' + D.items.length + ' eiendeler, ' + kr(list.reduce((s, i) => s + (i.value || 0), 0));
+  $('#count').textContent = list.length + ' av ' + TOP.length + ' eiendeler, ' + kr(list.reduce((s, i) => s + (i.of !== undefined && (i.covered || list.includes(D.items[i.of])) ? 0 : i.value || 0), 0));
   $('#vCards').setAttribute('aria-pressed', String(S.view === 'cards')); $('#vTable').setAttribute('aria-pressed', String(S.view === 'table'));
   if (S.view === 'cards') {
     const g = el('div', { class: 'grid' });
-    for (const i of list) g.append(el('button', { class: 'card', onclick: () => open(i) }, el('span', { class: 'ph' }, i.images[0] ? el('img', { src: i.images[0], alt: '' }) : el('span', { class: 'muted' }, 'Uten bilde')), el('span', { class: 'nm' }, i.name), el('span', { class: 'mt' }, el('b', {}, kr(i.value)), el('span', { class: 'muted' }, i.places.join(', ')))));
+    for (const i of list) g.append(card(i));
     box.append(g);
   } else {
     const t = el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, 'Navn'), el('th', { class: 'v' }, 'Verdi (kr)'), el('th', {}, 'Plassering'), el('th', {}, 'Anskaffet'))));
     const tb = el('tbody');
-    for (const i of list) tb.append(el('tr', { class: 'row', tabindex: '0', onclick: () => open(i), onkeydown: e => { if (e.key === 'Enter') open(i); } }, el('td', { class: 'n' }, i.name), el('td', { class: 'v' }, i.value === null ? '–' : (Number.isInteger(i.value) ? nf.format(i.value) : nf2.format(i.value))), el('td', {}, i.places.join(', ')), el('td', {}, i.dateText || '–')));
+    for (const i of list) tb.append(el('tr', { class: 'row', tabindex: '0', onclick: () => open(i), onkeydown: e => { if (e.key === 'Enter') open(i); } }, el('td', { class: 'n' }, i.name, i.parts || i.of !== undefined ? el('span', { class: 'muted', style: 'display:block;font:400 12px Inter,system-ui,sans-serif' }, sub(i)) : ''), el('td', { class: 'v' }, i.value === null ? '–' : (Number.isInteger(i.value) ? nf.format(i.value) : nf2.format(i.value))), el('td', {}, i.places.join(', ')), el('td', {}, i.dateText || '–')));
     t.append(tb); box.append(el('div', { class: 'tablebox' }, t));
   }
 }
+function card(i, inside) { const im = imgs(i)[0]; return el('button', { class: 'card', onclick: () => open(i) }, el('span', { class: 'ph' }, im ? el('img', { src: im, alt: '' }) : el('span', { class: 'muted' }, 'Uten bilde')), el('span', { class: 'nm' }, i.name), el('span', { class: 'mt' }, el('b', {}, kr(i.value)), el('span', { class: 'muted' }, inside ? i.places.join(', ') : sub(i)))); }
 function pdfUrl(d) { const b = atob(d.split(',')[1]); const u = new Uint8Array(b.length); for (let k = 0; k < b.length; k++) u[k] = b.charCodeAt(k); return URL.createObjectURL(new Blob([u], { type: 'application/pdf' })); }
 function open(i) {
   const d = $('#dlg'); d.innerHTML = '';
   let cur = 0;
   const big = el('div', { class: 'big' });
   const th = el('div', { class: 'thumbs' });
-  const show = k => { cur = k; big.innerHTML = ''; if (i.images[k]) big.append(el('img', { src: i.images[k], alt: i.name + ', bilde ' + (k + 1) })); [...th.children].forEach((b, n) => b.setAttribute('aria-current', String(n === k))); };
-  i.images.forEach((src, k) => th.append(el('button', { 'aria-label': 'Bilde ' + (k + 1), onclick: () => show(k) }, el('img', { src, alt: '' }))));
+  const pics = imgs(i), recs = rcs(i);
+  const show = k => { cur = k; big.innerHTML = ''; if (pics[k]) big.append(el('img', { src: pics[k], alt: i.name + ', bilde ' + (k + 1) })); [...th.children].forEach((b, n) => b.setAttribute('aria-current', String(n === k))); };
+  pics.forEach((src, k) => th.append(el('button', { 'aria-label': 'Bilde ' + (k + 1), onclick: () => show(k) }, el('img', { src, alt: '' }))));
   const rc = el('div', { style: 'display:flex;flex-direction:column;gap:8px' });
-  for (const r of i.receipts) {
+  for (const r of recs) {
     if (r.kind === 'missing') { rc.append(el('div', { class: 'rc missing' }, el('span', { class: 'tag' }, 'Mangler'), el('span', {}, r.name))); continue; }
     const view = el('div');
     const a = el('a', { class: 'rc', href: '#', onclick: e => { e.preventDefault(); if (view.childNodes.length) { view.innerHTML = ''; return; } view.append(r.kind === 'pdf' ? el('iframe', { class: 'pdf', src: pdfUrl(r.data), title: r.name }) : el('img', { src: r.data, alt: r.name, style: 'max-width:100%' })); } }, el('span', { class: 'tag' }, r.kind === 'pdf' ? 'PDF' : 'Bilde'), el('span', {}, r.name));
@@ -370,13 +392,16 @@ function open(i) {
   const body = el('div', { class: 'body' }); body.innerHTML = i.body;
   d.append(el('div', { class: 'dlg' },
     el('div', { class: 'top' }, el('span', { class: 'muted' }, D.title), el('button', { class: 'close', 'aria-label': 'Lukk', onclick: () => d.close() }, '×')),
-    i.images.length ? el('div', { class: 'gal' }, big, i.images.length > 1 ? th : '') : '',
+    pics.length ? el('div', { class: 'gal' }, big, pics.length > 1 ? th : '') : '',
     el('div', { class: 'info' }, el('h2', {}, i.name), el('div', { class: 'val' }, kr(i.value)),
+      i.parts && i.sum && i.value !== null ? el('div', { class: 'muted', style: 'font-size:13px;margin-top:-10px' }, 'Samlet verdi av ' + sub(i)) : '',
+      i.of !== undefined ? el('button', { class: 'colbtn', onclick: () => open(D.items[i.of]) }, 'Del av samlingen ' + D.items[i.of].name + (i.covered ? ', som har en pris for alt' : '')) : '',
       el('dl', {}, el('dt', {}, 'Plassering'), el('dd', {}, i.places.join(', ') || '–'), el('dt', {}, 'Anskaffet'), el('dd', {}, i.dateText || 'Ikke oppgitt')),
-      i.receipts.length ? el('div', {}, el('div', { class: 'muted', style: 'font-size:13px;margin-bottom:6px' }, 'Kvittering'), rc) : '',
+      recs.length ? el('div', {}, el('div', { class: 'muted', style: 'font-size:13px;margin-bottom:6px' }, recs !== i.receipts ? 'Kvittering, felles for samlingen' : 'Kvittering'), rc) : '',
+      i.parts ? el('div', {}, el('div', { class: 'muted', style: 'font-size:13px;margin-bottom:6px' }, 'Inneholder'), el('div', { class: 'grid parts' }, i.parts.map(n => card(D.items[n], true)))) : '',
       i.col !== undefined ? el('button', { class: 'colbtn', onclick: () => { d.close(); location.hash = 'samling-' + i.col; } }, 'Vis bøkene i samlingen (' + COLS[i.col].books.length + ')') : '',
       i.body.trim() ? body : '')));
-  if (i.images.length) show(0);
+  if (pics.length) show(0);
   d.showModal();
 }
 const COLS = D.collections || [];

@@ -78,6 +78,7 @@ tr{page-break-inside:avoid}
 .receipt h3{font-size:12pt;margin-bottom:2mm}
 .receipt img{display:block;max-width:100%;max-height:230mm;border:1px solid #D9DDDB;margin-bottom:3mm}
 .missing{color:#7A5A00}
+tr.part td{border-bottom-style:dotted}
 footer{margin-top:8mm;color:#5B6A70;font-size:8pt}
 .books{page-break-before:always}
 .books h2{font-size:18pt;margin-bottom:1mm}
@@ -98,8 +99,17 @@ footer{margin-top:8mm;color:#5B6A70;font-size:8pt}
     const now = new Date();
     const title = (settings.name || 'Inventarium') + ' – forsikringsrapport';
     const logo = ctx.logoBlob ? await X.shrink(ctx.logoBlob, 700, true) : null;
-    const total = M.total(items), today = M.totalToday(items, rates);
-    const list = items.slice().sort((a, b) => (b.value || 0) - (a.value || 0) || a.name.localeCompare(b.name, 'nb'));
+    // Collections of things: a part follows its collection, and the totals count nothing twice.
+    const inReport = new Set(items);
+    const parentOf = i => i.parent && inReport.has(i.parent) ? i.parent : null;
+    const partsOf = i => (i.parts || []).filter(p => inReport.has(p));
+    const valueOf = i => i.parts ? M.groupValue(i, partsOf(i)) : i.value;
+    const counts = M.counted(items, [], items);
+    const total = M.total(counts), today = M.totalToday(counts, rates);
+    const covered = i => !!parentOf(i) && parentOf(i).value !== null && parentOf(i).value !== undefined;
+    const list = [];
+    for (const i of items.filter(x => !parentOf(x)).sort((a, b) => (valueOf(b) || 0) - (valueOf(a) || 0) || a.name.localeCompare(b.name, 'nb'))) list.push(i, ...partsOf(i));
+    const receiptsOf = i => i.receipts.length || !parentOf(i) ? i.receipts : parentOf(i).receipts;
     const parts = [];
 
     parts.push(`<section class="cover">
@@ -111,17 +121,22 @@ ${settings.owner ? `<div class="owner">${esc(settings.owner)}</div>` : ''}
 <dt>Eiendeler</dt><dd>${items.length}</dd>
 <dt>Samlet kjøpesum</dt><dd>${esc(M.kr(total, { decimals: true }))}</dd>
 <dt>Anslått verdi i dag</dt><dd>${esc(M.kr(today, { decimals: true }))}</dd>
-<dt>Med kvittering</dt><dd>${items.filter(i => i.receipts.some(r => r.path)).length} av ${items.length}</dd>
+<dt>Med kvittering</dt><dd>${items.filter(i => receiptsOf(i).some(r => r.path)).length} av ${items.length}</dd>
 </dl>
-${M.byPlace(items, rates).length > 1 ? `<table style="max-width:120mm;margin-top:6mm"><thead><tr><th>Plassering</th><th class="r">Eiendeler</th><th class="r">Kjøpesum</th></tr></thead><tbody>${M.byPlace(items, rates).map(p => `<tr><td>${esc(p.name)}</td><td class="r num">${p.count}</td><td class="r num">${esc(M.kr(p.value, { decimals: true }))}</td></tr>`).join('')}</tbody></table>` : ''}
+${M.byPlace(counts, rates).length > 1 ? `<table style="max-width:120mm;margin-top:6mm"><thead><tr><th>Plassering</th><th class="r">Eiendeler</th><th class="r">Kjøpesum</th></tr></thead><tbody>${M.byPlace(counts, rates).map(p => `<tr><td>${esc(p.name)}</td><td class="r num">${p.count}</td><td class="r num">${esc(M.kr(p.value, { decimals: true }))}</td></tr>`).join('')}</tbody></table>` : ''}
 <p class="note">Anslått verdi i dag er regnet ut fra kjøpesum, anskaffelsesdato og et fast årlig verdifall per kategori. Den er et anslag, ikke en takst. Kvitteringer og bilder følger etter oversikten.</p>
 </section>`);
 
     parts.push(`<section class="summary"><h2 class="sec">Oversikt</h2>
 <table><thead><tr><th>Eiendel</th><th>Kategori</th><th>Plassering</th><th>Anskaffet</th><th class="r">Kjøpesum</th><th class="r">Anslått i dag</th><th>Garanti til</th><th>Kvittering</th></tr></thead>
-<tbody>${list.map(i => `<tr><td>${esc(i.name)}</td><td>${esc(i.category || '–')}</td><td>${esc(i.places.join(', ') || '–')}</td><td class="num">${esc(i.date ? M.dateShort(i.date) : '–')}</td><td class="r num">${esc(i.value === null ? '–' : M.kr(i.value, { bare: true, decimals: true }))}</td><td class="r num">${esc(i.value === null ? '–' : M.kr(M.valueAt(i, rates), { bare: true, decimals: true }))}</td><td class="num">${esc(i.warranty ? M.dateShort(i.warranty) : '–')}</td><td>${i.receipts.length ? (i.receipts.every(r => r.path) ? 'Ja' : '<span class="missing">Mangler fil</span>') : '–'}</td></tr>`).join('')}</tbody>
+<tbody>${list.map(i => {
+      const sum = i.parts && i.value === null ? valueOf(i) : null;
+      const price = sum !== null ? `<span class="soft">${esc(M.kr(sum, { bare: true, decimals: true }))}</span>` : i.value === null ? '–' : covered(i) ? `<span class="soft">(${esc(M.kr(i.value, { bare: true, decimals: true }))})</span>` : esc(M.kr(i.value, { bare: true, decimals: true }));
+      const rs = receiptsOf(i);
+      return `<tr${parentOf(i) ? ' class="part"' : ''}><td>${parentOf(i) ? '<span class="soft">↳ </span>' : ''}${esc(i.name)}${partsOf(i).length ? `<div class="soft">Samling, ${partsOf(i).length} ${partsOf(i).length === 1 ? 'del' : 'deler'}${sum !== null ? ', verdien er summen av delene' : ''}</div>` : ''}</td><td>${esc(i.category || '–')}</td><td>${esc(i.places.join(', ') || '–')}</td><td class="num">${esc(i.date ? M.dateShort(i.date) : '–')}</td><td class="r num">${price}</td><td class="r num">${esc(i.value === null || covered(i) ? '–' : M.kr(M.valueAt(i, rates), { bare: true, decimals: true }))}</td><td class="num">${esc(i.warranty ? M.dateShort(i.warranty) : '–')}</td><td>${rs.length ? (rs.every(r => r.path) ? (rs !== i.receipts ? 'Felles' : 'Ja') : '<span class="missing">Mangler fil</span>') : '–'}</td></tr>`;
+    }).join('')}</tbody>
 <tfoot><tr><td colspan="4">${items.length} eiendeler</td><td class="r num">${esc(M.kr(total, { bare: true, decimals: true }))}</td><td class="r num">${esc(M.kr(today, { bare: true, decimals: true }))}</td><td colspan="2"></td></tr></tfoot></table>
-<footer>Beløp i kroner.</footer></section>`);
+<footer>Beløp i kroner.${list.some(covered) ? ' Beløp i parentes er deler av en samling med egen pris, og er ikke med i summen.' : ''}</footer></section>`);
 
     const groups = ctx.bookGroups || [];
     const bookPage = async g => {
@@ -139,7 +154,8 @@ ${M.byPlace(items, rates).length > 1 ? `<table style="max-width:120mm;margin-top
     for (const i of list) {
       ctx.onProgress && ctx.onProgress(++done, list.length);
       const photos = [];
-      for (const im of i.images.filter(x => x.path).slice(0, 3)) {
+      const own = i.images.filter(x => x.path);
+      for (const im of (own.length || !parentOf(i) ? own : parentOf(i).images.filter(x => x.path)).slice(0, 3)) {
         try { photos.push(await X.shrink(await store.readBlob(im.path), 1000)); } catch (_) {}
       }
       const receipts = [];
@@ -156,15 +172,19 @@ ${M.byPlace(items, rates).length > 1 ? `<table style="max-width:120mm;margin-top
         } catch (_) { receipts.push(`<div class="receipt"><h3>${esc(M.basename(r.path))}</h3><p class="missing">Kunne ikke leses.</p></div>`); }
       }
       const wd = M.warrantyDays(i);
+      const pv = valueOf(i);
       const facts = [
-        ['Kjøpesum', i.value === null ? 'Ikke oppgitt' : M.kr(i.value, { decimals: true })],
+        parentOf(i) ? ['Del av samling', parentOf(i).name + (covered(i) ? ' (prisen gjelder hele samlingen)' : '')] : null,
+        partsOf(i).length ? ['Inneholder', partsOf(i).map(p => p.name + (p.value !== null ? ' (' + M.kr(p.value) + ')' : '')).join(', ')] : null,
+        ['Kjøpesum', pv === null ? 'Ikke oppgitt' : M.kr(pv, { decimals: true }) + (i.parts && i.value === null ? ' (summen av delene)' : '')],
         ['Anslått verdi i dag', i.value === null ? '–' : M.kr(M.valueAt(i, rates), { decimals: true }) + (i.date ? '' : ' (uten dato, ingen verdifall)')],
         ['Anskaffet', i.date ? M.dateLong(i.date) : 'Ikke oppgitt'],
         ['Kategori', i.category || '–'],
         ['Plassering', i.places.join(', ') || '–'],
         ['Garanti til', i.warranty ? M.dateLong(i.warranty) + (wd !== null && wd < 0 ? ' (utløpt)' : '') : '–'],
         ['Strekkode', i.barcode || '–'],
-      ];
+        !i.receipts.length && parentOf(i) && parentOf(i).receipts.length ? ['Kvittering', 'Felles for samlingen, se ' + parentOf(i).name] : null,
+      ].filter(Boolean);
       const notes = ctx.renderBody ? ctx.renderBody(i) : '';
       parts.push(`<section class="item"><h2>${esc(i.name)}</h2>
 ${photos.length ? `<div class="photos${photos.length > 1 ? ' many' : ''}">${photos.map(u => `<img src="${u}" alt="">`).join('')}</div>` : ''}
