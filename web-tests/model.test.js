@@ -184,6 +184,31 @@ test('Følger med meg: a fixed place only on things you take with you', () => {
   assert.doesNotMatch(off.doc.raw || M.noteText(off, Object.assign({}, form, { places: off.places, carry: false })), /Fast plass|Følger med meg/);
 });
 
+test('collections of things: parts link to their collection, and nothing is counted twice', () => {
+  const idx = M.fileIndex(['Inventarium/Eiendeler/Maleri.md', 'Inventarium/Eiendeler/Maleri/Ramme.md', 'Inventarium/Eiendeler/Maleri/Lerret.md']);
+  const part = M.item('Inventarium/Eiendeler/Maleri/Ramme.md', '---\nVerdi (kr): 800\nSamling: "[[Maleri]]"\ntags:\n  - Inventarium\n---\n', idx);
+  assert.equal(part.collection, 'Inventarium/Eiendeler/Maleri.md');
+  assert.equal(part.collectionLink, 'Maleri');
+  const canvas = { path: 'Inventarium/Eiendeler/Maleri/Lerret.md', collection: part.collection, value: 1200 };
+  const col = { path: 'Inventarium/Eiendeler/Maleri.md', collection: null, value: null };
+  // No price on the collection: it is worth what its parts add up to, and the parts count.
+  assert.equal(M.groupValue(col, [part, canvas]), 2000);
+  assert.equal(M.total(M.counted([col, part, canvas])), 2000);
+  // A price of its own covers the parts.
+  const priced = Object.assign({}, col, { value: 2500 });
+  assert.equal(M.groupValue(priced, [part, canvas]), 2500);
+  assert.equal(M.total(M.counted([priced, part, canvas])), 2500);
+  assert.equal(M.total(M.counted([part], [], [priced, part, canvas])), 0);
+  assert.equal(M.groupValue(col, []), null);
+  // Written back with the link, and the link taken away again.
+  const out = M.noteText(part, { places: [], images: [], value: 800, date: null, receipts: [], body: '', collection: 'Maleri' });
+  assert.ok(out.includes('Samling: "[[Maleri]]"'));
+  assert.ok(!M.noteText(part, { places: [], images: [], value: 800, date: null, receipts: [], body: '', collection: '' }).includes('[[Maleri]]'));
+  assert.equal(M.partPath('Inventarium/Eiendeler', 'Ramme', 'Maleri'), 'Inventarium/Eiendeler/Maleri/Ramme.md');
+  // A note that links to itself is no part.
+  assert.equal(M.item('Inventarium/Eiendeler/Maleri.md', '---\nSamling: "[[Maleri]]"\ntags:\n  - Inventarium\n---\n', idx).collection, null);
+});
+
 // ------------------------------------------------------------------ bought used, gifts, the note card
 
 test('an item bought used keeps price paid, price new, seller and both kinds of receipt', () => {
