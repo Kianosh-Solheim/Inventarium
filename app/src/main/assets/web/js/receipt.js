@@ -158,7 +158,7 @@
   }
 
   // Lines that are never a bought thing.
-  const NOT_ITEM_START = /^\s*(total|totalt|sum|subtotal|delsum|mva[\wæøå-]*|moms[\wæøå]*|vat|tax|estimated (?:vat|tax)|avgift|frakt|shipping|postage|porto|levering|delivery|pick-?up|hentested|rabatt|discount|kupong|coupon|gavekort|gift ?card|betalt|paid|payment|betaling|kort|card|bank|visa|mastercard|vipps|kontant|veksel|cash|change|saldo|tips|avrunding|rounding|pant|gebyr|fee|beløp|amount|balance|resterende|grunnlag|org|tlf|telefon|phone|faktura|invoice|ordre|order|dato|date|kvittering|receipt)\b/i;
+  const NOT_ITEM_START = /^\s*(total|totalt|sum|subtotal|delsum|mva[\wæøå-]*|moms[\wæøå]*|vat|tax|estimated (?:vat|tax)|avgift|frakt|shipping|postage|porto|levering|delivery|pick-?up|hentested|rabatt|discount|kupong|coupon|gavekort|gift ?card|betalt|paid|payment|betaling|kort|card|bank|visa|mastercard|vipps|kontant|veksel|cash|change|saldo|tips|avrunding|rounding|pant|gebyr|fee|beløp|amount|balance|resterende|grunnlag|org|tlf|telefon|phone|faktura|invoice|ordre|order|dato|date|kvittering|receipt|serienr|serienummer|serial|imei\d?)\b/i;
   const NOT_ITEM_ANY = /\b(subtotal|items? total|item\(s\) total|order summary|ordresammendrag|inkl\.? mva|eks\.? mva|excl\.? vat|amount due|grand total|order total|total before|org\.? ?nr)\b/i;
   const NOT_ITEM = { test: s => NOT_ITEM_START.test(s) || NOT_ITEM_ANY.test(s) };
   const HEADER = /\b(beskrivelse|description|varenavn|vare|varer|produkt|product|artikkel|item|items|tittel|title)\b/i;
@@ -212,7 +212,7 @@
         if (name.length > 80 && bar >= 12) name = name.slice(0, bar);
         pending = []; closed = false;
         const a = am.filter(x => x.value > 0);
-        if (a.length && name) items.push({ name, price: a[a.length - 1].value, qty: 1, currency: a[a.length - 1].currency });
+        if (a.length && name) items.push({ name, price: a[a.length - 1].value, qty: 1, currency: a[a.length - 1].currency, line: i });
         last = null;
         continue;
       }
@@ -246,13 +246,60 @@
         const unit = values.find(v => Math.abs(v * qty - max) < 0.05 * max + 0.01);
         price = unit !== undefined ? unit : Math.round(max / qty * 100) / 100;
       }
-      last = { name, price, qty, currency: am.find(a => a.currency) ? am.find(a => a.currency).currency : '' };
+      last = { name, price, qty, currency: am.find(a => a.currency) ? am.find(a => a.currency).currency : '', line: i };
       cont = 0;
       items.push(last);
     }
     return items;
   }
   const tidy = s => s.replace(/\s*\|\s*[A-Z0-9]{8,}\s*$/, '').replace(/\s+/g, ' ').replace(/[\s,;:|-]+$/, '').trim();
+
+  /**
+   * Serial numbers and IMEIs printed on the receipt: [{ kind: 'serial'|'imei', value, line }]. An IMEI is 15 digits
+   * with a check digit (the label may be on the line above); a serial number follows "Serienr", "S/N", "Serial number".
+   */
+  const IMEI_LABEL = /\bIMEI\s*\d?\b/i;
+  const SERIAL_LABEL = /\b(?:serie\s?n(?:umme)?r\.?|serial(?:\s?(?:number|no\.?|nr\.?|#))?|s\/n|sn(?=\s*[:#]))\s*[:#.]?\s*/i;
+  function luhn15(c) {
+    if (!/^\d{15}$/.test(c)) return false;
+    let sum = 0;
+    for (let k = 0; k < 15; k++) { let d = Number(c[k]); if (k % 2) { d *= 2; if (d > 9) d -= 9; } sum += d; }
+    return sum % 10 === 0;
+  }
+  function findIds(lines) {
+    const out = [], seen = new Set();
+    const add = (kind, value, line) => { const k = kind + ':' + value; if (!seen.has(k)) { seen.add(k); out.push({ kind, value, line }); } };
+    const imeisIn = s => (String(s).match(/\d[\d ]{13,20}\d/g) || []).map(x => x.replace(/ /g, '')).filter(luhn15);
+    lines.forEach((line, i) => {
+      if (IMEI_LABEL.test(line)) {
+        let got = imeisIn(line.slice(line.search(IMEI_LABEL)));
+        if (!got.length && i + 1 < lines.length) got = imeisIn(lines[i + 1]);
+        for (const v of got) add('imei', v, i);
+        return;
+      }
+      const m = SERIAL_LABEL.exec(line);
+      if (!m) return;
+      let rest = line.slice(m.index + m[0].length);
+      if (!rest.trim() && i + 1 < lines.length) rest = lines[i + 1];
+      // stop at the next column (two spaces) after the first code, but keep "A, B" lists
+      const codes = rest.split(/\s{2,}|\t/)[0].split(/[,;]\s*|\s+/).map(x => x.replace(/[.)]+$/, '')).filter(x => /^[A-Z0-9][A-Z0-9\-\/]{3,30}$/i.test(x) && /\d/.test(x));
+      for (const v of codes) add(luhn15(v) ? 'imei' : 'serial', v.toUpperCase(), i);
+    });
+    return out;
+  }
+  /** Puts each serial number and IMEI on the thing printed above it (or the only thing); the rest stay loose. */
+  function attachIds(items, ids) {
+    const loose = [];
+    for (const id of ids) {
+      let owner = null;
+      for (const x of items) if (x.line !== undefined && x.line <= id.line) owner = x;
+      if (!owner && items.length === 1) owner = items[0];
+      if (!owner) { loose.push(id); continue; }
+      const key = id.kind === 'imei' ? 'imeis' : 'serials';
+      (owner[key] = owner[key] || []).push(id.value);
+    }
+    return loose;
+  }
 
   /** Reads receipt text. Returns { store, date, order, currency, total, items, text }. */
   function parse(text) {
@@ -298,7 +345,9 @@
     }
     // One thing on the receipt: what it cost is what was paid, shipping and tax included.
     if (items.length === 1 && items[0].qty === 1 && total && total.value >= items[0].price * 0.5) { items[0].listPrice = items[0].price; items[0].price = total.value; }
-    return { store: findStore(lines), date: findPurchaseDate(lines), order: findOrder(all), currency, total: total ? total.value : null, items, text: all };
+    const loose = attachIds(items, findIds(lines));
+    for (const x of items) delete x.line;
+    return { store: findStore(lines), date: findPurchaseDate(lines), order: findOrder(all), currency, total: total ? total.value : null, items, ids: loose, text: all };
   }
 
   // ------------------------------------------------------------------ exchange rates
