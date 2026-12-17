@@ -12,6 +12,7 @@
     author: 'Forfatter', year: 'Utgitt', isbn: 'ISBN', read: 'Lest', readDate: 'Lest dato', collection: 'Samling',
     how: 'Anskaffet som', newPrice: 'Nypris (kr)', seller: 'Kjøpt fra', originals: 'Original kvittering', giver: 'Gave fra', lapp: 'Lapp',
     paid: 'Betalt (kr)', origPrice: 'Originalpris',
+    serial: 'Serienummer', imei: 'IMEI', lentTo: 'Utlånt til', lentDate: 'Utlånt dato', lentDue: 'Tilbake innen',
   };
   /**
    * How a thing came to be owned: bought new (no mark), bought used, or a gift. For a used thing, Verdi (kr) is what
@@ -53,6 +54,19 @@
     set(K.originals, orig.length === 1 ? wikilink(orig[0]) : orig.map(wikilink));
     set(K.giver, how === 'gave' ? (form.giver || '').trim() : '');
     set(K.lapp, (form.lapp || '').trim());
+  }
+
+  /** Writes a loan, or takes it away when [form.lentTo] is empty (the thing came back). */
+  function writeLoan(ch, form) {
+    const who = (form.lentTo || '').trim();
+    ch[K.lentTo] = who || undefined;
+    ch[K.lentDate] = who && form.lentDate ? form.lentDate : undefined;
+    ch[K.lentDue] = who && form.lentDue ? form.lentDue : undefined;
+  }
+  /** Days until a lent thing should be back (negative when late), or null. */
+  function loanDays(i, at) {
+    if (!i.lentTo || !i.lentDue) return null;
+    return Math.round((toDate(i.lentDue) - (at || todayDate())) / DAY);
   }
 
   /** Book notes carry this tag instead of Inventarium, so they stay out of the main list. */
@@ -165,8 +179,29 @@
       category: props[K.category] ? String(asList(props[K.category])[0]).trim() : '',
       warranty: isoDate(props[K.warranty]),
       barcode: props[K.barcode] === null || props[K.barcode] === undefined ? '' : String(props[K.barcode]).trim(),
+      ...idsOf(props), ...loanOf(props),
       images, receipts, ...acquisition(props, path, idx),
     };
+  }
+
+  /** Serial numbers and IMEIs (a phone with two SIM slots has two), as written: one, or a list. */
+  const codes = v => asList(v).map(x => String(x).trim()).filter(Boolean);
+  function idsOf(props) { return { serials: codes(props[K.serial]), imeis: codes(props[K.imei]) }; }
+  /** Who has borrowed the thing, since when, and when it should come back. */
+  function loanOf(props) {
+    return { lentTo: plainText(props[K.lentTo]), lentDate: isoDate(props[K.lentDate]), lentDue: isoDate(props[K.lentDue]) };
+  }
+  /** "A, B" or "A\nB" typed in a field → the list of codes, without doubles. */
+  function splitCodes(text) {
+    return [...new Set(String(text || '').split(/[,;\n]+/).map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean))];
+  }
+  /** An IMEI is 15 digits with a Luhn check digit. */
+  function isImei(code) {
+    const c = String(code || '').replace(/\D/g, '');
+    if (c.length !== 15) return false;
+    let sum = 0;
+    for (let k = 0; k < 15; k++) { let d = Number(c[k]); if (k % 2) { d *= 2; if (d > 9) d -= 9; } sum += d; }
+    return sum % 10 === 0;
   }
 
   /**
@@ -195,7 +230,7 @@
       date: isoDate(props[K.date]),
       places: asList(props[K.place]).map(String).filter(Boolean),
       category: props[K.category] ? String(asList(props[K.category])[0]).trim() : 'Bøker',
-      warranty: null, barcode: '',
+      warranty: null, barcode: '', serials: [], imeis: [], lentTo: '', lentDate: null, lentDue: null,
       images, receipts, ...acquisition(props, path, idx),
     };
   }
@@ -386,7 +421,7 @@
 
   function matches(i, q) {
     if (!q) return true;
-    const hay = (i.name + ' ' + i.places.join(' ') + (i.carry ? ' følger med meg ' + (i.home || '') : '') + ' ' + (i.category || '') + ' ' + (i.barcode || '') + ' ' + acqText(i) + ' ' + i.body).toLowerCase();
+    const hay = (i.name + ' ' + i.places.join(' ') + (i.carry ? ' følger med meg ' + (i.home || '') : '') + ' ' + (i.category || '') + ' ' + (i.barcode || '') + ' ' + (i.serials || []).join(' ') + ' ' + (i.imeis || []).join(' ') + (i.lentTo ? ' utlånt ' + i.lentTo : '') + ' ' + acqText(i) + ' ' + i.body).toLowerCase();
     return q.toLowerCase().split(/\s+/).filter(Boolean).every(w => hay.includes(w));
   }
 
@@ -405,6 +440,10 @@
     if ('category' in form) opt(K.category, form.category);
     if ('warranty' in form) opt(K.warranty, form.warranty);
     if ('barcode' in form) opt(K.barcode, form.barcode);
+    const list = (key, v) => { const l = v || []; ch[key] = l.length > 1 ? l : l.length ? l[0] : (key in had ? undefined : undefined); };
+    if ('serials' in form) list(K.serial, form.serials);
+    if ('imeis' in form) list(K.imei, form.imeis);
+    if ('lentTo' in form) writeLoan(ch, form);
     if ('carry' in form) {
       // only things that follow you around have a fixed place; it is also one of their places, so filters find it
       ch[K.carry] = form.carry ? true : undefined;
@@ -466,6 +505,21 @@
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   }
 
+  /**
+   * The complaint period (reklamasjonsfrist) by Norwegian law: 5 years for things meant to last clearly longer
+   * than 2 years (phones, computers, white goods, furniture …), else 2. [longCats]: the categories that get 5 years.
+   */
+  const LONG_CATS = ['Mobil og nettbrett', 'Data og tilbehør', 'Elektronikk', 'Lyd og bilde', 'Hvitevarer', 'Møbler'];
+  function complaintYears(i, longCats) { return (longCats || LONG_CATS).includes(i.category) ? 5 : 2; }
+  /**
+   * The warranty date an item should get when it has none: purchase date + the complaint period. Only for things
+   * bought new or given (a used thing from a private seller has no such right in practice), and only with a date.
+   */
+  function autoWarranty(i, longCats) {
+    if (i.warranty || !i.date || i.how === 'brukt') return null;
+    return addYears(i.date, complaintYears(i, longCats));
+  }
+
   /** Sums by a key: [{ name, count, value, today }], largest value first. */
   function groupBy(items, keyOf, rates) {
     const m = new Map();
@@ -507,6 +561,7 @@
     BOOK_TAG, book, bookText, counted, groupValue, partPath, bookPath, BOOK_SORTS, bookMatches, isbn13, lastName,
     CATEGORIES, DEFAULT_RATES, FALLBACK_RATE, rateOf, valueAt, totalToday, warrantyDays, warrantySoon, addYears,
     byCategory, byPlace, timeline, qrText, qrPath, toDate,
+    splitCodes, isImei, loanDays, LONG_CATS, complaintYears, autoWarranty,
     K, TAG, basename, dirname, stem, ext, isImage, isPdf, join, linkTarget, wikilink, fileIndex, item,
     itemsFolder, filesFolder, kr, dateLong, dateShort, stamp, safeName, freePath, SORTS, SORT_NAMES,
     total, places, matches, noteText, num, isoDate, asList, placeText,

@@ -32,11 +32,19 @@
         <action android:name="android.intent.action.MAIN" />
         <category android:name="android.intent.category.LAUNCHER" />
       </intent-filter>
-      <!-- "Del" a picture from the browser (Google Images) or the gallery to put it on an item -->
+      <!-- "Del" a picture from the browser (Google Images) or the gallery to put it on an item,
+           or one or more receipts (PDF or picture) from mail, the browser or the files app to read them -->
       <intent-filter android:label="Legg til i Inventarium">
         <action android:name="android.intent.action.SEND" />
         <category android:name="android.intent.category.DEFAULT" />
         <data android:mimeType="image/*" />
+        <data android:mimeType="application/pdf" />
+      </intent-filter>
+      <intent-filter android:label="Les kvitteringer i Inventarium">
+        <action android:name="android.intent.action.SEND_MULTIPLE" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <data android:mimeType="image/*" />
+        <data android:mimeType="application/pdf" />
       </intent-filter>
       <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
     </activity>

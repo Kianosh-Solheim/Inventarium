@@ -56,6 +56,8 @@ h1,h2,h3{font-family:'EB Garamond',Georgia,serif;font-weight:600;margin:0;line-h
 .cover dl{display:grid;grid-template-columns:auto auto;gap:2mm 10mm;margin:6mm 0 0;font-size:11pt}
 .cover dt{color:#5B6A70}.cover dd{margin:0;font-weight:600;text-align:right}
 .cover .note{max-width:150mm;color:#5B6A70;font-size:9pt;margin-top:10mm}
+.cover dl.claim{grid-template-columns:38mm 1fr;margin:0;font-size:11pt;max-width:160mm}.cover dl.claim dd{text-align:left}
+.cover .what{max-width:160mm;font-size:10.5pt;border-left:1mm solid #A8202B;padding-left:4mm}.cover .what p{margin:1mm 0 0}
 h2.sec{font-size:16pt;margin:0 0 4mm}
 table{width:100%;border-collapse:collapse;font-size:8.5pt}
 th{text-align:left;font-weight:600;color:#5B6A70;border-bottom:1px solid #0E1D23;padding:1.5mm 2mm}
@@ -90,6 +92,18 @@ footer{margin-top:8mm;color:#5B6A70;font-size:8pt}
 .b b{font:600 10pt/1.15 'EB Garamond',Georgia,serif}
 `;
 
+  const ids = i => [...(i.serials || []), ...(i.imeis || []).map(x => 'IMEI ' + x)].join(', ');
+
+  /** What happened, at the top of a claim: the kind of damage, when and where, the police report and the policy. */
+  function claimFacts(C) {
+    const rows = [
+      ['Hendelse', C.kind], ['Dato', C.date ? M.dateLong(C.date) : ''], ['Sted', C.place],
+      ['Politianmeldt', C.police ? 'Ja' + (C.policeRef ? ', anmeldelsesnummer ' + C.policeRef : '') : ''],
+      ['Forsikringsselskap', C.insurer], ['Polisenummer', C.policy], ['Skadenummer', C.claimRef],
+    ].filter(r => r[1]);
+    return `<dl class="claim">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>${C.text ? `<div class="what"><b>Hva skjedde</b><p>${esc(C.text).replace(/\n/g, '<br>')}</p></div>` : ''}`;
+  }
+
   /**
    * The insurance report: cover, a table of every item (price, value today, warranty, receipt), then a page per
    * item with photos, facts, notes and its receipts. [ctx]: { store, items, settings, logoBlob, rates, renderBody, onProgress }
@@ -97,7 +111,9 @@ footer{margin-top:8mm;color:#5B6A70;font-size:8pt}
   async function insuranceHtml(ctx) {
     const { store, items, settings, rates } = ctx;
     const now = new Date();
-    const title = (settings.name || 'Inventarium') + ' – forsikringsrapport';
+    // A claim (skademelding): the same pages for the things that were stolen or damaged, with what happened first.
+    const C = ctx.claim || null;
+    const title = (settings.name || 'Inventarium') + (C ? ' – skademelding' : ' – forsikringsrapport');
     const logo = ctx.logoBlob ? await X.shrink(ctx.logoBlob, 700, true) : null;
     // Collections of things: a part follows its collection, and the totals count nothing twice.
     const inReport = new Set(items);
@@ -116,26 +132,27 @@ footer{margin-top:8mm;color:#5B6A70;font-size:8pt}
 <div class="crest">${logo ? `<img src="${logo}" alt="">` : SHIELD}</div>
 ${settings.owner ? `<div class="owner">${esc(settings.owner)}</div>` : ''}
 <h1>${esc(settings.name || 'Inventarium')}</h1>
-<div class="sub">Forsikringsrapport, ${esc(M.stamp(now))}</div>
+<div class="sub">${C ? 'Skademelding' : 'Forsikringsrapport'}, ${esc(M.stamp(now))}</div>
+${C ? claimFacts(C) : ''}
 <dl class="num">
-<dt>Eiendeler</dt><dd>${items.length}</dd>
+<dt>${C ? 'Eiendeler i skademeldingen' : 'Eiendeler'}</dt><dd>${items.length}</dd>
 <dt>Samlet kjøpesum</dt><dd>${esc(M.kr(total, { decimals: true }))}</dd>
 <dt>Anslått verdi i dag</dt><dd>${esc(M.kr(today, { decimals: true }))}</dd>
 <dt>Med kvittering</dt><dd>${items.filter(i => receiptsOf(i).some(r => r.path)).length} av ${items.length}</dd>
 </dl>
-${M.byPlace(counts, rates).length > 1 ? `<table style="max-width:120mm;margin-top:6mm"><thead><tr><th>Plassering</th><th class="r">Eiendeler</th><th class="r">Kjøpesum</th></tr></thead><tbody>${M.byPlace(counts, rates).map(p => `<tr><td>${esc(p.name)}</td><td class="r num">${p.count}</td><td class="r num">${esc(M.kr(p.value, { decimals: true }))}</td></tr>`).join('')}</tbody></table>` : ''}
-<p class="note">Anslått verdi i dag er regnet ut fra kjøpesum, anskaffelsesdato og et fast årlig verdifall per kategori. Den er et anslag, ikke en takst. Kvitteringer og bilder følger etter oversikten.</p>
+${!C && M.byPlace(counts, rates).length > 1 ? `<table style="max-width:120mm;margin-top:6mm"><thead><tr><th>Plassering</th><th class="r">Eiendeler</th><th class="r">Kjøpesum</th></tr></thead><tbody>${M.byPlace(counts, rates).map(p => `<tr><td>${esc(p.name)}</td><td class="r num">${p.count}</td><td class="r num">${esc(M.kr(p.value, { decimals: true }))}</td></tr>`).join('')}</tbody></table>` : ''}
+<p class="note">${C ? 'Kjøpesum er det som ble betalt, ifølge kvitteringene som følger med. ' : ''}Anslått verdi i dag er regnet ut fra kjøpesum, anskaffelsesdato og et fast årlig verdifall per kategori. Den er et anslag, ikke en takst. Kvitteringer og bilder følger etter oversikten.</p>
 </section>`);
 
     parts.push(`<section class="summary"><h2 class="sec">Oversikt</h2>
-<table><thead><tr><th>Eiendel</th><th>Kategori</th><th>Plassering</th><th>Anskaffet</th><th class="r">Kjøpesum</th><th class="r">Anslått i dag</th><th>Garanti til</th><th>Kvittering</th></tr></thead>
+<table><thead><tr><th>Eiendel</th>${C ? '<th>Serienummer / IMEI</th>' : '<th>Kategori</th><th>Plassering</th>'}<th>Anskaffet</th><th class="r">Kjøpesum</th><th class="r">Anslått i dag</th>${C ? '' : '<th>Garanti til</th>'}<th>Kvittering</th></tr></thead>
 <tbody>${list.map(i => {
       const sum = i.parts && i.value === null ? valueOf(i) : null;
       const price = sum !== null ? `<span class="soft">${esc(M.kr(sum, { bare: true, decimals: true }))}</span>` : i.value === null ? '–' : covered(i) ? `<span class="soft">(${esc(M.kr(i.value, { bare: true, decimals: true }))})</span>` : esc(M.kr(i.value, { bare: true, decimals: true }));
       const rs = receiptsOf(i);
-      return `<tr${parentOf(i) ? ' class="part"' : ''}><td>${parentOf(i) ? '<span class="soft">↳ </span>' : ''}${esc(i.name)}${partsOf(i).length ? `<div class="soft">Samling, ${partsOf(i).length} ${partsOf(i).length === 1 ? 'del' : 'deler'}${sum !== null ? ', verdien er summen av delene' : ''}</div>` : ''}</td><td>${esc(i.category || '–')}</td><td>${esc(M.placeText(i) || '–')}</td><td class="num">${esc(i.date ? M.dateShort(i.date) : '–')}</td><td class="r num">${price}</td><td class="r num">${esc(i.value === null || covered(i) ? '–' : M.kr(M.valueAt(i, rates), { bare: true, decimals: true }))}</td><td class="num">${esc(i.warranty ? M.dateShort(i.warranty) : '–')}</td><td>${rs.length ? (rs.every(r => r.path) ? (rs !== i.receipts ? 'Felles' : 'Ja') : '<span class="missing">Mangler fil</span>') : '–'}</td></tr>`;
+      return `<tr${parentOf(i) ? ' class="part"' : ''}><td>${parentOf(i) ? '<span class="soft">↳ </span>' : ''}${esc(i.name)}${partsOf(i).length ? `<div class="soft">Samling, ${partsOf(i).length} ${partsOf(i).length === 1 ? 'del' : 'deler'}${sum !== null ? ', verdien er summen av delene' : ''}</div>` : ''}</td>${C ? `<td class="num">${esc(ids(i) || '–')}</td>` : `<td>${esc(i.category || '–')}</td><td>${esc(M.placeText(i) || '–')}</td>`}<td class="num">${esc(i.date ? M.dateShort(i.date) : '–')}</td><td class="r num">${price}</td><td class="r num">${esc(i.value === null || covered(i) ? '–' : M.kr(M.valueAt(i, rates), { bare: true, decimals: true }))}</td>${C ? '' : `<td class="num">${esc(i.warranty ? M.dateShort(i.warranty) : '–')}</td>`}<td>${rs.length ? (rs.every(r => r.path) ? (rs !== i.receipts ? 'Felles' : 'Ja') : '<span class="missing">Mangler fil</span>') : '–'}</td></tr>`;
     }).join('')}</tbody>
-<tfoot><tr><td colspan="4">${items.length} eiendeler</td><td class="r num">${esc(M.kr(total, { bare: true, decimals: true }))}</td><td class="r num">${esc(M.kr(today, { bare: true, decimals: true }))}</td><td colspan="2"></td></tr></tfoot></table>
+<tfoot><tr><td colspan="${C ? 3 : 4}">${items.length} eiendeler</td><td class="r num">${esc(M.kr(total, { bare: true, decimals: true }))}</td><td class="r num">${esc(M.kr(today, { bare: true, decimals: true }))}</td><td colspan="${C ? 1 : 2}"></td></tr></tfoot></table>
 <footer>Beløp i kroner.${list.some(covered) ? ' Beløp i parentes er deler av en samling med egen pris, og er ikke med i summen.' : ''}</footer></section>`);
 
     const groups = ctx.bookGroups || [];
@@ -190,6 +207,8 @@ ${M.byPlace(counts, rates).length > 1 ? `<table style="max-width:120mm;margin-to
         ['Plassering', M.placeText(i) || '–'],
         ['Garanti til', i.warranty ? M.dateLong(i.warranty) + (wd !== null && wd < 0 ? ' (utløpt)' : '') : '–'],
         ['Strekkode', i.barcode || '–'],
+        ...((i.serials || []).length ? [['Serienummer', i.serials.join(', ')]] : []),
+        ...((i.imeis || []).length ? [[i.imeis.length > 1 ? 'IMEI-numre' : 'IMEI', i.imeis.join(', ')]] : []),
         !i.receipts.length && parentOf(i) && parentOf(i).receipts.length ? ['Kvittering', 'Felles for samlingen, se ' + parentOf(i).name] : null,
       ].filter(Boolean);
       const notes = ctx.renderBody ? ctx.renderBody(i) : '';
@@ -206,6 +225,7 @@ ${receipts.join('')}</section>`);
     const css = await fontCss();
     const html = `<!doctype html><html lang="nb"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${css}\n${PRINT_CSS}</style></head><body>${parts.join('\n')}</body></html>`;
     const p = n => String(n).padStart(2, '0');
+    if (C) return { html, title, name: M.safeName('Skademelding ' + [C.kind, C.date].filter(Boolean).join(' ')) };
     return { html, title, name: M.safeName(settings.name || 'Inventarium') + ' forsikringsrapport ' + now.getFullYear() + '-' + p(now.getMonth() + 1) + '-' + p(now.getDate()) };
   }
 

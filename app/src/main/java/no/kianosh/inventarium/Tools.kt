@@ -183,26 +183,53 @@ object Warranty {
     return out
   }
 
+  data class Loan(val path: String, val name: String, val who: String, val due: LocalDate)
+
+  /** Things lent out ("Utlånt til") whose "Tilbake innen" is today or has passed. */
+  fun loansDue(v: Vault, today: LocalDate = LocalDate.now()): List<Loan> {
+    val out = ArrayList<Loan>()
+    for (e in v.list(setOf(".trash", ".git", ".obsidian"))) {
+      if (!e.path.endsWith(".md", true) || e.size > 512 * 1024) continue
+      val text = runCatching { v.readBytes(e.path)?.toString(Charsets.UTF_8) }.getOrNull() ?: continue
+      if (!text.startsWith("---")) continue
+      val fm = text.removePrefix("---").substringBefore("\n---")
+      val who = Regex("(?m)^Utlånt til:\\s*(.+)$").find(fm)?.groupValues?.get(1)?.trim()?.trim('"', '\'')?.takeIf { it.isNotEmpty() } ?: continue
+      val m = Regex("(?m)^Tilbake innen:\\s*[\"']?(\\d{4}-\\d{2}-\\d{2})").find(fm) ?: continue
+      val due = runCatching { LocalDate.parse(m.groupValues[1]) }.getOrNull() ?: continue
+      if (!due.isAfter(today)) out.add(Loan(e.path, e.path.substringAfterLast('/').removeSuffix(".md"), who, due))
+    }
+    return out
+  }
+
   fun warnDays(v: Vault): Int = runCatching {
     JSONObject(v.readBytes(".inventarium/innstillinger.json")!!.toString(Charsets.UTF_8)).optInt("warnDays", 60)
   }.getOrDefault(60)
 
   fun notify(c: Context, s: Soon) {
+    val date = s.date.format(DateTimeFormatter.ofPattern("d. MMMM yyyy", Locale.forLanguageTag("nb")))
+    val text = when (s.days) { 0L -> "Garantien går ut i dag ($date)."; 1L -> "Garantien går ut i morgen ($date)."; else -> "Garantien går ut om ${s.days} dager, $date." }
+    post(c, s.path, s.path.hashCode(), s.name, text)
+  }
+
+  fun notifyLoan(c: Context, l: Loan) {
+    val date = l.due.format(DateTimeFormatter.ofPattern("d. MMMM", Locale.forLanguageTag("nb")))
+    post(c, l.path, ("loan" + l.path).hashCode(), l.name, "Utlånt til ${l.who}, skulle vært tilbake $date.")
+  }
+
+  private fun post(c: Context, path: String, id: Int, title: String, text: String) {
     if (Build.VERSION.SDK_INT >= 33 && c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
     val nm = c.getSystemService(NotificationManager::class.java)
     if (nm.getNotificationChannel(CHANNEL) == null) {
       nm.createNotificationChannel(NotificationChannel(CHANNEL, "Garantier", NotificationManager.IMPORTANCE_DEFAULT).apply {
-        description = "Varsel når garantien på en eiendel snart går ut"
+        description = "Varsel når garantien på en eiendel snart går ut, eller noe du har lånt ut skal tilbake"
       })
     }
-    val route = "#/i/" + s.path.split('/').joinToString("/") { Uri.encode(it) }
+    val route = "#/i/" + path.split('/').joinToString("/") { Uri.encode(it) }
     val open = Intent(c, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, route).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-    val pi = PendingIntent.getActivity(c, s.path.hashCode(), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-    val date = s.date.format(DateTimeFormatter.ofPattern("d. MMMM yyyy", Locale.forLanguageTag("nb")))
-    val text = when (s.days) { 0L -> "Garantien går ut i dag ($date)."; 1L -> "Garantien går ut i morgen ($date)."; else -> "Garantien går ut om ${s.days} dager, $date." }
-    nm.notify(s.path.hashCode(), NotificationCompat.Builder(c, CHANNEL)
+    val pi = PendingIntent.getActivity(c, id, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    nm.notify(id, NotificationCompat.Builder(c, CHANNEL)
       .setSmallIcon(android.R.drawable.ic_dialog_info)
-      .setContentTitle(s.name).setContentText(text)
+      .setContentTitle(title).setContentText(text)
       .setContentIntent(pi).setAutoCancel(true).build())
   }
 
@@ -210,6 +237,11 @@ object Warranty {
     val v = Backup.vaultFromPrefs(c) ?: return
     val prefs = c.getSharedPreferences("inventarium", Context.MODE_PRIVATE)
     val done = prefs.getStringSet("warranty_notified", emptySet()).orEmpty().toMutableSet()
+    // Lent things that should be back: once, on the due date (or the first day after it the check runs).
+    val loans = prefs.getStringSet("loan_notified", emptySet()).orEmpty().toMutableSet()
+    val due = loansDue(v)
+    for (l in due) { val key = "${l.path}|${l.due}"; if (key !in loans) { notifyLoan(c, l); loans.add(key) } }
+    prefs.edit().putStringSet("loan_notified", loans.filter { k -> due.any { "${it.path}|${it.due}" == k } }.toSet()).apply()
     val warn = warnDays(v)
     if (warn <= 0) return
     val now = soon(v, warn)

@@ -279,3 +279,33 @@ test('Betalt (kr) and Originalpris are written from a receipt and survive an edi
   // nothing is written when nothing differs
   assert.ok(!M.noteText(null, { places: [], images: [], value: 5, date: null, receipts: [], body: '', paid: null, origPrice: '' }).includes('Betalt'));
 });
+
+test('serial numbers, IMEIs and loans are read and written', () => {
+  const M = require('../app/src/main/assets/web/js/model.js');
+  const text = ['---', 'Verdi (kr): 8990', 'Anskaffelse: 2026-11-02', 'Kategori: Mobil og nettbrett', 'IMEI:', '  - "490154203237518"', '  - "352099001761481"', 'Serienummer: NP12A00X9931', 'tags:', '  - Inventarium', '---', ''].join('\n');
+  const it = M.item('Inv/Telefon.md', text, null);
+  assert.deepStrictEqual(it.imeis, ['490154203237518', '352099001761481']);
+  assert.deepStrictEqual(it.serials, ['NP12A00X9931']);
+  assert.ok(M.matches(it, '352099001761481'));
+  assert.ok(M.isImei('490154203237518') && !M.isImei('490154203237519'));
+  assert.deepStrictEqual(M.splitCodes('A1, B2\nA1'), ['A1', 'B2']);
+  const base = { places: [], images: [], value: 8990, date: '2026-11-02', receipts: [], body: '' };
+  const lent = M.noteText(it, Object.assign({}, base, { serials: ['NP12A00X9931'], imeis: it.imeis, lentTo: 'Kari', lentDate: '2026-12-01', lentDue: '2026-12-20' }));
+  const back = M.item('Inv/Telefon.md', lent, null);
+  assert.strictEqual(back.lentTo, 'Kari');
+  assert.strictEqual(back.lentDue, '2026-12-20');
+  assert.strictEqual(M.loanDays(back, new Date(2026, 11, 17)), 3);
+  const returned = M.noteText(back, Object.assign({}, base, { lentTo: '', serials: [], imeis: back.imeis }));
+  assert.ok(!/Utlånt|Tilbake innen|Serienummer/.test(returned));
+  assert.ok(/IMEI:/.test(returned));
+});
+
+test('complaint period: 5 years for things meant to last, 2 for the rest, none for used things', () => {
+  const M = require('../app/src/main/assets/web/js/model.js');
+  assert.strictEqual(M.autoWarranty({ date: '2026-11-02', category: 'Mobil og nettbrett', how: '' }), '2031-11-02');
+  assert.strictEqual(M.autoWarranty({ date: '2026-11-02', category: 'Klær og sko', how: '' }), '2028-11-02');
+  assert.strictEqual(M.autoWarranty({ date: '2026-11-02', category: 'Klær og sko', how: '' }, ['Klær og sko']), '2031-11-02');
+  assert.strictEqual(M.autoWarranty({ date: '2026-11-02', category: 'Møbler', how: 'brukt' }), null);
+  assert.strictEqual(M.autoWarranty({ date: '2026-11-02', category: 'Møbler', warranty: '2027-01-01' }), null);
+  assert.strictEqual(M.autoWarranty({ date: null, category: 'Møbler' }), null);
+});

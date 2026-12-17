@@ -104,7 +104,7 @@
   function subline(i) {
     const n = partsOf(i).length, b = (S.booksOf.get(i.path) || []).length;
     const sum = n && S.colMode !== 'samlet' && i.value === null && shownValue(i) !== null ? ', ' + M.kr(shownValue(i)) + ' til sammen' : '';
-    return [n ? n + (n === 1 ? ' del' : ' deler') + sum : null, b ? bookCount(b) : null, i.parent ? 'Del av ' + i.parent.name : null].filter(Boolean).join(', ');
+    return [n ? n + (n === 1 ? ' del' : ' deler') + sum : null, b ? bookCount(b) : null, i.parent ? 'Del av ' + i.parent.name : null, i.lentTo ? 'Utlånt til ' + i.lentTo : null].filter(Boolean).join(', ');
   }
   /** Items that can be moved into [col]: not itself, not a part, not a collection. */
   const movable = col => S.items.filter(i => i !== col && !i.parent && !i.parts && !S.booksOf.has(i.path));
@@ -417,7 +417,7 @@
   function shown() {
     const soon = S.onlyWarranty ? new Set(M.warrantySoon(S.items, S.settings.warnDays || 60).map(x => x.item)) : null;
     const how = S.how === undefined || S.how === null ? null : S.how;
-    return S.items.filter(i => (S.colMode !== 'samlet' || S.q || !i.parent) && inPlace(i, S.place) && M.matches(i, S.q) && (!S.onlyMissing || missingReceipt(i)) && (!soon || soon.has(i)) && (how === null || i.how === how))
+    return S.items.filter(i => (S.colMode !== 'samlet' || S.q || !i.parent) && inPlace(i, S.place) && M.matches(i, S.q) && (!S.onlyMissing || missingReceipt(i)) && (!soon || soon.has(i)) && (!S.onlyLent || i.lentTo) && (how === null || i.how === how))
       .sort(S.sort.startsWith('value-') ? byListValue(S.sort === 'value-asc') : (M.SORTS[S.sort] || M.SORTS['value-desc']));
   }
   /** Sorting by value goes by the value shown in the list, so a collection sorts by what it is worth. */
@@ -474,6 +474,9 @@
       ? 'Garantien for «' + warn[0].item.name + '» går ut ' + whenText(warn[0].days) + '. '
       : warn.length + ' garantier går ut innen ' + (S.settings.warnDays || 60) + ' dager. ',
       warn.length === 1 ? h('a', { href: itemHref(warn[0].item.path) }, 'Vis') : h('button', { onclick: () => { S.onlyWarranty = !S.onlyWarranty; render(); } }, S.onlyWarranty ? 'Vis alle' : 'Vis bare disse')));
+    const lent = S.items.filter(i => i.lentTo), late = lent.filter(i => (M.loanDays(i) ?? 0) < 0);
+    if (lent.length) frag.append(h('p', { class: 'notice' }, (lent.length === 1 ? '«' + lent[0].name + '» er utlånt til ' + lent[0].lentTo : lent.length + ' ting er utlånt') + (late.length ? ', ' + (late.length === 1 && lent.length > 1 ? '1 er' : lent.length === 1 ? 'og skulle vært' : late.length + ' er') + ' over tiden' + (lent.length === 1 ? ' levert tilbake' : '') : '') + '. ',
+      lent.length === 1 ? h('a', { href: itemHref(lent[0].path) }, 'Vis') : h('button', { onclick: () => { S.onlyLent = !S.onlyLent; render(); } }, S.onlyLent ? 'Vis alle' : 'Vis bare disse')));
     const holder = h('div', { id: 'listholder' });
     holder.append(listBody(list, r));
     frag.append(holder);
@@ -591,6 +594,8 @@
       it.value !== null && !it.parts ? [h('dt', {}, 'Anslått verdi i dag'), h('dd', {}, M.kr(Math.round(today)), h('span', { class: 'soft' }, it.date ? ' (' + M.rateOf(it, S.settings.rates) + ' % i året)' : ' (uten dato)'))] : null,
       it.warranty ? [h('dt', {}, 'Garanti til'), h('dd', { class: wd !== null && wd >= 0 && wd <= (S.settings.warnDays || 60) ? 'warnText' : null }, M.dateLong(it.warranty), h('span', { class: 'soft' }, wd < 0 ? ' (utløpt)' : ' (' + whenText(wd) + ')'))] : null,
       it.barcode ? [h('dt', {}, 'Strekkode'), h('dd', { class: 'num' }, it.barcode)] : null,
+      it.serials.length ? [h('dt', {}, 'Serienummer'), h('dd', { class: 'num' }, it.serials.join(', '))] : null,
+      it.imeis.length ? [h('dt', {}, it.imeis.length > 1 ? 'IMEI-numre' : 'IMEI'), h('dd', { class: 'num' }, it.imeis.join(', '))] : null,
       h('dt', {}, 'Tagger'), h('dd', {}, M.asList(it.props[M.K.tags]).join(', '))));
     const recs = receiptsFor(it), shared = recs !== it.receipts;
     if (recs.length) {
@@ -616,12 +621,48 @@
           S.store.scan ? h('button', { class: 'btn small', onclick: () => scanBook(it.path) }, icon('scan', 16), 'Skann ISBN') : null,
           inside.length ? h('a', { class: 'btn small ghost', href: '#/boker', onclick: () => { S.bookFilter = it.path; } }, 'Vis på Bøker-siden') : null)));
     }
+    d.append(loanSection(it));
     const body = bodyHtml(it);
     d.append(h('section', { style: 'display:flex;flex-direction:column;gap:8px' }, h('h2', { class: 'sec', style: 'margin:0' }, 'Notater'),
       body ? h('div', { class: 'md', html: body }) : h('p', { class: 'placeholder' }, 'Ingen notater ennå.')));
+    d.append(h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, h('button', { class: 'btn small ghost', onclick: () => {
+      const C = claimState(); if (!C.picked.includes(it.path)) C.picked.push(it.path);
+      (S.exportOpts || (S.exportOpts = { format: 'html', scope: 'all', files: true })).format = 'claim'; go('eksport');
+    } }, 'Lag skademelding')));
     frag.append(d);
     fillImages(d);
     return frag;
+  }
+
+  /** Lent out: to whom, since when, back by when. Lend and take back right here, without the edit form. */
+  function loanSection(it) {
+    const L = S.loanDraft && S.loanDraft.path === it.path ? S.loanDraft : null;
+    const write = async form => {
+      await S.store.writeText(it.path, M.noteText(it, Object.assign(baseForm(it), form)));
+      S.loanDraft = null; await load(); render();
+    };
+    const sec = h('section', { style: 'display:flex;flex-direction:column;gap:8px' }, h('h2', { class: 'sec', style: 'margin:0' }, 'Utlånt'));
+    if (it.lentTo && !L) {
+      const d = M.loanDays(it);
+      sec.append(h('div', { class: 'box', style: 'padding:12px 14px;display:flex;flex-direction:column;gap:6px' },
+        h('span', {}, 'Utlånt til ', h('b', {}, it.lentTo), it.lentDate ? ' siden ' + M.dateLong(it.lentDate) : ''),
+        it.lentDue ? h('span', { class: d !== null && d < 0 ? 'warnText' : 'soft' }, 'Skal tilbake ' + M.dateLong(it.lentDue) + (d < 0 ? ' (' + -d + (d === -1 ? ' dag' : ' dager') + ' over tiden)' : ' (' + whenText(d) + ')')) : null,
+        h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' },
+          h('button', { class: 'btn small primary', onclick: async () => { await write({ lentTo: '' }); toast('Registrert som levert tilbake'); } }, 'Fått den tilbake'),
+          h('button', { class: 'btn small ghost', onclick: () => { S.loanDraft = { path: it.path, to: it.lentTo, date: it.lentDate || '', due: it.lentDue || '' }; render(); } }, 'Endre'))));
+      return sec;
+    }
+    if (!L) { sec.append(h('div', {}, h('button', { class: 'btn small', onclick: () => { const t = new Date(); S.loanDraft = { path: it.path, to: '', date: [t.getFullYear(), String(t.getMonth() + 1).padStart(2, '0'), String(t.getDate()).padStart(2, '0')].join('-'), due: '' }; render(); } }, 'Lån ut'))); return sec; }
+    const known = [...new Set(S.items.map(i => i.lentTo).filter(Boolean))];
+    sec.append(h('div', { class: 'box', style: 'padding:12px 14px;display:flex;flex-direction:column;gap:10px' },
+      h('label', { class: 'f' }, 'Lånt til', h('input', { class: 'input', list: 'lentlist', value: L.to, placeholder: 'Navn', oninput: e => { L.to = e.target.value; } }), h('datalist', { id: 'lentlist' }, known.map(n => h('option', { value: n })))),
+      h('div', { class: 'two' },
+        h('label', { class: 'f' }, 'Fra', h('input', { class: 'input', type: 'date', value: L.date, oninput: e => { L.date = e.target.value; } })),
+        h('label', { class: 'f' }, 'Tilbake innen', h('input', { class: 'input', type: 'date', value: L.due, oninput: e => { L.due = e.target.value; } }))),
+      h('div', { style: 'display:flex;gap:8px' },
+        h('button', { class: 'btn small primary', onclick: async () => { if (!L.to.trim()) return toast('Skriv hvem som låner den.'); await write({ lentTo: L.to.trim(), lentDate: L.date, lentDue: L.due }); if (L.due && S.store.askNotifications) S.store.askNotifications(); toast('Utlånt til ' + L.to.trim()); } }, 'Lagre'),
+        h('button', { class: 'btn small ghost', onclick: () => { S.loanDraft = null; render(); } }, 'Avbryt'))));
+    return sec;
   }
 
   /** What a collection holds, with buttons to add a new part or move an item in. On a plain item, a way to start. */
@@ -865,6 +906,31 @@
 
   // ------------------------------------------------------------------ edit
 
+  /** An item's fields as the form gives them to M.noteText, unchanged: the start for a quick change of one field. */
+  function baseForm(it) {
+    return { places: it.places, images: it.images.map(x => x.path ? M.basename(x.path) : x.link), value: it.value, date: it.date || null,
+      receipts: it.receipts.map(x => x.path ? M.basename(x.path) : x.link), body: it.body, category: it.category, warranty: it.warranty || null, barcode: it.barcode };
+  }
+
+  /** The categories that get 5 years of complaint period (settings, or the defaults). */
+  const longCats = () => Array.isArray(S.settings.longCats) ? S.settings.longCats : M.LONG_CATS;
+
+  /** Serial number and IMEI, typed or scanned off the box; several are separated by commas. */
+  function idFields(D, rerender) {
+    const scanInto = key => S.store.scan ? h('button', { type: 'button', class: 'btn small', style: 'height:44px', 'aria-label': 'Skann ' + (key === 'imeis' ? 'IMEI' : 'serienummer'), onclick: async () => {
+      const r = await S.store.scan();
+      if (r && r.ok && r.value) { const have = M.splitCodes(D[key]); if (!have.includes(r.value.trim())) have.push(r.value.trim()); D[key] = have.join(', '); rerender(); }
+      else if (r && r.error) toast(r.error);
+    } }, icon('scan', 16)) : null;
+    const bad = M.splitCodes(D.imeis).filter(x => !M.isImei(x));
+    const field = (key, label, ph) => h('div', { class: 'f' }, h('label', { for: 'f-' + key }, label),
+      h('div', { style: 'display:flex;gap:8px' }, h('input', { id: 'f-' + key, class: 'input num', value: D[key], placeholder: ph, autocomplete: 'off', oninput: e => { D[key] = e.target.value; },
+        onchange: key === 'imeis' ? () => rerender() : null }), scanInto(key)));
+    return h('div', { style: 'display:flex;flex-direction:column;gap:6px' },
+      h('div', { class: 'two' }, field('serials', 'Serienummer', 'S/N fra esken eller kvitteringen'), field('imeis', 'IMEI', '15 siffer, *#06# på telefonen')),
+      bad.length ? h('p', { class: 'hint warnText', role: 'status', style: 'margin:0' }, (bad.length === 1 ? bad[0] + ' ser ikke ut som et IMEI' : bad.join(', ') + ' ser ikke ut som IMEI') + ' (15 siffer med kontrollsiffer). Sjekk tallene.') : null);
+  }
+
   function startDraft(it, colArg) {
     const col = !it && colArg ? S.byPath.get(colArg) : null;
     return {
@@ -882,6 +948,7 @@
       category: it ? it.category : '',
       warranty: it ? (it.warranty || '') : '',
       barcode: it ? it.barcode : (S.newBarcode || ''),
+      serials: it ? it.serials.join(', ') : '', imeis: it ? it.imeis.join(', ') : '',
       ...acqDraft(it),
       lookupMsg: '', rcMsg: '', rc: null, rcSuggest: [], rcReading: null,
       error: null, saving: false,
@@ -963,6 +1030,7 @@
           } }, icon('scan', 16), 'Skann') : null,
           canLookup ? h('button', { type: 'button', class: 'btn small ghost', style: 'height:44px', disabled: !D.barcode, onclick: lookupNow }, 'Slå opp') : null),
         D.lookupMsg ? h('p', { class: 'hint', role: 'status' }, D.lookupMsg) : null));
+      f.append(idFields(D, rerender));
       f.append(acqChooser(D, rerender));
       f.append(h('div', { class: 'two' },
         h('label', { class: 'f' }, valueLabel(D), h('input', { class: 'input num', inputmode: 'decimal', value: D.value, placeholder: '0', oninput: e => { D.value = e.target.value; } })),
@@ -977,8 +1045,10 @@
         h('label', { class: 'f' }, 'Kategori', h('input', { class: 'input', list: 'catlist', value: D.category, placeholder: 'Velg eller skriv', oninput: e => { D.category = e.target.value.trim(); } }),
           h('datalist', { id: 'catlist' }, cats.map(c => h('option', { value: c })))),
         h('label', { class: 'f' }, 'Garanti til', h('input', { class: 'input', type: 'date', value: D.warranty, oninput: e => { D.warranty = e.target.value; } }))));
+      const auto = M.autoWarranty({ warranty: D.warranty, date: D.date, how: D.how, category: D.category }, longCats());
       f.append(h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:-6px' }, h('span', { class: 'hint' }, 'Garanti fra anskaffet:'), warrantyBtn(1, '1 år'), warrantyBtn(2, '2 år'), warrantyBtn(5, '5 år'),
-        h('span', { class: 'hint' }, 'Reklamasjonsretten er 2 år, eller 5 år for ting som skal vare lenge.')));
+        h('span', { class: 'hint' }, auto ? 'Står feltet tomt, settes reklamasjonsfristen til ' + M.dateShort(auto) + ' (' + M.complaintYears({ category: D.category }, longCats()) + ' år) når du lagrer.'
+          : D.how === 'brukt' ? 'Kjøpt brukt: ingen frist settes av seg selv.' : 'Reklamasjonsretten er 2 år, eller 5 år for ting som skal vare lenge.')));
 
       // places
       const known = [...new Set([...M.places(S.items).map(p => p.name), ...D.places, ...(D.home ? [D.home] : [])])];
@@ -1073,8 +1143,10 @@
           else { path = want; moved = true; }
         }
         const acq = await acqForm(D, isTaken, taken);
-        const text = M.noteText(it, { places: D.places, images, value, date: D.date || null, receipts, body: D.body, category: D.category, warranty: D.warranty || null, barcode: D.barcode, carry: D.carry, home: D.carry ? D.home : '', collection: col ? col.name : '', ...acq });
-        if (D.warranty && S.store.askNotifications) S.store.askNotifications();
+        const warranty = D.warranty || M.autoWarranty({ date: D.date, how: D.how, category: D.category }, longCats()) || null;
+        const text = M.noteText(it, { places: D.places, images, value, date: D.date || null, receipts, body: D.body, category: D.category, warranty, barcode: D.barcode, carry: D.carry, home: D.carry ? D.home : '', collection: col ? col.name : '',
+          serials: M.splitCodes(D.serials), imeis: M.splitCodes(D.imeis).map(x => /^[\d ]+$/.test(x) ? x.replace(/ /g, '') : x), ...acq });
+        if (warranty && S.store.askNotifications) S.store.askNotifications();
         S.newBarcode = null;
         await S.store.writeText(path, text);
         if (moved) await S.store.trash(it.path);
@@ -1129,6 +1201,20 @@
       h('button', { class: 'chip', 'aria-pressed': String(tab === 'all'), onclick: () => { S.gapTab = 'all'; render(); } }, 'Alt', h('span', { class: 'soft' }, String(lacking().length))),
       GAPS.map(g => h('button', { class: 'chip', 'aria-pressed': String(tab === g[0]), onclick: () => { S.gapTab = g[0]; render(); } }, g[1], h('span', { class: tab === g[0] ? '' : 'soft' }, String(counts[g[0]]))))));
 
+    const noWarranty = S.items.filter(i => M.autoWarranty(i, longCats()));
+    if (noWarranty.length) {
+      const btn = h('button', { class: 'btn small', onclick: async () => {
+        btn.disabled = true; btn.textContent = 'Lagrer …';
+        try {
+          for (const it of noWarranty) await S.store.writeText(it.path, M.noteText(it, Object.assign(baseForm(it), { warranty: M.autoWarranty(it, longCats()) })));
+          await load(); render(); toast('Reklamasjonsfrist satt på ' + noWarranty.length + (noWarranty.length === 1 ? ' eiendel' : ' eiendeler'));
+        } catch (e) { btn.disabled = false; btn.textContent = 'Prøv igjen'; toast(e.message || String(e)); }
+      } }, 'Sett frist på ' + (noWarranty.length === 1 ? 'den' : 'alle ' + noWarranty.length));
+      page.append(h('div', { class: 'box', style: 'padding:12px 14px;display:flex;flex-direction:column;gap:8px' },
+        h('span', {}, noWarranty.length === 1 ? '1 eiendel har kjøpsdato, men ingen garantidato.' : noWarranty.length + ' eiendeler har kjøpsdato, men ingen garantidato.'),
+        h('span', { class: 'soft', style: 'font-size:13px' }, 'Reklamasjonsfristen blir kjøpsdato pluss 5 år for ' + listText(longCats().map(c => c.toLowerCase())) + ', ellers 2 år. Da varsler appen før den går ut.'),
+        h('div', {}, btn)));
+    }
     if (tab === 'category' && counts.category) page.append(categorySuggestions());
     const list = (tab === 'all' ? lacking() : S.items.filter(GAPS.find(g => g[0] === tab)[2])).sort((a, b) => (b.value || 0) - (a.value || 0));
     if (tab !== 'category' || !counts.category) {
@@ -1209,14 +1295,29 @@
     if (form && form.__rerender) form.__rerender(); else render();
     toast(files.length === 1 ? 'Bildet er lagt til' : files.length + ' bilder er lagt til');
   }
-  /** A picture shared to the app on the phone: onto the item being edited, or a new item. */
+  /**
+   * Files shared to the app on the phone. A picture goes onto the item being edited, or starts a new item.
+   * A PDF, or several files, are receipts: on the item being edited they are attached and read; otherwise they
+   * are read one by one on the receipt page.
+   */
   function receiveShared() {
     const r = S.store && S.store.takeShared ? S.store.takeShared() : null;
     if (!r || !r.ok) return;
-    const bin = atob(r.data), u = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
-    const blob = new Blob([u], { type: r.mime || 'image/jpeg' });
-    if (S.draft && ['e', 'ny'].includes(route().kind)) return addPictures([blob]);
+    const toBlob = f => { const bin = atob(f.data), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new Blob([u], { type: f.mime || 'image/jpeg' }); };
+    const files = (r.files || [{ mime: r.mime, data: r.data, name: '' }]).map(f => ({ blob: toBlob(f), name: f.name || (/pdf/.test(f.mime) ? 'kvittering.pdf' : 'bilde.jpg'), pdf: /pdf/.test(f.mime || '') }));
+    const editing = S.draft && ['e', 'ny'].includes(route().kind);
+    if (files.some(f => f.pdf) || files.length > 1) {
+      if (editing && files.length === 1) {
+        S.draft.receipts.push({ blob: files[0].blob, name: files[0].name });
+        const form = document.getElementById('editform');
+        if (form && form.__rerender) { form.__rerender(); readIntoDraft(S.draft, S.draft.receipts[S.draft.receipts.length - 1], form.__rerender); }
+        return toast('Kvitteringen er lagt til');
+      }
+      S.draft = null;
+      return startReceiptQueue(files);
+    }
+    const blob = files[0].blob;
+    if (editing) return addPictures([blob]);
     if (S.draft && S.imageBack) { location.hash = S.imageBack; setTimeout(() => addPictures([blob]), 50); return; }
     S.draft = Object.assign(startDraft(null), { key: '__new' });
     go('ny');
@@ -1246,7 +1347,24 @@
       on: true, name: M.safeName(x.name), qty: x.qty || 1, currency: x.currency || p.currency, price: x.price,
       value: nok ? valueText(x.price * (x.qty || 1)) : '', paid: x.paid !== undefined ? x.paid : null, discount: x.discount || '', rate: null, suggested: null,
       category: RC.categoryFor(x.name, S.items), match: match ? match.item : null, useMatch: !!match,
+      serials: x.serials || [], imeis: x.imeis || [],
     };
+  }
+
+  /** Several receipts: read one, save it, and the next one comes up. */
+  function startReceiptQueue(files) {
+    const list = files.filter(f => isReceiptFile(f.blob) || /\.(pdf|png|jpe?g|webp|heic)$/i.test(f.name || ''));
+    if (!list.length) return;
+    S.rcQueue = list.slice(1); S.rcCount = { n: 1, of: list.length, saved: 0 };
+    startReceipt(list[0].blob, list[0].name);
+    go('kvittering'); render(); readInto(S.rc);
+  }
+  /** The next receipt in the queue, or false when there is none. */
+  function nextReceipt() {
+    if (!S.rcQueue || !S.rcQueue.length) { S.rcQueue = null; return false; }
+    const f = S.rcQueue.shift(); S.rcCount.n++;
+    startReceipt(f.blob, f.name); render(); window.scrollTo(0, 0); readInto(S.rc);
+    return true;
   }
 
   function startReceipt(blob, name, parsed, opts) {
@@ -1295,25 +1413,34 @@
   function receiptPage() {
     const rc = S.rc;
     const page = h('div', { class: 'page rcpage' });
-    const back = () => { const to = rc && rc.back; S.rc = null; if (to) location.hash = to; else go(''); };
-    page.append(h('div', { class: 'rchead' }, h('button', { class: 'btn small ghost', onclick: back }, icon('back', 16), 'Tilbake'), h('h1', { class: 't' }, 'Les kvittering')));
-    const pick = h('input', { type: 'file', accept: 'application/pdf,image/*', style: 'display:none', onchange: e => choose(e.target.files[0]) });
-    const cam = h('input', { type: 'file', accept: 'image/*', capture: 'environment', style: 'display:none', onchange: e => choose(e.target.files[0]) });
-    function choose(f) { if (!isReceiptFile(f)) return; startReceipt(f, f.name || 'kvittering.jpg'); render(); readInto(S.rc); }
+    const back = () => { const to = rc && rc.back; S.rc = null; S.rcQueue = null; S.rcCount = null; if (to) location.hash = to; else go(''); };
+    const q = rc && S.rcCount && S.rcCount.of > 1 ? S.rcCount : null;
+    page.append(h('div', { class: 'rchead' }, h('button', { class: 'btn small ghost', onclick: back }, icon('back', 16), q ? 'Avslutt' : 'Tilbake'), h('h1', { class: 't' }, q ? 'Kvittering ' + q.n + ' av ' + q.of : 'Les kvittering'),
+      q && q.n < q.of ? h('button', { class: 'btn small ghost', onclick: () => nextReceipt() }, 'Hopp over') : null));
+    const pick = h('input', { type: 'file', accept: 'application/pdf,image/*', multiple: true, style: 'display:none', onchange: e => choose([...e.target.files]) });
+    const cam = h('input', { type: 'file', accept: 'image/*', capture: 'environment', style: 'display:none', onchange: e => choose([...e.target.files]) });
+    function choose(fs) {
+      fs = fs.filter(isReceiptFile);
+      if (!fs.length) return;
+      if (fs.length > 1) return startReceiptQueue(fs.map(f => ({ blob: f, name: f.name })));
+      S.rcQueue = null; S.rcCount = null;
+      startReceipt(fs[0], fs[0].name || 'kvittering.jpg'); render(); readInto(S.rc);
+    }
     page.append(pick, cam);
 
     if (!rc) {
       page.append(h('div', { class: 'box rcintro' },
         h('p', {}, 'Velg en kvittering som PDF eller bilde. Appen finner butikk, dato og varene, og foreslår en eiendel for hver vare. Du velger hva som legges inn.'),
+        h('p', {}, 'Velg gjerne mange på en gang, for eksempel alle PDF-ene i en mappe. Da går du gjennom dem én etter én.' + (S.store.kind === 'android' ? ' Du kan også dele en PDF rett hit fra e-post eller nettleseren: trykk Del og velg Inventarium.' : '')),
         h('p', { class: 'soft' }, 'Alt leses på denne enheten. Ingenting sendes noe sted.'),
         h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' },
-          h('button', { class: 'btn primary', onclick: () => pick.click() }, icon('plus', 18), 'Velg PDF eller bilde'),
+          h('button', { class: 'btn primary', onclick: () => pick.click() }, icon('plus', 18), 'Velg PDF-er eller bilder'),
           !wide.matches ? h('button', { class: 'btn', onclick: () => cam.click() }, icon('camera', 18), 'Ta bilde') : null)));
       return page;
     }
     if (rc.status === 'reading') { page.append(h('div', { class: 'box rcintro', role: 'status' }, h('p', {}, rc.msg || 'Leser kvitteringen …'), h('p', { class: 'soft' }, rc.name))); return page; }
     if (rc.status === 'error') {
-      page.append(h('div', { class: 'box rcintro', role: 'alert' }, h('p', {}, rc.msg), h('button', { class: 'btn', onclick: () => pick.click() }, 'Velg en annen fil')));
+      page.append(h('div', { class: 'box rcintro', role: 'alert' }, h('p', {}, rc.msg), q && q.n < q.of ? h('button', { class: 'btn primary', onclick: () => nextReceipt() }, 'Neste kvittering') : h('button', { class: 'btn', onclick: () => pick.click() }, 'Velg en annen fil')));
       return page;
     }
 
@@ -1324,7 +1451,8 @@
       h('div', { class: 'row' }, h('span', {}, 'Butikk'), h('span', { class: 'v' }, p.store || 'Ikke funnet')),
       h('label', { class: 'row' }, h('span', {}, 'Kjøpsdato'), h('input', { type: 'date', class: 'input', style: 'height:36px;width:auto', value: rc.date, onchange: e => { rc.date = e.target.value; fillRates(rc); } })),
       p.order ? h('div', { class: 'row' }, h('span', {}, 'Ordre- eller fakturanummer'), h('span', { class: 'v num' }, p.order)) : null,
-      p.total !== null ? h('div', { class: 'row' }, h('span', {}, 'Totalt'), h('span', { class: 'v num' }, money(p.total, p.currency))) : null));
+      p.total !== null ? h('div', { class: 'row' }, h('span', {}, 'Totalt'), h('span', { class: 'v num' }, money(p.total, p.currency))) : null,
+      p.ids && p.ids.length ? h('div', { class: 'row' }, h('span', {}, 'Serienummer og IMEI'), h('span', { class: 'v num' }, p.ids.map(x => x.value).join(', '))) : null));
 
     const known = M.places(S.items).map(x => x.name);
     if (rc.place && !known.includes(rc.place)) known.push(rc.place);
@@ -1342,6 +1470,7 @@
         h('div', { class: 'two' },
           h('label', { class: 'f' }, 'Verdi (kr)', h('input', { class: 'input num', inputmode: 'decimal', value: row.value, placeholder: foreign ? curText(row.price * row.qty, row.currency) + ' i kr' : '0', oninput: e => { row.value = e.target.value; } })),
           h('label', { class: 'f' }, 'Kategori', h('input', { class: 'input', list: 'rccats', value: row.category, placeholder: 'Velg eller skriv', oninput: e => { row.category = e.target.value.trim(); } }))),
+        row.serials.length || row.imeis.length ? h('p', { class: 'hint num' }, [row.serials.length ? 'Serienummer ' + row.serials.join(', ') : '', row.imeis.length ? 'IMEI ' + row.imeis.join(', ') : ''].filter(Boolean).join('. ') + '. Lagres på eiendelen.') : null,
         row.qty > 1 ? h('p', { class: 'hint' }, row.qty + ' stykk à ' + curText(row.price, row.currency) + '. Verdien gjelder alle.') : null,
         foreign ? h('p', { class: 'hint' }, row.rate
           ? curText(row.price * row.qty, row.currency) + ' omregnet med Norges Banks kurs ' + M.dateLong(row.rate.date) + ': ' + String(Math.round(row.rate.rate * 10000) / 10000).replace('.', ',') + ' kr per ' + row.rate.cur + '. Rett gjerne til beløpet på kontoutskriften.'
@@ -1352,7 +1481,7 @@
           h('button', { type: 'button', role: 'radio', 'aria-checked': String(!row.useMatch), 'aria-pressed': String(!row.useMatch), onclick: () => { row.useMatch = false; rerender(); } }, 'Ny eiendel')) : null));
     });
     list.append(h('datalist', { id: 'rccats' }, cats.map(c => h('option', { value: c }))));
-    page.append(list, h('div', {}, h('button', { class: 'btn small', onclick: () => { rc.rows.push({ on: true, name: '', qty: 1, currency: 'NOK', price: null, value: '', category: '', match: null, useMatch: false }); rerender(); } }, icon('plus', 16), 'Legg til en linje')));
+    page.append(list, h('div', {}, h('button', { class: 'btn small', onclick: () => { rc.rows.push({ on: true, name: '', qty: 1, currency: 'NOK', price: null, value: '', category: '', match: null, useMatch: false, serials: [], imeis: [] }); rerender(); } }, icon('plus', 16), 'Legg til en linje')));
 
     const n = rc.rows.filter(r => r.on && r.name.trim()).length;
     const err = h('p', { class: 'err', role: 'alert' });
@@ -1401,8 +1530,10 @@
           const it = r.match;
           const receipts = it.receipts.map(x => x.path ? M.basename(x.path) : x.link);
           if (!receipts.includes(link)) receipts.push(link);
+          const merged = { date: it.date || rc.date || null, category: it.category || r.category, how: it.how };
           const text = M.noteText(it, { places: it.places, images: it.images.map(x => x.path ? M.basename(x.path) : x.link), value: it.value !== null ? it.value : value,
-            date: it.date || rc.date || null, receipts, body: it.body, category: it.category || r.category, warranty: it.warranty || null, barcode: it.barcode });
+            date: merged.date, receipts, body: it.body, category: merged.category, warranty: it.warranty || M.autoWarranty(merged, longCats()) || null, barcode: it.barcode,
+            serials: [...new Set([...it.serials, ...r.serials])], imeis: [...new Set([...it.imeis, ...r.imeis])] });
           await S.store.writeText(it.path, text);
           first = first || it.path;
           continue;
@@ -1419,7 +1550,8 @@
         const body = [about ? about + '.' : '', r.qty > 1 ? 'Antall: ' + r.qty + '.' : '',
           foreign ? 'Pris på kvitteringen: ' + curText(listed, r.currency) + '.' + (converted ? ' Verdien er omregnet med Norges Banks kurs ' + M.dateLong(r.rate.date) + ' (' + String(Math.round(r.rate.rate * 10000) / 10000).replace('.', ',') + ' kr per ' + r.rate.cur + ').' : '') : '',
           differs ? 'Betalt ' + money(r.paid, r.currency) + (r.discount ? ' etter «' + r.discount + '»' : '') + '. Verdien er listeprisen.' : ''].filter(Boolean).join(' ');
-        const text = M.noteText(null, { places: rc.place ? [rc.place] : [], images: [], value, date: rc.date || null, receipts: [link], body: body ? body + '\n' : '', category: r.category, warranty: null, barcode: '',
+        const text = M.noteText(null, { places: rc.place ? [rc.place] : [], images: [], value, date: rc.date || null, receipts: [link], body: body ? body + '\n' : '', category: r.category,
+          warranty: M.autoWarranty({ date: rc.date || null, category: r.category }, longCats()), barcode: '', serials: r.serials || [], imeis: r.imeis || [],
           paid, origPrice: foreign ? curText(listed, r.currency) : '' });
         await S.store.writeText(path, text);
         first = first || path;
@@ -1430,6 +1562,10 @@
       S.rc = null;
       await load();
       toast(rows.length === 1 ? 'La inn 1 eiendel' : 'La inn ' + rows.length + ' eiendeler');
+      if (S.rcCount) S.rcCount.saved += rows.length;
+      if (nextReceipt()) return;
+      if (S.rcCount && S.rcCount.of > 1) { const c = S.rcCount; S.rcCount = null; toast('Ferdig med ' + c.of + ' kvitteringer, ' + c.saved + (c.saved === 1 ? ' eiendel' : ' eiendeler') + ' lagt inn'); go(''); return; }
+      S.rcCount = null;
       if (to) location.hash = to; else if (rows.length === 1 && first) go('i', first); else go('');
     } catch (e) {
       rc.saving = false; btn.disabled = false; btn.textContent = 'Prøv igjen'; err.textContent = e.message || String(e);
@@ -1482,6 +1618,8 @@
     if (row.value && (force || !D.value.trim())) { D.value = row.value; got.push('verdi'); }
     if (p.date && !D.date) { D.date = p.date; got.push('kjøpsdato'); }
     if (row.category && (force || !D.category)) { D.category = row.category; got.push('kategori'); }
+    if (row.serials.length && (force || !D.serials.trim())) { D.serials = row.serials.join(', '); got.push('serienummer'); }
+    if (row.imeis.length && (force || !D.imeis.trim())) { D.imeis = row.imeis.join(', '); got.push('IMEI'); }
     if (D.rc) D.rc.used = k;
     return got;
   }
@@ -1491,7 +1629,10 @@
     const v = D.value.trim() === '' ? null : M.num(D.value);
     if (row.value && v !== null && Math.abs(M.num(row.value) - v) > 0.5) out.push({ text: 'Verdi ' + M.kr(M.num(row.value), { decimals: !Number.isInteger(M.num(row.value)) }) + ' (nå ' + M.kr(v) + ')', apply: () => { D.value = row.value; } });
     if (p.date && D.date && p.date !== D.date) out.push({ text: 'Kjøpsdato ' + M.dateShort(p.date) + ' (nå ' + M.dateShort(D.date) + ')', apply: () => { D.date = p.date; } });
-    if (!D.warranty && D.date) out.push({ text: 'Garanti til ' + M.dateShort(M.addYears(D.date, 2)) + ' (reklamasjonsrett 2 år)', apply: () => { D.warranty = M.addYears(D.date, 2); } });
+    for (const [key, name] of [['serials', 'Serienummer'], ['imeis', 'IMEI']]) {
+      const have = M.splitCodes(D[key]), more = row[key].filter(x => !have.includes(x));
+      if (have.length && more.length) out.push({ text: name + ' ' + more.join(', ') + ' (nå ' + have.join(', ') + ')', apply: () => { D[key] = have.concat(more).join(', '); } });
+    }
     return out;
   }
   /** The store and the order number in the notes, when they are not there yet. */
@@ -1539,15 +1680,31 @@
       opt('html', 'Interaktiv nettside (.html)', 'Én fil med søk, filter og kvitteringer. Virker uten nett.'),
       opt('zip', 'Obsidian-hvelv (.zip)', 'Notater, vedlegg og Inventarium.base, klare for Obsidian.'),
       opt('report', 'Forsikringsrapport (PDF)', 'Oversikt med kjøpesum og anslått verdi i dag, og en side per eiendel med bilder og kvitteringer. Velg «Lagre som PDF» i utskriftsvinduet.'),
+      opt('claim', 'Skademelding (PDF)', 'For tyveri, innbrudd, brann eller vannskade: hva som skjedde, og en side per eiendel med kvittering, serienummer og IMEI. Velg eiendelene nedenfor.'),
       opt('labels', 'QR-etiketter (utskrift)', 'Ark med 3 × 8 etiketter på 70 × 37 mm. Skann en etikett i appen for å åpne eiendelen.')));
     const scopes = [['all', 'Alle eiendeler (' + S.items.length + ')']].concat(M.places(S.items).map(p => ['place:' + p.name, p.name + ' (' + p.count + ')']))
       .concat(S.items.some(i => i.carry) ? [['carry', 'Følger med meg (' + S.items.filter(i => i.carry).length + ')']] : []);
-    page.append(h('div', { class: 'box' },
+    if (E.format !== 'claim') page.append(h('div', { class: 'box' },
       h('label', { class: 'row' }, h('span', {}, 'Utvalg'), h('select', { style: 'border:0;background:transparent;color:var(--soft);font-size:14px;max-width:60%', onchange: e => { E.scope = e.target.value; render(); } }, scopes.map(([v, t]) => h('option', { value: v, selected: E.scope === v }, t)))),
       h('label', { class: 'row' }, h('span', {}, 'Ta med kvitteringer og bilder'), h('input', { type: 'checkbox', checked: E.files, style: 'width:20px;height:20px;accent-color:var(--gules)', onchange: e => { E.files = e.target.checked; } }))));
-    if (E.format !== 'labels') { const bc = bookChooser(); if (bc) page.append(bc); }
+    if (E.format === 'claim') page.append(claimForm());
+    else if (E.format !== 'labels') { const bc = bookChooser(); if (bc) page.append(bc); }
     const btn = h('button', { class: 'btn primary', style: 'height:50px;border-radius:25px', onclick: async () => {
       btn.disabled = true; progress.textContent = 'Lager eksport …';
+      if (E.format === 'claim') {
+        try {
+          const C = S.claim, items = claimItems();
+          if (!items.length) { progress.textContent = 'Velg minst én eiendel.'; btn.disabled = false; return; }
+          S.settings.insurer = C.insurer; S.settings.policy = C.policy; await saveSettings();
+          const doc = await R.insuranceHtml({ store: S.store, items, bookGroups: [], settings: S.settings, logoBlob: await logoBlob(), rates: S.settings.rates, claim: C,
+            renderBody: it => bodyForPrint(it), onProgress: (a, b) => { progress.textContent = 'Henter bilder og kvitteringer: ' + a + ' av ' + b; } });
+          progress.textContent = 'Åpner utskrift …';
+          await printDoc(doc);
+          progress.textContent = 'Velg «Lagre som PDF» som skriver, og legg PDF-en ved skademeldingen hos forsikringsselskapet.';
+        } catch (e) { progress.textContent = 'Feil: ' + (e.message || e); }
+        btn.disabled = false;
+        return;
+      }
       if (E.format === 'report' || E.format === 'labels') {
         try {
           const items = selected();
@@ -1572,9 +1729,46 @@
         progress.textContent = r && r.ok ? 'Eksportert: ' + res.name : 'Eksporten ble ikke lagret.';
       } catch (e) { progress.textContent = 'Feil: ' + (e.message || e); }
       btn.disabled = false;
-    } }, ({ html: 'Eksporter nettside', zip: 'Eksporter for Obsidian', report: 'Lag forsikringsrapport', labels: 'Skriv ut QR-etiketter' })[E.format]);
+    } }, ({ html: 'Eksporter nettside', zip: 'Eksporter for Obsidian', report: 'Lag forsikringsrapport', claim: 'Lag skademelding', labels: 'Skriv ut QR-etiketter' })[E.format]);
     page.append(btn, progress);
     return page;
+  }
+
+  /** The claim being written: what happened, and which things (paths). Policy and insurer are remembered. */
+  function claimState() {
+    return S.claim || (S.claim = { kind: 'Tyveri', date: '', place: '', police: false, policeRef: '', insurer: S.settings.insurer || '', policy: S.settings.policy || '', claimRef: '', text: '', picked: [], q: '' });
+  }
+  /** The picked things, with the parts of a picked collection. */
+  function claimItems() {
+    const C = claimState(), out = new Set();
+    for (const p of C.picked) { const it = S.byPath.get(p); if (!it) continue; out.add(it); for (const x of partsOf(it)) out.add(x); }
+    return [...out];
+  }
+  /** On the export page: what happened, and a searchable list of things to tick. */
+  function claimForm() {
+    const C = claimState();
+    const field = (label, key, attrs) => h('label', { class: 'f' }, label, h('input', Object.assign({ class: 'input', value: C[key], oninput: e => { C[key] = e.target.value; } }, attrs || {})));
+    const kinds = ['Tyveri', 'Innbrudd', 'Brann', 'Vannskade', 'Skade ved uhell', 'Tap'];
+    const box = h('section', { style: 'display:flex;flex-direction:column;gap:12px' }, h('h2', { class: 'sec', style: 'margin:0' }, 'Hva skjedde'),
+      h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, kinds.map(k => h('button', { type: 'button', class: 'chip pick', 'aria-pressed': String(C.kind === k), onclick: () => { C.kind = k; render(); } }, C.kind === k ? icon('check', 14) : null, k))),
+      h('div', { class: 'two' }, field('Dato', 'date', { type: 'date' }), field('Sted', 'place', { placeholder: 'Adresse eller sted' })),
+      h('label', { class: 'f' }, 'Beskrivelse', h('textarea', { class: 'input', rows: 4, placeholder: 'Hva skjedde, når det ble oppdaget, hvem som var der …', oninput: e => { C.text = e.target.value; } }, C.text)),
+      h('label', { style: 'display:flex;gap:10px;align-items:center' }, h('input', { type: 'checkbox', checked: C.police, style: 'width:20px;height:20px;accent-color:var(--gules)', onchange: e => { C.police = e.target.checked; render(); } }), 'Anmeldt til politiet'),
+      C.police ? field('Anmeldelsesnummer', 'policeRef', { class: 'input num' }) : null,
+      h('div', { class: 'two' }, field('Forsikringsselskap', 'insurer'), field('Polisenummer', 'policy', { class: 'input num' })),
+      field('Skadenummer (hvis du har fått et)', 'claimRef', { class: 'input num' }));
+    const picked = new Set(C.picked);
+    const q = C.q.trim();
+    const cands = S.items.filter(i => !i.parent && (!q || M.matches(i, q) || picked.has(i.path))).sort((a, b) => Number(picked.has(b.path)) - Number(picked.has(a.path)) || a.name.localeCompare(b.name, 'nb'));
+    const list = h('div', { class: 'box' }, cands.slice(0, 60).map(i => h('label', { class: 'pickrow' },
+      h('input', { type: 'checkbox', checked: picked.has(i.path), style: 'width:18px;height:18px;accent-color:var(--gules)', onchange: e => { C.picked = e.target.checked ? C.picked.concat(i.path) : C.picked.filter(p => p !== i.path); render(); } }),
+      thumb(i, 'thumb small'), h('span', { style: 'display:flex;flex-direction:column;min-width:0;flex:1' }, h('b', {}, i.name), h('span', { class: 'soft', style: 'font-size:12px' }, [M.kr(shownValue(i)), (i.serials.length || i.imeis.length) ? 'serienr./IMEI' : '', receiptsFor(i).some(r => r.path) ? 'kvittering' : 'uten kvittering'].filter(Boolean).join(' · '))))));
+    const search = h('input', { class: 'input', type: 'search', placeholder: 'Søk etter eiendeler', value: C.q, oninput: e => { C.q = e.target.value; clearTimeout(S.claimT); S.claimT = setTimeout(() => { render(); const el = document.getElementById('claimq'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }, 250); } });
+    search.id = 'claimq';
+    const items = claimItems();
+    box.append(h('h2', { class: 'sec', style: 'margin:8px 0 0' }, 'Eiendeler'), search, list,
+      h('p', { class: 'hint' }, items.length ? items.length + (items.length === 1 ? ' eiendel' : ' eiendeler') + ', kjøpesum ' + M.kr(M.total(M.counted(items, [], items))) + '.' : 'Ingen valgt ennå.'));
+    return box;
   }
 
   /**
@@ -2371,6 +2565,13 @@
         [[0, 'Aldri'], [14, '14 dager'], [30, '30 dager'], [60, '60 dager'], [90, '90 dager']].map(([v, t]) => h('option', { value: v, selected: (S.settings.warnDays ?? 60) === v }, t)))),
       h('div', { class: 'row' }, h('span', {}, 'Oppslag på nett (strekkoder, bøker, valutakurs)'),
         h('div', { class: 'seg', role: 'radiogroup' }, [[true, 'På'], [false, 'Av']].map(([v, t]) => h('button', { role: 'radio', 'aria-checked': String((S.settings.lookup !== false) === v), 'aria-pressed': String((S.settings.lookup !== false) === v), onclick: async () => { S.settings.lookup = v; await saveSettings(); render(); } }, t))))));
+    const lc = longCats();
+    page.append(h('h2', { class: 'sec' }, 'Reklamasjonsfrist'), h('div', { class: 'box', style: 'padding:12px 14px;display:flex;flex-direction:column;gap:10px' },
+      h('span', {}, '5 år for disse kategoriene, ellers 2 år:'),
+      h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, rateCats.map(c => h('button', { type: 'button', class: 'chip pick', 'aria-pressed': String(lc.includes(c)), onclick: async () => {
+        S.settings.longCats = lc.includes(c) ? lc.filter(x => x !== c) : lc.concat(c); await saveSettings(); render();
+      } }, lc.includes(c) ? icon('check', 14) : null, c)))));
+    page.append(h('p', { class: 'hint' }, 'En ny eiendel med kjøpsdato og tom garanti får reklamasjonsfristen som garantidato når den lagres, så du blir varslet før den går ut. Ting kjøpt brukt får ingen frist av seg selv. Eiendeler som mangler dato for garanti, finner du under «Mangler noe».'));
     page.append(h('p', { class: 'hint' }, (S.store.kind === 'android' ? 'Telefonen varsler også når garantien nærmer seg, og igjen en uke før. ' : '') +
       'Strekkodeoppslaget sender bare koden til UPCitemdb (100 oppslag om dagen, uten konto), og ellers til Open Products Facts. Dekningen er best for kjente merker innen elektronikk. For kvitteringer i utenlandsk valuta hentes Norges Banks kurs på kjøpsdatoen; bare valutaen og datoen sendes.'));
 
