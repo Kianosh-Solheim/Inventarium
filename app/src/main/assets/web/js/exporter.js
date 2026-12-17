@@ -51,7 +51,7 @@
     for (const it of items) {
       const o = {
         name: it.name, value: it.value, valueText: M.kr(it.value), date: it.date || '', dateText: M.dateLong(it.date),
-        places: it.places, images: [], receipts: [], originals: [], body: ctx.renderBody(it.body),
+        places: it.places, placeText: M.placeText(it), images: [], receipts: [], originals: [], body: ctx.renderBody(it.body),
         how: it.how ? M.HOW_NAMES[it.how] : '', newPriceText: it.newPrice !== null && it.newPrice !== undefined ? M.kr(it.newPrice) : '',
         seller: it.seller || '', giver: it.giver || '', lapp: it.lapp || '', used: it.how === 'brukt',
       };
@@ -362,7 +362,7 @@ function chips() {
 const SORT = { 'value-desc': (a, b) => (b.value ?? -1) - (a.value ?? -1), 'value-asc': (a, b) => (a.value ?? 1e15) - (b.value ?? 1e15), name: (a, b) => a.name.localeCompare(b.name, 'nb'), 'date-desc': (a, b) => (b.date || '').localeCompare(a.date || '') };
 function shown() {
   const q = S.q.toLowerCase().split(/\\s+/).filter(Boolean);
-  return (q.length ? D.items : TOP).filter(i => (!S.place || i.places.includes(S.place)) && q.every(w => (i.name + ' ' + i.places.join(' ')).toLowerCase().includes(w))).sort(SORT[S.sort]);
+  return (q.length ? D.items : TOP).filter(i => (!S.place || i.places.includes(S.place)) && q.every(w => (i.name + ' ' + i.places.join(' ') + ' ' + (i.placeText || '')).toLowerCase().includes(w))).sort(SORT[S.sort]);
 }
 function draw() {
   chips();
@@ -432,7 +432,7 @@ function open(i) {
     el('div', { class: 'info' }, el('h2', {}, i.name), el('div', { class: 'val' }, kr(i.value)),
       i.parts && i.sum && i.value !== null ? el('div', { class: 'muted', style: 'font-size:13px;margin-top:-10px' }, 'Samlet verdi av ' + sub(i)) : '',
       i.of !== undefined ? el('button', { class: 'colbtn', onclick: () => open(D.items[i.of]) }, 'Del av samlingen ' + D.items[i.of].name + (i.covered ? ', som har en pris for alt' : '')) : '',
-      el('dl', {}, el('dt', {}, 'Plassering'), el('dd', {}, i.places.join(', ') || '–'), el('dt', {}, 'Anskaffet'), el('dd', {}, i.dateText || 'Ikke oppgitt'), ...acq),
+      el('dl', {}, el('dt', {}, 'Plassering'), el('dd', {}, i.placeText || i.places.join(', ') || '–'), el('dt', {}, 'Anskaffet'), el('dd', {}, i.dateText || 'Ikke oppgitt'), ...acq),
       i.lapp ? el('figure', { class: 'lapp' }, el('blockquote', {}, i.lapp), i.giver ? el('figcaption', {}, 'Fra ' + i.giver) : '') : '',
       recs && recs.length ? el('div', {}, el('div', { class: 'muted', style: 'font-size:13px;margin-bottom:6px' }, recs !== i.receipts ? 'Kvittering, felles for samlingen' : i.used ? 'Kvittering for kjøpet' : 'Kvittering'), rc) : '',
       i.originals && i.originals.length ? el('div', {}, el('div', { class: 'muted', style: 'font-size:13px;margin-bottom:6px' }, 'Original kvittering (fra første eier)'), files(i.originals)) : '',

@@ -385,11 +385,18 @@
       a('#/', 'list', 'Eiendeler', r.kind === 'home'), a('#/boker', 'book', 'Bøker', ['boker', 'importer'].includes(r.kind)), a('#/statistikk', 'chart', 'Statistikk', r.kind === 'statistikk'), a('#/eksport', 'export', 'Eksport', r.kind === 'eksport'), a('#/innstillinger', 'gear', 'Innstillinger', r.kind === 'innstillinger'));
   }
 
+  /** The filter for things you often carry with you, beside the places in the sidebar and the chips. */
+  const CARRY = '\u0001med-meg';
+  const inPlace = (i, p) => !p || (p === CARRY ? !!i.carry : i.places.includes(p));
+  const placeLabel = p => p === CARRY ? 'Følger med meg' : p;
+
   function side(r) {
     const pl = M.places(S.items);
     const nav = h('nav', { 'aria-label': 'Plasseringer' },
       h('button', { 'aria-current': !S.place && !['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering', 'mangler', 'importer'].includes(r.kind) ? 'true' : null, onclick: () => { S.place = null; if (['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering', 'mangler', 'importer'].includes(r.kind)) go(''); else render(); } }, h('span', {}, 'Alle'), h('span', { class: 'n' }, String(S.items.length))));
     for (const p of pl) nav.append(h('button', { 'aria-current': S.place === p.name ? 'true' : null, onclick: () => { S.place = p.name; if (['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering', 'mangler', 'importer'].includes(r.kind)) go(''); else render(); } }, h('span', {}, p.name), h('span', { class: 'n' }, M.kr(p.value))));
+    const carried = S.items.filter(i => i.carry);
+    if (carried.length) nav.append(h('button', { 'aria-current': S.place === CARRY ? 'true' : null, onclick: () => { S.place = CARRY; if (['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering', 'mangler', 'importer'].includes(r.kind)) go(''); else render(); } }, h('span', {}, 'Følger med meg'), h('span', { class: 'n' }, M.kr(M.total(carried)))));
     return h('aside', { class: 'side' },
       h('div', { style: 'display:flex;flex-direction:column;gap:12px' }, h('div', { class: 'brand' }, crest(48), h('div', { style: 'min-width:0' }, ownerLine(), h('h1', {}, S.settings.name || 'Inventarium'))),
         h('div', {}, h('div', { class: 'soft', style: 'font-size:13px' }, 'Samlet verdi, ' + S.items.length + ' eiendeler'), h('div', { class: 'big' }, M.kr(M.total(M.counted(S.items, S.books)))),
@@ -410,7 +417,7 @@
   function shown() {
     const soon = S.onlyWarranty ? new Set(M.warrantySoon(S.items, S.settings.warnDays || 60).map(x => x.item)) : null;
     const how = S.how === undefined || S.how === null ? null : S.how;
-    return S.items.filter(i => (S.colMode !== 'samlet' || S.q || !i.parent) && (!S.place || i.places.includes(S.place)) && M.matches(i, S.q) && (!S.onlyMissing || missingReceipt(i)) && (!soon || soon.has(i)) && (how === null || i.how === how))
+    return S.items.filter(i => (S.colMode !== 'samlet' || S.q || !i.parent) && inPlace(i, S.place) && M.matches(i, S.q) && (!S.onlyMissing || missingReceipt(i)) && (!soon || soon.has(i)) && (how === null || i.how === how))
       .sort(S.sort.startsWith('value-') ? byListValue(S.sort === 'value-asc') : (M.SORTS[S.sort] || M.SORTS['value-desc']));
   }
   /** Sorting by value goes by the value shown in the list, so a collection sorts by what it is worth. */
@@ -424,7 +431,7 @@
 
     frag.append(h('header', { class: 'head' },
       h('div', { class: 'brand' }, crest(), h('div', { class: 'brandtext' }, ownerLine(), h('h1', {}, S.settings.name || 'Inventarium'))),
-      h('div', { class: 'total' }, h('div', { style: 'min-width:0' }, h('div', { class: 'soft', style: 'font-size:13px' }, S.place ? 'Verdi i ' + S.place : 'Samlet verdi, ' + S.items.length + ' eiendeler'), h('div', { class: 'big' }, M.kr(M.total(M.counted(S.items, S.books).filter(i => !S.place || i.places.includes(S.place)))))),
+      h('div', { class: 'total' }, h('div', { style: 'min-width:0' }, h('div', { class: 'soft', style: 'font-size:13px' }, S.place === CARRY ? 'Verdi av det du ofte har med deg' : S.place ? 'Verdi i ' + S.place : 'Samlet verdi, ' + S.items.length + ' eiendeler'), h('div', { class: 'big' }, M.kr(M.total(M.counted(S.items, S.books).filter(i => inPlace(i, S.place)))))),
 ),
       h('div', { class: 'actions' },
         h('a', { class: 'btn small primary', href: '#/ny' }, icon('plus', 16), 'Ny'),
@@ -436,7 +443,8 @@
       h('input', { type: 'search', placeholder: 'Søk i eiendeler', value: S.q, oninput: e => { S.q = e.target.value; refreshList(); } }));
     const chips = h('div', { class: 'chips' },
       h('button', { class: 'chip', 'aria-pressed': String(!S.place), onclick: () => { S.place = null; render(); } }, 'Alle ' + S.items.length),
-      pl.map(p => h('button', { class: 'chip', 'aria-pressed': String(S.place === p.name), onclick: () => { S.place = p.name; render(); } }, p.name + ' ' + p.count)));
+      pl.map(p => h('button', { class: 'chip', 'aria-pressed': String(S.place === p.name), onclick: () => { S.place = p.name; render(); } }, p.name + ' ' + p.count)),
+      S.items.some(i => i.carry) ? h('button', { class: 'chip', 'aria-pressed': String(S.place === CARRY), onclick: () => { S.place = CARRY; render(); } }, 'Følger med meg ' + S.items.filter(i => i.carry).length) : null);
     const viewToggle = wide.matches
       ? h('div', { class: 'seg', role: 'group', 'aria-label': 'Visning' },
         h('button', { 'aria-pressed': String(S.view === 'list'), onclick: () => setView('list') }, 'Tabell'),
@@ -493,12 +501,12 @@
     if (S.view === 'cards') return h('div', { class: 'cards' }, list.map(i => itemCard(i, cur)));
     const frag = document.createDocumentFragment();
     frag.append(h('ul', { class: 'list mob' }, list.map(i => h('li', {}, h('a', { href: itemHref(i.path), 'aria-current': cur === i.path ? 'true' : null }, thumb(i),
-      h('span', { class: 'nm' }, h('b', {}, i.name), h('span', {}, [i.how ? M.HOW[i.how] : null, subline(i) || null, i.places.join(', '), M.dateShort(i.date)].filter(Boolean).join(', '))),
+      h('span', { class: 'nm' }, h('b', {}, i.name), h('span', {}, [i.how ? M.HOW[i.how] : null, subline(i) || null, M.placeText(i), M.dateShort(i.date)].filter(Boolean).join(', '))),
       h('span', { class: 'val' }, M.kr(listValue(i))))))));
     if (wide.matches) {
       const rows = list.map(i => h('tr', { 'aria-current': cur === i.path ? 'true' : null, tabindex: '0', onclick: () => go('i', i.path), onkeydown: e => { if (e.key === 'Enter') go('i', i.path); } },
         h('td', {}, thumb(i)), h('td', { class: 'n' }, i.name, i.how ? [' ', howBadge(i)] : null, subline(i) ? h('span', { class: 'soft', style: 'display:block;font:400 12px var(--sans)' }, subline(i)) : null), h('td', { class: 'r' }, listValue(i) === null ? '–' : M.kr(listValue(i), { bare: true, decimals: true })),
-        h('td', {}, i.places.join(', ')), h('td', { class: 'num', style: i.date ? null : 'color:var(--soft)' }, i.date ? M.dateShort(i.date) : 'Ikke oppgitt'),
+        h('td', {}, M.placeText(i)), h('td', { class: 'num', style: i.date ? null : 'color:var(--soft)' }, i.date ? M.dateShort(i.date) : 'Ikke oppgitt'),
         h('td', {}, receiptBadge(i))));
       frag.append(h('div', { class: 'tablebox' }, h('table', { class: 'inv' },
         h('thead', {}, h('tr', {}, h('th', {}, h('span', { class: 'sr' }, 'Bilde')), h('th', {}, 'Navn'), h('th', { class: 'r' }, 'Verdi (kr)'), h('th', {}, 'Plassering'), h('th', {}, 'Anskaffet'), h('th', {}, 'Kvittering'))),
@@ -523,7 +531,7 @@
     if (missingReceipt(i)) ph.append(h('span', { class: 'badge warn' }, 'Kvittering mangler'));
     if (i.how) ph.append(h('span', { class: 'badge how corner ' + i.how }, M.HOW[i.how]));
     return h('a', { class: 'card', href: itemHref(i.path), 'aria-current': cur === i.path ? 'true' : null }, ph,
-      h('span', { class: 'tx' }, h('b', {}, i.name), h('span', {}, h('strong', { class: 'num' }, M.kr(listValue(i))), h('span', { class: 'soft' }, (!inside && subline(i)) || i.places.join(', ')))));
+      h('span', { class: 'tx' }, h('b', {}, i.name), h('span', {}, h('strong', { class: 'num' }, M.kr(listValue(i))), h('span', { class: 'soft' }, (!inside && subline(i)) || M.placeText(i)))));
   }
 
   // ------------------------------------------------------------------ one item
@@ -572,7 +580,9 @@
     const today = M.valueAt(it, S.settings.rates);
     const wd = M.warrantyDays(it);
     d.append(h('dl', { class: 'facts box' },
-      h('dt', {}, 'Plassering'), h('dd', {}, it.places.join(', ') || '–'),
+      it.carry ? [h('dt', {}, 'Fast plass'), h('dd', { style: it.home ? null : 'color:var(--soft)' }, it.home || 'Ikke valgt'), h('dt', {}, 'Følger med meg'), h('dd', {}, 'Ja'),
+          it.places.some(p => p !== it.home) ? [h('dt', {}, 'Også'), h('dd', {}, it.places.filter(p => p !== it.home).join(', '))] : null]
+        : [h('dt', {}, 'Plassering'), h('dd', {}, it.places.join(', ') || '–')],
       h('dt', {}, it.how === 'gave' ? 'Fikk den' : 'Anskaffet'), h('dd', { style: it.date ? null : 'color:var(--soft)' }, it.date ? M.dateLong(it.date) : 'Ikke oppgitt'),
       acqFacts(it),
       h('dt', {}, 'Kategori'), h('dd', { style: it.category ? null : 'color:var(--soft)' }, it.category || 'Ingen'),
@@ -861,7 +871,9 @@
       name: it ? it.name : '',
       value: it && it.value !== null ? String(it.value).replace('.', ',') : '',
       date: it ? (it.date || '') : '',
-      places: it ? [...it.places] : col ? [...col.places] : (S.place ? [S.place] : []),
+      places: it ? [...it.places] : col ? [...col.places] : (S.place && S.place !== CARRY ? [S.place] : []),
+      carry: it ? !!it.carry : S.place === CARRY,
+      home: it ? (it.home || '') : '',
       images: it ? it.images.map(i => ({ link: i.link, path: i.path })) : [],
       receipts: it ? it.receipts.map(r => ({ link: r.link, path: r.path })) : [],
       body: it ? it.body : '',
@@ -967,15 +979,23 @@
         h('span', { class: 'hint' }, 'Reklamasjonsretten er 2 år, eller 5 år for ting som skal vare lenge.')));
 
       // places
-      const known = [...new Set([...M.places(S.items).map(p => p.name), ...D.places])];
+      const known = [...new Set([...M.places(S.items).map(p => p.name), ...D.places, ...(D.home ? [D.home] : [])])];
       const chips = h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, known.map(p => {
         const on = D.places.includes(p);
-        return h('button', { type: 'button', class: 'chip pick', 'aria-pressed': String(on), onclick: () => { if (on) D.places = D.places.filter(x => x !== p); else D.places.push(p); rerender(); } }, on ? icon('check', 14) : null, p);
+        return h('button', { type: 'button', class: 'chip pick', 'aria-pressed': String(on), onclick: () => { if (on) { D.places = D.places.filter(x => x !== p); if (D.home === p) D.home = ''; } else D.places.push(p); rerender(); } }, on ? icon('check', 14) : null, p);
       }));
       const newPlace = h('input', { class: 'input', style: 'height:36px;width:180px;font-size:14px;border-radius:18px', placeholder: 'Ny plassering', 'aria-label': 'Ny plassering', onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); addPlace(); } } });
       const addPlace = () => { const v = newPlace.value.trim(); if (v && !D.places.includes(v)) D.places.push(v); rerender(); };
       chips.append(h('span', { style: 'display:flex;gap:6px' }, newPlace, h('button', { type: 'button', class: 'chip add', onclick: addPlace }, 'Legg til')));
-      f.append(h('fieldset', { style: 'margin:0;padding:0;border:0;display:flex;flex-direction:column;gap:8px' }, h('legend', { style: 'padding:0;margin-bottom:8px;font-size:13px;font-weight:500;color:var(--ink2)' }, 'Plassering'), chips));
+      // things you take with you: a toggle, and only then a fixed place (where it mostly stays)
+      const carryBtn = h('button', { type: 'button', class: 'chip pick', 'aria-pressed': String(!!D.carry), onclick: () => { D.carry = !D.carry; if (D.carry && !D.home && D.places.length === 1) D.home = D.places[0]; rerender(); } }, D.carry ? icon('check', 14) : null, 'Følger med meg');
+      const homeRow = D.carry ? h('label', { class: 'f', style: 'flex-direction:row;align-items:center;gap:10px;flex-wrap:wrap' },
+        h('span', { style: 'font-size:13px;font-weight:500;color:var(--ink2)' }, 'Fast plass'),
+        h('select', { class: 'input', style: 'height:36px;width:auto;min-width:160px;font-size:14px', onchange: e => { D.home = e.target.value; if (D.home && !D.places.includes(D.home)) D.places.unshift(D.home); rerender(); } },
+          h('option', { value: '', selected: !D.home }, 'Velg'), known.map(p => h('option', { value: p, selected: p === D.home }, p))),
+        h('span', { class: 'hint' }, 'Der den står når du ikke har den med deg.')) : null;
+      f.append(h('fieldset', { style: 'margin:0;padding:0;border:0;display:flex;flex-direction:column;gap:8px' }, h('legend', { style: 'padding:0;margin-bottom:8px;font-size:13px;font-weight:500;color:var(--ink2)' }, 'Plassering'), chips,
+        h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;align-items:center' }, carryBtn, D.carry ? null : h('span', { class: 'hint' }, 'For ting du ofte har med deg, som en PC eller et kamera.')), homeRow));
 
       // part of a collection (a collection cannot itself be a part)
       if (!(it && (it.parts || S.booksOf.has(it.path)))) {
@@ -1051,7 +1071,7 @@
           else { path = want; moved = true; }
         }
         const acq = await acqForm(D, isTaken, taken);
-        const text = M.noteText(it, { places: D.places, images, value, date: D.date || null, receipts, body: D.body, category: D.category, warranty: D.warranty || null, barcode: D.barcode, collection: col ? col.name : '', ...acq });
+        const text = M.noteText(it, { places: D.places, images, value, date: D.date || null, receipts, body: D.body, category: D.category, warranty: D.warranty || null, barcode: D.barcode, carry: D.carry, home: D.carry ? D.home : '', collection: col ? col.name : '', ...acq });
         if (D.warranty && S.store.askNotifications) S.store.askNotifications();
         S.newBarcode = null;
         await S.store.writeText(path, text);
@@ -1228,7 +1248,7 @@
   }
 
   function startReceipt(blob, name, parsed, opts) {
-    S.rc = Object.assign({ blob, name, status: parsed ? 'done' : 'reading', msg: '', parsed: null, rows: [], date: '', place: S.place || (M.places(S.items)[0] || {}).name || '', back: null, saving: false }, opts || {});
+    S.rc = Object.assign({ blob, name, status: parsed ? 'done' : 'reading', msg: '', parsed: null, rows: [], date: '', place: (S.place !== CARRY && S.place) || (M.places(S.items)[0] || {}).name || '', back: null, saving: false }, opts || {});
     if (parsed) setParsed(parsed, opts && opts.skip);
   }
   function setParsed(p, skip) {
@@ -1478,7 +1498,8 @@
       opt('zip', 'Obsidian-hvelv (.zip)', 'Notater, vedlegg og Inventarium.base, klare for Obsidian.'),
       opt('report', 'Forsikringsrapport (PDF)', 'Oversikt med kjøpesum og anslått verdi i dag, og en side per eiendel med bilder og kvitteringer. Velg «Lagre som PDF» i utskriftsvinduet.'),
       opt('labels', 'QR-etiketter (utskrift)', 'Ark med 3 × 8 etiketter på 70 × 37 mm. Skann en etikett i appen for å åpne eiendelen.')));
-    const scopes = [['all', 'Alle eiendeler (' + S.items.length + ')']].concat(M.places(S.items).map(p => ['place:' + p.name, p.name + ' (' + p.count + ')']));
+    const scopes = [['all', 'Alle eiendeler (' + S.items.length + ')']].concat(M.places(S.items).map(p => ['place:' + p.name, p.name + ' (' + p.count + ')']))
+      .concat(S.items.some(i => i.carry) ? [['carry', 'Følger med meg (' + S.items.filter(i => i.carry).length + ')']] : []);
     page.append(h('div', { class: 'box' },
       h('label', { class: 'row' }, h('span', {}, 'Utvalg'), h('select', { style: 'border:0;background:transparent;color:var(--soft);font-size:14px;max-width:60%', onchange: e => { E.scope = e.target.value; render(); } }, scopes.map(([v, t]) => h('option', { value: v, selected: E.scope === v }, t)))),
       h('label', { class: 'row' }, h('span', {}, 'Ta med kvitteringer og bilder'), h('input', { type: 'checkbox', checked: E.files, style: 'width:20px;height:20px;accent-color:var(--gules)', onchange: e => { E.files = e.target.checked; } }))));
@@ -1570,7 +1591,7 @@
 
   function selected() {
     const E = S.exportOpts || { scope: 'all' };
-    const list = E.scope.startsWith('place:') ? S.items.filter(i => i.places.includes(E.scope.slice(6))) : S.items;
+    const list = E.scope === 'carry' ? S.items.filter(i => i.carry) : E.scope.startsWith('place:') ? S.items.filter(i => i.places.includes(E.scope.slice(6))) : S.items;
     const out = new Set(list);
     for (const i of list) for (const p of partsOf(i)) out.add(p);
     return [...out].sort(M.SORTS['value-desc']);

@@ -161,6 +161,29 @@ test('books: read from notes, kept out of items, written back', () => {
   assert.equal(M.isbn13('82-03-19353-7'), '9788203193538');
 });
 
+test('Følger med meg: a fixed place only on things you take with you', () => {
+  const idx = M.fileIndex(['Inventarium/PC.md']);
+  const plain = M.item('Inventarium/PC.md', SONY, idx);
+  assert.equal(plain.carry, false);
+  assert.equal(M.placeText(plain), 'Fantoft');
+
+  const form = { places: ['Fantoft'], images: [], value: 20000, date: null, receipts: [], body: '', carry: true, home: 'Lesesalen' };
+  const text = M.noteText(plain, form);
+  assert.match(text, /Følger med meg: true/);
+  assert.match(text, /Fast plass: Lesesalen/);
+  const pc = M.item('Inventarium/PC.md', text, idx);
+  assert.equal(pc.carry, true);
+  assert.equal(pc.home, 'Lesesalen');
+  assert.deepEqual(pc.places, ['Lesesalen', 'Fantoft']);
+  assert.equal(M.placeText(pc), 'Lesesalen, Fantoft, følger med meg');
+  assert.ok(M.matches(pc, 'med meg'));
+
+  const off = M.item('Inventarium/PC.md', M.noteText(pc, Object.assign({}, form, { places: pc.places, carry: false })), idx);
+  assert.equal(off.carry, false);
+  assert.equal(off.home, '');
+  assert.doesNotMatch(off.doc.raw || M.noteText(off, Object.assign({}, form, { places: off.places, carry: false })), /Fast plass|Følger med meg/);
+});
+
 test('collections of things: parts link to their collection, and nothing is counted twice', () => {
   const idx = M.fileIndex(['Inventarium/Eiendeler/Maleri.md', 'Inventarium/Eiendeler/Maleri/Ramme.md', 'Inventarium/Eiendeler/Maleri/Lerret.md']);
   const part = M.item('Inventarium/Eiendeler/Maleri/Ramme.md', '---\nVerdi (kr): 800\nSamling: "[[Maleri]]"\ntags:\n  - Inventarium\n---\n', idx);

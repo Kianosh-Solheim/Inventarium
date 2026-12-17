@@ -133,7 +133,7 @@ ${M.byPlace(counts, rates).length > 1 ? `<table style="max-width:120mm;margin-to
       const sum = i.parts && i.value === null ? valueOf(i) : null;
       const price = sum !== null ? `<span class="soft">${esc(M.kr(sum, { bare: true, decimals: true }))}</span>` : i.value === null ? '–' : covered(i) ? `<span class="soft">(${esc(M.kr(i.value, { bare: true, decimals: true }))})</span>` : esc(M.kr(i.value, { bare: true, decimals: true }));
       const rs = receiptsOf(i);
-      return `<tr${parentOf(i) ? ' class="part"' : ''}><td>${parentOf(i) ? '<span class="soft">↳ </span>' : ''}${esc(i.name)}${partsOf(i).length ? `<div class="soft">Samling, ${partsOf(i).length} ${partsOf(i).length === 1 ? 'del' : 'deler'}${sum !== null ? ', verdien er summen av delene' : ''}</div>` : ''}</td><td>${esc(i.category || '–')}</td><td>${esc(i.places.join(', ') || '–')}</td><td class="num">${esc(i.date ? M.dateShort(i.date) : '–')}</td><td class="r num">${price}</td><td class="r num">${esc(i.value === null || covered(i) ? '–' : M.kr(M.valueAt(i, rates), { bare: true, decimals: true }))}</td><td class="num">${esc(i.warranty ? M.dateShort(i.warranty) : '–')}</td><td>${rs.length ? (rs.every(r => r.path) ? (rs !== i.receipts ? 'Felles' : 'Ja') : '<span class="missing">Mangler fil</span>') : '–'}</td></tr>`;
+      return `<tr${parentOf(i) ? ' class="part"' : ''}><td>${parentOf(i) ? '<span class="soft">↳ </span>' : ''}${esc(i.name)}${partsOf(i).length ? `<div class="soft">Samling, ${partsOf(i).length} ${partsOf(i).length === 1 ? 'del' : 'deler'}${sum !== null ? ', verdien er summen av delene' : ''}</div>` : ''}</td><td>${esc(i.category || '–')}</td><td>${esc(M.placeText(i) || '–')}</td><td class="num">${esc(i.date ? M.dateShort(i.date) : '–')}</td><td class="r num">${price}</td><td class="r num">${esc(i.value === null || covered(i) ? '–' : M.kr(M.valueAt(i, rates), { bare: true, decimals: true }))}</td><td class="num">${esc(i.warranty ? M.dateShort(i.warranty) : '–')}</td><td>${rs.length ? (rs.every(r => r.path) ? (rs !== i.receipts ? 'Felles' : 'Ja') : '<span class="missing">Mangler fil</span>') : '–'}</td></tr>`;
     }).join('')}</tbody>
 <tfoot><tr><td colspan="4">${items.length} eiendeler</td><td class="r num">${esc(M.kr(total, { bare: true, decimals: true }))}</td><td class="r num">${esc(M.kr(today, { bare: true, decimals: true }))}</td><td colspan="2"></td></tr></tfoot></table>
 <footer>Beløp i kroner.${list.some(covered) ? ' Beløp i parentes er deler av en samling med egen pris, og er ikke med i summen.' : ''}</footer></section>`);
@@ -184,7 +184,7 @@ ${M.byPlace(counts, rates).length > 1 ? `<table style="max-width:120mm;margin-to
         ['Anslått verdi i dag', i.value === null ? '–' : M.kr(M.valueAt(i, rates), { decimals: true }) + (i.date ? '' : ' (uten dato, ingen verdifall)')],
         ['Anskaffet', i.date ? M.dateLong(i.date) : 'Ikke oppgitt'],
         ['Kategori', i.category || '–'],
-        ['Plassering', i.places.join(', ') || '–'],
+        ['Plassering', M.placeText(i) || '–'],
         ['Garanti til', i.warranty ? M.dateLong(i.warranty) + (wd !== null && wd < 0 ? ' (utløpt)' : '') : '–'],
         ['Strekkode', i.barcode || '–'],
         !i.receipts.length && parentOf(i) && parentOf(i).receipts.length ? ['Kvittering', 'Felles for samlingen, se ' + parentOf(i).name] : null,
