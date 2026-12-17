@@ -101,23 +101,38 @@
   }
 
   const TOTAL_KEYS = [/totalt?\s+inkl\.?\s*(mva|moms)/i, /total payable/i, /å betale/i, /(invoice|document|order|grand)\s+total/i, /^\s*total\b(?!\s*(eks|excl))/i, /^\s*totalt?\b(?!\s*(eks|excl))/i, /^\s*sum\b/i, /betalt beløp/i, /^\s*beløp\b/i];
+  // Where each column of a line starts: a summary printed beside an address ("Norway  Total:  £31.04") is read from its label.
+  const columns = l => { const out = [l]; const re = /\s{2,}|\t/g; let m; while ((m = re.exec(l))) out.push(l.slice(m.index + m[0].length)); return out.filter(c => c.trim()); };
+  // Paid with a gift card: the card is a way to pay, so the things still cost the full total.
+  const GIFT = /^\s*(gift ?card|gavekort)\b/i;
   function findTotal(lines) {
-    for (const re of TOTAL_KEYS) for (const l of lines) {
-      if (!re.test(l)) continue;
-      const a = amounts(l);
-      if (a.length) return a[a.length - 1];
+    let found = null;
+    for (const re of TOTAL_KEYS) {
+      for (const l of lines) {
+        const c = columns(l).find(c => re.test(c));
+        if (!c) continue;
+        const a = amounts(c);
+        if (a.length) { found = Object.assign({}, a[a.length - 1]); break; }
+      }
+      if (found) break;
     }
-    return null;
+    if (!found) return null;
+    let gift = 0;
+    for (const l of lines) for (const c of columns(l)) if (GIFT.test(c)) { const a = amounts(c).pop(); if (a && (a.value < 0 || /-\s*$/.test(c.slice(0, a.index)))) gift += Math.abs(a.value); }
+    if (gift) found.value = Math.round((found.value + gift) * 100) / 100;
+    return found;
   }
 
   // Lines that are never a bought thing.
   const NOT_ITEM_START = /^\s*(total|totalt|sum|subtotal|delsum|mva|moms|vat|tax|avgift|frakt|shipping|postage|porto|levering|delivery|pick-?up|hentested|rabatt|discount|kupong|coupon|gavekort|gift ?card|betalt|paid|payment|betaling|kort|card|bank|visa|mastercard|vipps|kontant|veksel|cash|change|saldo|tips|avrunding|rounding|pant|gebyr|fee|beløp|amount|balance|resterende|grunnlag|org|tlf|telefon|phone|faktura|invoice|ordre|order|dato|date|kvittering|receipt)\b/i;
-  const NOT_ITEM_ANY = /\b(subtotal|items? total|item\(s\) total|order summary|ordresammendrag|inkl\.? mva|eks\.? mva|excl\.? vat|amount due|org\.? ?nr)\b/i;
+  const NOT_ITEM_ANY = /\b(subtotal|items? total|item\(s\) total|order summary|ordresammendrag|inkl\.? mva|eks\.? mva|excl\.? vat|amount due|grand total|order total|total before|org\.? ?nr)\b/i;
   const NOT_ITEM = { test: s => NOT_ITEM_START.test(s) || NOT_ITEM_ANY.test(s) };
   const HEADER = /\b(beskrivelse|description|varenavn|vare|varer|produkt|product|artikkel|item|items|tittel|title)\b/i;
   const HEADER2 = /\b(pris|price|beløp|total|sum|amount|qty|antall|ant\.?|stk)\b/i;
   const END = /^\s*(total|totalt|sum|subtotal|delsum|order summary|ordresammendrag|å betale|invoice total|document total|mva|moms|tax|vat|frakt|shipping charges|shipping)\b/i;
-  const CONT_SKIP = /^\s*(inkludert|included|qty|antall|asin|sku|ean|art\.?\s*nr|artikkelnr|transaction|returns?|serienr|serial|garanti|warranty|height|size|størrelse|farge|colou?r|variant|levert|sold by|selger)\b/i;
+  const CONT_SKIP = /^\s*(inkludert|included|qty|antall|asin|sku|ean|art\.?\s*nr|artikkelnr|transaction|returns?|return window|eligible|serienr|serial|garanti|warranty|height|size|størrelse|farge|colou?r|variant|levert|delivered|dispatched|arriving|sold by|selger|supplied by|condition|tilstand|buy it again|track package|write a product review|view your item)\b/i;
+  // A label in a column of its own: "Fantoft Studentboliger, F745  Postage & Packing:  £13.95" is a summary line, not a thing.
+  const LABEL_COLUMN = s => s.split(/\s{2,}|\t/).some(c => /:\s*$/.test(c) && NOT_ITEM.test(c.trim()));
 
   /** The bought things: [{ name, price, qty, total, currency }]. */
   function findItems(lines) {
@@ -126,6 +141,9 @@
     start = hadHeader ? start + 1 : 0;
     const items = [];
     let last = null, cont = 0;
+    // Web-shop order pages print the name first and the price alone on a line under it (Amazon):
+    // the name lines wait here until such a price comes.
+    let pending = [], closed = false;
     for (let i = start; i < lines.length; i++) {
       const raw = lines[i];
       const line = raw.trim();
@@ -133,6 +151,12 @@
       if (END.test(line) && (hadHeader || items.length)) break;
       const am = amounts(raw);
       if (!am.length) {
+        if (!last) {
+          if (CONT_SKIP.test(line)) closed = true;
+          else if (NOT_ITEM.test(line) || (HEADER.test(line) && HEADER2.test(line))) { pending = []; closed = false; }
+          else if (/\p{L}{2,}/u.test(line)) { if (closed) pending = []; closed = false; pending.push(line); }
+          continue;
+        }
         // A second line of a long name, or "Qty: 2" under it.
         if (last) {
           const q = /(?:qty|antall|ant\.?|quantity)\s*:?\s*(\d{1,3})\b/i.exec(line);
@@ -145,7 +169,20 @@
         continue;
       }
       const head = raw.slice(0, am[0].index);
-      if (NOT_ITEM.test(head) || /\b\d+\s+(item|items|varer|vare|produkter?)\b/i.test(raw)) { last = null; continue; }
+      if (!/\p{L}/u.test(head) && !/\p{L}{2,}/u.test(raw.slice(am[am.length - 1].end)) && pending.length) {
+        // a price on its own line under a name
+        let name = tidy(pending.slice(0, 4).join(' '));
+        // a long shop title: the part before the first " | " is the name
+        const bar = name.indexOf(' | ');
+        if (name.length > 80 && bar >= 12) name = name.slice(0, bar);
+        pending = []; closed = false;
+        const a = am.filter(x => x.value > 0);
+        if (a.length && name) items.push({ name, price: a[a.length - 1].value, qty: 1, currency: a[a.length - 1].currency });
+        last = null;
+        continue;
+      }
+      pending = []; closed = false;
+      if (NOT_ITEM.test(head) || LABEL_COLUMN(head) || /\b\d+\s+(item|items|varer|vare|produkter?)\b/i.test(raw)) { last = null; continue; }
       let segs = head.split(/\s{2,}|\t/).map(s => s.trim()).filter(Boolean);
       let qty = 1;
       // a leading article number, a trailing quantity column

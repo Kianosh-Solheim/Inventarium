@@ -109,3 +109,42 @@ test('a receipt line finds the thing already in the vault', () => {
   assert.strictEqual(R.matchItem('Sony WH-1000XM6 trådløse around-ear hodetelefoner (sort)', vault).item.name, 'Sony WH-1000XM6');
   assert.strictEqual(R.matchItem('Philips trimmer', vault), null);
 });
+
+test('a web-shop order page with the price under the name, a summary beside the address and a gift card', () => {
+  const text = [
+    'Order Summary',
+    'Order placed 3 March 2026  Order No. 000-1111111-2222222',
+    'Dispatch to  Payment method  Order Summary',
+    'Ola Nordmann  Amazon Gift Card  Item(s) Subtotal:  £20.00',
+    'Storgata 1  Postage & Packing:  £5.00',
+    'Oslo 0150  Visa •••• 1234',
+    'Total Before VAT:  £25.00',
+    'Norway  VAT:  £6.25',
+    'Total:  £31.25',
+    'Gift Card Amount:  -£10.00',
+    'Grand Total:  £21.25',
+    'Example brand USB-C cable 2 m braided, fast charging, for phones',
+    'and tablets, black',
+    'Sold by: Some Seller Ltd',
+    'Return window closed on 3 April 2026',
+    '£12.50',
+    'Pack of 3 Desk Lamp Bulbs | E27 warm white LED bulbs for desk lamps, reading lamps, bedside lamps and',
+    'floor lamps, 806 lumen, energy saving',
+    'Sold by: Another Seller',
+    '£12.50',
+    'Back to top',
+  ].join('\n');
+  const r = R.parse(text);
+  assert.strictEqual(r.store, 'Amazon');
+  assert.strictEqual(r.date, '2026-03-03');
+  assert.strictEqual(r.order, '000-1111111-2222222');
+  assert.strictEqual(r.currency, 'GBP');
+  assert.strictEqual(r.total, 31.25);
+  assert.deepStrictEqual(r.items.map(i => [i.name, i.price, i.qty]), [
+    ['Example brand USB-C cable 2 m braided, fast charging, for phones and tablets, black', 12.5, 1],
+    ['Pack of 3 Desk Lamp Bulbs', 12.5, 1]]);
+  // one thing on such a page costs the whole total, the gift card included
+  const one = R.parse(text.split('\nPack of 3')[0]);
+  assert.strictEqual(one.items.length, 1);
+  assert.strictEqual(one.items[0].price, 31.25);
+});
