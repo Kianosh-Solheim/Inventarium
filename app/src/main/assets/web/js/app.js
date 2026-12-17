@@ -11,7 +11,8 @@
 
   const SETTINGS = '.inventarium/innstillinger.json';
   const S = {
-    store: null, files: [], fileMap: new Map(), idx: null, items: [], byPath: new Map(), books: [], bookByPath: new Map(), booksOf: new Map(), booksDir: 'Inventarium/Bøker',
+    store: null, files: [], fileMap: new Map(), idx: null, items: [], byPath: new Map(), books: [], bookByPath: new Map(), booksOf: new Map(), partsOf: new Map(), booksDir: 'Inventarium/Bøker',
+    colMode: localStorage.getItem('inv.colMode') || 'samlet',
     bookGroup: localStorage.getItem('inv.bookGroup') || 'collection', bookSort: localStorage.getItem('inv.bookSort') || 'author', bookView: localStorage.getItem('inv.bookView') || 'grid', bq: '',
     settings: { name: 'Inventarium', owner: 'Kianosh F. Solheim', logo: null, rates: {}, warnDays: 60, lookup: true }, itemsDir: 'Inventarium', filesDir: 'Filer',
     view: localStorage.getItem('inv.view') || 'list', sort: localStorage.getItem('inv.sort') || 'value-desc',
@@ -76,9 +77,56 @@
     if (S.store.urlAsync) S.store.urlAsync(path).then(x => { img.src = x; }).catch(() => {});
   }
   function thumb(item, cls) {
-    const p = item.images.find(i => i.path);
+    const p = pics(item)[0];
     if (!p) return h('span', { class: (cls || 'thumb') + ' none', 'aria-hidden': 'true' }, icon('photo', 22));
     const im = h('img', { class: cls || 'thumb', alt: '', loading: 'lazy' }); setSrc(im, p.path); return im;
+  }
+
+  // ------------------------------------------------------------------ collections of things
+
+  /** The parts of a collection (empty for anything else). */
+  function partsOf(it) { return S.partsOf.get(it.path) || []; }
+  /** The pictures to show: an item's own, or for a part without any, its collection's. */
+  function pics(it) {
+    const own = it.images.filter(x => x.path);
+    return own.length || !it.parent ? own : it.parent.images.filter(x => x.path);
+  }
+  /** The receipts that cover an item: its own, or for a part without any, the one shared with its collection. */
+  function receiptsFor(it) { return it.receipts.length || !it.parent ? it.receipts : it.parent.receipts; }
+  /** The value shown for an item: a collection is worth its own price, or what its parts add up to. */
+  function shownValue(it) { return it.parts ? M.groupValue(it, it.parts) : it.value; }
+  /** In the list: shown together, a collection carries its parts' value; shown one by one, only its own price. */
+  function listValue(it) { return S.colMode === 'samlet' ? shownValue(it) : it.value; }
+  /** The sum under a list. Shown together, a collection carries its parts; shown one by one, nothing counts twice. */
+  function listTotal(list) {
+    return list.some(i => i.parent) ? M.total(M.counted(list, [], S.items)) : list.reduce((s, i) => s + (listValue(i) || 0), 0);
+  }
+  function subline(i) {
+    const n = partsOf(i).length, b = (S.booksOf.get(i.path) || []).length;
+    const sum = n && S.colMode !== 'samlet' && i.value === null && shownValue(i) !== null ? ', ' + M.kr(shownValue(i)) + ' til sammen' : '';
+    return [n ? n + (n === 1 ? ' del' : ' deler') + sum : null, b ? bookCount(b) : null, i.parent ? 'Del av ' + i.parent.name : null].filter(Boolean).join(', ');
+  }
+  /** Items that can be moved into [col]: not itself, not a part, not a collection. */
+  const movable = col => S.items.filter(i => i !== col && !i.parent && !i.parts && !S.booksOf.has(i.path));
+
+  /**
+   * Puts [item] into the collection [col] (or takes it out, with null): the Samling link is written, and the
+   * note moves to the collection's folder (or back beside the collection). The old file goes to the trash.
+   */
+  async function setCollection(item, col) {
+    const home = col ? M.join(M.dirname(col.path), M.safeName(col.name)) : (item.parent ? M.dirname(item.parent.path) : M.dirname(item.path));
+    const want = M.join(home, item.name + '.md');
+    if (want !== item.path && S.fileMap.has(want)) throw new Error('Det finnes allerede en eiendel som heter ' + item.name + ' der.');
+    const text = FM.stringify(item.doc, { [M.K.collection]: col ? M.wikilink(col.name) : undefined }, item.body);
+    await S.store.writeText(want, text);
+    if (want !== item.path) await S.store.trash(item.path);
+    return want;
+  }
+
+  /** After a collection is renamed: its parts and books link to the new name. */
+  async function relinkParts(oldPath, newName) {
+    const kids = [...(S.partsOf.get(oldPath) || []), ...(S.booksOf.get(oldPath) || [])];
+    for (const k of kids) await S.store.writeText(k.path, FM.stringify(k.doc, { [M.K.collection]: M.wikilink(newName) }, k.body));
   }
 
   function toast(text) {
@@ -123,6 +171,18 @@
       await Promise.all([next(), next(), next(), next()]);
       S.items = items;
       S.byPath = new Map(items.map(x => [x.path, x]));
+      // Collections of things: a part links to its collection with Samling. One level only, so a collection
+      // that is itself a part does not take parts.
+      S.partsOf = new Map();
+      for (const x of items) { x.parent = null; x.parts = null; }
+      for (const x of items) {
+        const c = x.collection ? S.byPath.get(x.collection) : null;
+        if (!c || c.collection) { x.collection = null; continue; }
+        x.parent = c;
+        if (!S.partsOf.has(c.path)) S.partsOf.set(c.path, []);
+        S.partsOf.get(c.path).push(x);
+      }
+      for (const [k, list] of S.partsOf) { list.sort((a, b) => a.name.localeCompare(b.name, 'nb')); S.byPath.get(k).parts = list; }
       S.books = books;
       S.bookByPath = new Map(books.map(b => [b.path, b]));
       S.booksOf = new Map();
@@ -258,11 +318,11 @@
       main.append(overview(r));
       if (r.kind === 'i' && it) panel.append(h('div', { class: 'pbox' }, itemView(it, true)));
       if (r.kind === 'e' && it) panel.append(h('div', { class: 'pbox' }, editView(it, true)));
-      if (r.kind === 'ny') panel.append(h('div', { class: 'pbox' }, editView(null, true)));
+      if (r.kind === 'ny') panel.append(h('div', { class: 'pbox' }, editView(null, true, r.arg)));
     } else {
       if (r.kind === 'i' && it) main.append(itemView(it));
       else if (r.kind === 'e' && it) main.append(editView(it));
-      else if (r.kind === 'ny') main.append(editView(null));
+      else if (r.kind === 'ny') main.append(editView(null, false, r.arg));
       else main.append(overview(r));
     }
     shell.append(main, panel);
@@ -350,9 +410,11 @@
   function shown() {
     const soon = S.onlyWarranty ? new Set(M.warrantySoon(S.items, S.settings.warnDays || 60).map(x => x.item)) : null;
     const how = S.how === undefined || S.how === null ? null : S.how;
-    return S.items.filter(i => (!S.place || i.places.includes(S.place)) && M.matches(i, S.q) && (!S.onlyMissing || missingReceipt(i)) && (!soon || soon.has(i)) && (how === null || i.how === how))
-      .sort(M.SORTS[S.sort] || M.SORTS['value-desc']);
+    return S.items.filter(i => (S.colMode !== 'samlet' || S.q || !i.parent) && (!S.place || i.places.includes(S.place)) && M.matches(i, S.q) && (!S.onlyMissing || missingReceipt(i)) && (!soon || soon.has(i)) && (how === null || i.how === how))
+      .sort(S.sort.startsWith('value-') ? byListValue(S.sort === 'value-asc') : (M.SORTS[S.sort] || M.SORTS['value-desc']));
   }
+  /** Sorting by value goes by the value shown in the list, so a collection sorts by what it is worth. */
+  const byListValue = asc => (a, b) => { const x = listValue(a), y = listValue(b); return x === null && y === null ? a.name.localeCompare(b.name, 'nb') : x === null ? 1 : y === null ? -1 : asc ? x - y : y - x; };
   const missingReceipt = i => i.receipts.some(r => !r.path) || (i.originals || []).some(r => !r.path);
 
   function overview(r) {
@@ -384,11 +446,14 @@
     if (!wide.matches) frag.append(h('div', { style: 'padding:0 20px 8px' }, search));
     const sortSel = h('select', { 'aria-label': 'Sortering', onchange: e => { S.sort = e.target.value; localStorage.setItem('inv.sort', S.sort); refreshList(); } },
       Object.entries(M.SORT_NAMES).map(([k, v]) => h('option', { value: k, selected: k === S.sort }, v)));
+    const colSeg = S.partsOf.size ? h('div', { class: 'seg', role: 'group', 'aria-label': 'Samlinger' },
+      h('button', { 'aria-pressed': String(S.colMode === 'samlet'), title: 'En samling vises som én ting, med samlet verdi', onclick: () => setColMode('samlet') }, 'Samlet'),
+      h('button', { 'aria-pressed': String(S.colMode !== 'samlet'), title: 'Hver del av en samling vises for seg', onclick: () => setColMode('hver') }, 'Hver for seg')) : null;
     // Kjøpt ny / brukt / gave: offered once anything is marked.
     const howSel = S.items.some(i => i.how) || S.how !== null && S.how !== undefined ? h('select', { 'aria-label': 'Anskaffet som', onchange: e => { S.how = e.target.value === 'alle' ? null : e.target.value; refreshList(); } },
       h('option', { value: 'alle', selected: S.how === null || S.how === undefined }, 'Alle måter'),
       ['', 'brukt', 'gave'].map(k => h('option', { value: k, selected: S.how === k }, M.HOW_NAMES[k] + ' (' + S.items.filter(i => i.how === k).length + ')'))) : null;
-    frag.append(h('div', { class: 'subbar' }, h('span', { id: 'count' }, countText(list)), h('span', { style: 'display:flex;gap:8px;align-items:center' }, howSel, sortSel)));
+    frag.append(h('div', { class: 'subbar' }, h('span', { id: 'count' }, countText(list)), h('span', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end' }, colSeg, howSel, sortSel)));
     const miss = S.items.filter(missingReceipt).length;
     if (miss) frag.append(h('p', { class: 'notice' }, miss + (miss === 1 ? ' eiendel lenker' : ' eiendeler lenker') + ' til en kvittering som ikke finnes i hvelvet. ',
       h('button', { onclick: () => { S.onlyMissing = !S.onlyMissing; render(); } }, S.onlyMissing ? 'Vis alle' : 'Vis bare disse')));
@@ -408,7 +473,10 @@
     return frag;
   }
 
-  const countText = list => (list.length === S.items.length ? list.length + ' eiendeler' : list.length + ' av ' + S.items.length) + ', ' + M.kr(M.total(list));
+  const countText = list => {
+    const all = S.colMode === 'samlet' ? S.items.filter(i => !i.parent).length : S.items.length;
+    return (list.length === all ? list.length + ' eiendeler' : list.length + ' av ' + all) + ', ' + M.kr(listTotal(list));
+  };
 
   function refreshList() {
     const holder = document.getElementById('listholder'); if (!holder) return render();
@@ -418,42 +486,50 @@
   }
 
   function setView(v) { S.view = v; localStorage.setItem('inv.view', v); render(); }
+  function setColMode(v) { S.colMode = v; localStorage.setItem('inv.colMode', v); render(); }
 
   function listBody(list, r) {
     const cur = r.arg;
-    if (S.view === 'cards') {
-      return h('div', { class: 'cards' }, list.map(i => {
-        const p = i.images.find(x => x.path);
-        const ph = h('span', { class: 'ph' });
-        if (p) { const im = h('img', { alt: '', loading: 'lazy' }); setSrc(im, p.path); ph.append(im); }
-        else ph.append(h('span', { class: 'soft', style: 'display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px' }, icon('photo', 26), 'Uten bilde'));
-        if (missingReceipt(i)) ph.append(h('span', { class: 'badge warn' }, 'Kvittering mangler'));
-        if (i.how) ph.append(h('span', { class: 'badge how corner ' + i.how }, M.HOW[i.how]));
-        return h('a', { class: 'card', href: itemHref(i.path), 'aria-current': cur === i.path ? 'true' : null }, ph,
-          h('span', { class: 'tx' }, h('b', {}, i.name), h('span', {}, h('strong', { class: 'num' }, M.kr(i.value)), h('span', { class: 'soft' }, S.booksOf.has(i.path) ? bookCount(S.booksOf.get(i.path).length) : i.places.join(', ')))));
-      }));
-    }
+    if (S.view === 'cards') return h('div', { class: 'cards' }, list.map(i => itemCard(i, cur)));
     const frag = document.createDocumentFragment();
     frag.append(h('ul', { class: 'list mob' }, list.map(i => h('li', {}, h('a', { href: itemHref(i.path), 'aria-current': cur === i.path ? 'true' : null }, thumb(i),
-      h('span', { class: 'nm' }, h('b', {}, i.name), h('span', {}, [i.how ? M.HOW[i.how] : null, S.booksOf.has(i.path) ? bookCount(S.booksOf.get(i.path).length) : null, i.places.join(', '), M.dateShort(i.date)].filter(Boolean).join(', '))),
-      h('span', { class: 'val' }, M.kr(i.value)))))));
+      h('span', { class: 'nm' }, h('b', {}, i.name), h('span', {}, [i.how ? M.HOW[i.how] : null, subline(i) || null, i.places.join(', '), M.dateShort(i.date)].filter(Boolean).join(', '))),
+      h('span', { class: 'val' }, M.kr(listValue(i))))))));
     if (wide.matches) {
       const rows = list.map(i => h('tr', { 'aria-current': cur === i.path ? 'true' : null, tabindex: '0', onclick: () => go('i', i.path), onkeydown: e => { if (e.key === 'Enter') go('i', i.path); } },
-        h('td', {}, thumb(i)), h('td', { class: 'n' }, i.name, i.how ? [' ', howBadge(i)] : null, S.booksOf.has(i.path) ? h('span', { class: 'soft', style: 'display:block;font:400 12px var(--sans)' }, bookCount(S.booksOf.get(i.path).length)) : null), h('td', { class: 'r' }, i.value === null ? '–' : M.kr(i.value, { bare: true, decimals: true })),
+        h('td', {}, thumb(i)), h('td', { class: 'n' }, i.name, i.how ? [' ', howBadge(i)] : null, subline(i) ? h('span', { class: 'soft', style: 'display:block;font:400 12px var(--sans)' }, subline(i)) : null), h('td', { class: 'r' }, listValue(i) === null ? '–' : M.kr(listValue(i), { bare: true, decimals: true })),
         h('td', {}, i.places.join(', ')), h('td', { class: 'num', style: i.date ? null : 'color:var(--soft)' }, i.date ? M.dateShort(i.date) : 'Ikke oppgitt'),
-        h('td', {}, i.receipts.length ? (missingReceipt(i) ? h('span', { class: 'badge warn' }, 'Fil mangler') : h('span', { class: 'badge pdf' }, M.isPdf(i.receipts[0].path) ? 'PDF' : 'Bilde')) : h('span', { class: 'soft' }, '–'))));
+        h('td', {}, receiptBadge(i))));
       frag.append(h('div', { class: 'tablebox' }, h('table', { class: 'inv' },
         h('thead', {}, h('tr', {}, h('th', {}, h('span', { class: 'sr' }, 'Bilde')), h('th', {}, 'Navn'), h('th', { class: 'r' }, 'Verdi (kr)'), h('th', {}, 'Plassering'), h('th', {}, 'Anskaffet'), h('th', {}, 'Kvittering'))),
         h('tbody', {}, rows),
-        h('tfoot', {}, h('tr', {}, h('td'), h('td', { class: 'soft' }, list.length + ' eiendeler'), h('td', { class: 'r', style: 'font-weight:600' }, M.kr(M.total(list), { bare: true, decimals: true })), h('td', { colspan: '3' }))))));
+        h('tfoot', {}, h('tr', {}, h('td'), h('td', { class: 'soft' }, list.length + ' eiendeler'), h('td', { class: 'r', style: 'font-weight:600' }, M.kr(listTotal(list), { bare: true, decimals: true })), h('td', { colspan: '3' }))))));
     }
     return frag;
+  }
+
+  function receiptBadge(i) {
+    const rs = receiptsFor(i);
+    if (!rs.length) return h('span', { class: 'soft' }, '–');
+    if (rs.some(r => !r.path)) return h('span', { class: 'badge warn' }, 'Fil mangler');
+    return h('span', { class: 'badge pdf', title: rs !== i.receipts ? 'Felles kvittering med samlingen' : null }, rs !== i.receipts ? 'Felles' : M.isPdf(rs[0].path) ? 'PDF' : 'Bilde');
+  }
+
+  function itemCard(i, cur, inside) {
+    const p = pics(i)[0];
+    const ph = h('span', { class: 'ph' });
+    if (p) { const im = h('img', { alt: '', loading: 'lazy' }); setSrc(im, p.path); ph.append(im); }
+    else ph.append(h('span', { class: 'soft', style: 'display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px' }, icon('photo', 26), 'Uten bilde'));
+    if (missingReceipt(i)) ph.append(h('span', { class: 'badge warn' }, 'Kvittering mangler'));
+    if (i.how) ph.append(h('span', { class: 'badge how corner ' + i.how }, M.HOW[i.how]));
+    return h('a', { class: 'card', href: itemHref(i.path), 'aria-current': cur === i.path ? 'true' : null }, ph,
+      h('span', { class: 'tx' }, h('b', {}, i.name), h('span', {}, h('strong', { class: 'num' }, M.kr(listValue(i))), h('span', { class: 'soft' }, (!inside && subline(i)) || i.places.join(', ')))));
   }
 
   // ------------------------------------------------------------------ one item
 
   function gallery(it) {
-    const imgs = it.images.filter(i => i.path);
+    const imgs = pics(it);
     if (!imgs.length) return null;
     let cur = 0;
     const big = h('div', { class: 'big' });
@@ -485,7 +561,13 @@
         inPanel ? h('a', { class: 'iconbtn bare', href: '#/', 'aria-label': 'Lukk' }, icon('close')) : null)));
     const g = gallery(it); if (g) frag.append(g);
     const d = h('div', { class: 'detail' });
-    d.append(h('div', { style: 'display:flex;flex-direction:column;gap:4px' }, h('h2', { class: 'name' }, it.name), h('div', { class: 'value' }, it.value === null ? 'Verdi ikke oppgitt' : M.kr(it.value), it.how ? ' ' : null, howBadge(it))));
+    const parts = partsOf(it), gv = shownValue(it);
+    const partSum = parts.length ? M.total(parts) : 0;
+    d.append(h('div', { style: 'display:flex;flex-direction:column;gap:4px' }, h('h2', { class: 'name' }, it.name),
+      h('div', { class: 'value' }, gv === null ? 'Verdi ikke oppgitt' : M.kr(gv), it.how ? ' ' : null, howBadge(it)),
+      parts.length && it.value === null && gv !== null ? h('span', { class: 'soft', style: 'font-size:13px' }, 'Samlet verdi av ' + parts.length + (parts.length === 1 ? ' del' : ' deler')) : null,
+      parts.length && it.value !== null && partSum ? h('span', { class: 'soft', style: 'font-size:13px' }, 'Prisen for hele samlingen. Delene er satt til ' + M.kr(partSum) + ' til sammen.') : null,
+      it.parent ? h('a', { class: 'partof', href: itemHref(it.parent.path) }, h('span', { class: 'soft' }, 'Del av samlingen'), h('b', {}, it.parent.name), icon('next', 16)) : null));
     const lp = lappCard(it); if (lp) d.append(lp);
     const today = M.valueAt(it, S.settings.rates);
     const wd = M.warrantyDays(it);
@@ -494,20 +576,22 @@
       h('dt', {}, it.how === 'gave' ? 'Fikk den' : 'Anskaffet'), h('dd', { style: it.date ? null : 'color:var(--soft)' }, it.date ? M.dateLong(it.date) : 'Ikke oppgitt'),
       acqFacts(it),
       h('dt', {}, 'Kategori'), h('dd', { style: it.category ? null : 'color:var(--soft)' }, it.category || 'Ingen'),
-      it.value !== null ? [h('dt', {}, 'Anslått verdi i dag'), h('dd', {}, M.kr(Math.round(today)), h('span', { class: 'soft' }, it.date ? ' (' + M.rateOf(it, S.settings.rates) + ' % i året)' : ' (uten dato)'))] : null,
+      it.value !== null && !it.parts ? [h('dt', {}, 'Anslått verdi i dag'), h('dd', {}, M.kr(Math.round(today)), h('span', { class: 'soft' }, it.date ? ' (' + M.rateOf(it, S.settings.rates) + ' % i året)' : ' (uten dato)'))] : null,
       it.warranty ? [h('dt', {}, 'Garanti til'), h('dd', { class: wd !== null && wd >= 0 && wd <= (S.settings.warnDays || 60) ? 'warnText' : null }, M.dateLong(it.warranty), h('span', { class: 'soft' }, wd < 0 ? ' (utløpt)' : ' (' + whenText(wd) + ')'))] : null,
       it.barcode ? [h('dt', {}, 'Strekkode'), h('dd', { class: 'num' }, it.barcode)] : null,
       h('dt', {}, 'Tagger'), h('dd', {}, M.asList(it.props[M.K.tags]).join(', '))));
-    if (it.receipts.length) {
+    const recs = receiptsFor(it), shared = recs !== it.receipts;
+    if (recs.length) {
       const box = h('div', { class: 'box' });
-      for (const r of it.receipts) box.append(fileRow(r));
-      const readable = it.receipts.find(r => r.path && /\.(pdf|png|jpe?g|webp|heic)$/i.test(r.path) && !/bankutskrift|kontoutskrift/i.test(r.path));
+      for (const r of recs) box.append(fileRow(r));
+      const readable = shared ? null : it.receipts.find(r => r.path && /\.(pdf|png|jpe?g|webp|heic)$/i.test(r.path) && !/bankutskrift|kontoutskrift/i.test(r.path));
       d.append(h('section', { style: 'display:flex;flex-direction:column;gap:8px' },
-        h('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:8px' }, h('h2', { class: 'sec', style: 'margin:0' }, (it.receipts.length > 1 ? 'Kvitteringer' : 'Kvittering') + (it.how === 'brukt' ? ' for kjøpet' : '')),
+        h('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:8px' }, h('h2', { class: 'sec', style: 'margin:0' }, (recs.length > 1 ? 'Kvitteringer' : 'Kvittering') + (shared ? ', felles for samlingen' : it.how === 'brukt' ? ' for kjøpet' : '')),
           readable ? h('button', { class: 'btn small', onclick: () => { S.draft = null; S.autoRead = readable.path; go('e', it.path); } }, icon('receipt', 16), 'Fyll inn fra kvitteringen') : null),
         box));
     }
     const og = originalsSection(it); if (og) d.append(og);
+    if (parts.length || (!it.parent && it.category !== 'Bøker')) d.append(partsSection(it, parts));
     const inside = S.booksOf.get(it.path) || [];
     if (inside.length || it.category === 'Bøker') {
       const read = inside.filter(b => b.read).length;
@@ -526,6 +610,25 @@
     frag.append(d);
     fillImages(d);
     return frag;
+  }
+
+  /** What a collection holds, with buttons to add a new part or move an item in. On a plain item, a way to start. */
+  function partsSection(it, parts) {
+    const newHref = '#/ny/' + it.path.split('/').map(encodeURIComponent).join('/');
+    const cands = movable(it);
+    const pick = cands.length ? h('select', { class: 'btn small', style: 'padding-right:28px', 'aria-label': 'Flytt en eiendel inn i samlingen', onchange: async e => {
+      const x = S.byPath.get(e.target.value); if (!x) return;
+      try { await setCollection(x, it); await load(); render(); toast('«' + x.name + '» er nå en del av ' + it.name); }
+      catch (err) { toast(err.message || String(err)); e.target.value = ''; }
+    } }, h('option', { value: '' }, 'Flytt en eiendel hit …'), cands.sort((a, b) => a.name.localeCompare(b.name, 'nb')).map(c => h('option', { value: c.path }, c.name))) : null;
+    const btns = h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, h('a', { class: 'btn small', href: newHref }, icon('plus', 16), 'Legg til del'), pick);
+    if (!parts.length) return h('section', { style: 'display:flex;flex-direction:column;gap:8px' },
+      h('h2', { class: 'sec', style: 'margin:0' }, 'Samling'),
+      h('p', { class: 'hint', style: 'margin:0' }, 'Består dette av flere ting, for eksempel et bilde og rammen? Legg inn hver del, så blir det en samling.'), btns);
+    return h('section', { style: 'display:flex;flex-direction:column;gap:8px' },
+      h('div', { style: 'display:flex;justify-content:space-between;align-items:baseline' }, h('h2', { class: 'sec', style: 'margin:0' }, 'Inneholder'),
+        h('span', { class: 'hint' }, parts.length + (parts.length === 1 ? ' del' : ' deler'))),
+      h('div', { class: 'cards parts' }, parts.map(p => itemCard(p, null, true))), btns);
   }
 
   function fileRow(r) {
@@ -750,13 +853,15 @@
 
   // ------------------------------------------------------------------ edit
 
-  function startDraft(it) {
+  function startDraft(it, colArg) {
+    const col = !it && colArg ? S.byPath.get(colArg) : null;
     return {
+      collection: it ? (it.parent ? it.parent.path : '') : (col ? col.path : ''),
       path: it ? it.path : null,
       name: it ? it.name : '',
       value: it && it.value !== null ? String(it.value).replace('.', ',') : '',
       date: it ? (it.date || '') : '',
-      places: it ? [...it.places] : (S.place ? [S.place] : []),
+      places: it ? [...it.places] : col ? [...col.places] : (S.place ? [S.place] : []),
       images: it ? it.images.map(i => ({ link: i.link, path: i.path })) : [],
       receipts: it ? it.receipts.map(r => ({ link: r.link, path: r.path })) : [],
       body: it ? it.body : '',
@@ -769,13 +874,13 @@
     };
   }
 
-  function editView(it, inPanel) {
-    const key = it ? it.path : '__new';
-    if (!S.draft || S.draft.key !== key) S.draft = Object.assign(startDraft(it), { key });
+  function editView(it, inPanel, colArg) {
+    const key = it ? it.path : '__new' + (colArg || '');
+    if (!S.draft || S.draft.key !== key) S.draft = Object.assign(startDraft(it, colArg), { key });
     const D = S.draft;
     const rerender = () => { const r = document.getElementById('editform'); if (r) r.replaceWith(form()); };
     if (S.autoRead && it) { const path = S.autoRead; S.autoRead = null; setTimeout(() => readIntoDraft(D, { path }, rerender)); }
-    const cancelHref = it ? itemHref(it.path) : '#/';
+    const cancelHref = it ? itemHref(it.path) : colArg && S.byPath.has(colArg) ? itemHref(colArg) : '#/';
 
     function form() {
       const f = h('form', { class: 'form', id: 'editform', onsubmit: e => { e.preventDefault(); save(); } });
@@ -872,6 +977,16 @@
       chips.append(h('span', { style: 'display:flex;gap:6px' }, newPlace, h('button', { type: 'button', class: 'chip add', onclick: addPlace }, 'Legg til')));
       f.append(h('fieldset', { style: 'margin:0;padding:0;border:0;display:flex;flex-direction:column;gap:8px' }, h('legend', { style: 'padding:0;margin-bottom:8px;font-size:13px;font-weight:500;color:var(--ink2)' }, 'Plassering'), chips));
 
+      // part of a collection (a collection cannot itself be a part)
+      if (!(it && (it.parts || S.booksOf.has(it.path)))) {
+        const cols = S.items.filter(c => c !== it && !c.parent && !S.booksOf.has(c.path) && c.category !== 'Bøker').sort((a, b) => a.name.localeCompare(b.name, 'nb'));
+        if (cols.length) f.append(h('label', { class: 'f' }, 'Del av samling',
+          h('select', { class: 'input', onchange: e => { D.collection = e.target.value; rerender(); } },
+            h('option', { value: '', selected: !D.collection }, 'Ingen, en egen ting'),
+            cols.map(c => h('option', { value: c.path, selected: D.collection === c.path }, c.name + (c.parts ? ' (' + c.parts.length + (c.parts.length === 1 ? ' del' : ' deler') + ')' : '')))),
+          D.collection ? h('span', { class: 'hint' }, 'Uten egne bilder eller kvittering brukes samlingens. Har samlingen en egen pris, telles ikke delen med i totalen.') : null));
+      } else if (it.parts) f.append(h('p', { class: 'hint', style: 'margin:0' }, 'Dette er en samling med ' + it.parts.length + (it.parts.length === 1 ? ' del' : ' deler') + '. Står verdien tom, er samlingen verdt summen av delene.'));
+
       // receipts
       const pickReceipt = h('input', { type: 'file', accept: 'application/pdf,image/*', multiple: true, style: 'display:none', onchange: e => {
         const added = [...e.target.files].map(file => ({ blob: file, name: file.name }));
@@ -925,16 +1040,23 @@
           const p = M.freePath(S.filesDir, M.safeName(r.name.replace(/\.[^.]+$/, '')) + '.' + (M.ext(r.name) || 'pdf'), isTaken);
           await S.store.writeBlob(p, r.blob); taken.add(p); receipts.push(M.basename(p));
         }
-        let path = it ? it.path : M.freePath(S.itemsDir, name + '.md', isTaken);
-        if (it && name !== it.name) {
-          if (taken.has(M.join(M.dirname(it.path), name + '.md'))) throw new Error('Det finnes allerede en eiendel som heter ' + name + '.');
-          path = await S.store.rename(it.path, name + '.md');
+        // A part lives in a folder named after its collection; leaving the collection, it moves back beside it.
+        const col = D.collection ? S.byPath.get(D.collection) : null;
+        const home = col ? M.join(M.dirname(col.path), M.safeName(col.name)) : it ? (it.parent ? M.dirname(it.parent.path) : M.dirname(it.path)) : S.itemsDir;
+        let path = it ? it.path : M.freePath(home, name + '.md', isTaken), moved = false;
+        if (it && M.join(home, name + '.md') !== it.path) {
+          const want = M.join(home, name + '.md');
+          if (taken.has(want)) throw new Error('Det finnes allerede en eiendel som heter ' + name + (col ? ' i samlingen.' : '.'));
+          if (home === M.dirname(it.path)) path = await S.store.rename(it.path, name + '.md');
+          else { path = want; moved = true; }
         }
         const acq = await acqForm(D, isTaken, taken);
-        const text = M.noteText(it, { places: D.places, images, value, date: D.date || null, receipts, body: D.body, category: D.category, warranty: D.warranty || null, barcode: D.barcode, ...acq });
+        const text = M.noteText(it, { places: D.places, images, value, date: D.date || null, receipts, body: D.body, category: D.category, warranty: D.warranty || null, barcode: D.barcode, collection: col ? col.name : '', ...acq });
         if (D.warranty && S.store.askNotifications) S.store.askNotifications();
         S.newBarcode = null;
         await S.store.writeText(path, text);
+        if (moved) await S.store.trash(it.path);
+        if (it && name !== it.name && (it.parts || S.booksOf.has(it.path))) await relinkParts(it.path, name);
         S.draft = null;
         await load();
         go('i', path);
@@ -964,9 +1086,9 @@
   // ------------------------------------------------------------------ what is missing, and category suggestions
 
   const GAPS = [
-    // A gift has no receipt to keep; a used thing counts the original receipt as one.
-    ['receipt', 'Kvittering', i => i.how !== 'gave' && !i.receipts.some(r => r.path) && !(i.originals || []).some(r => r.path)],
-    ['photo', 'Bilde', i => !i.images.some(x => x.path)],
+    // A gift has no receipt to keep; a used thing counts the original receipt as one; a part can share its collection's.
+    ['receipt', 'Kvittering', i => i.how !== 'gave' && !receiptsFor(i).some(r => r.path) && !(i.originals || []).some(r => r.path)],
+    ['photo', 'Bilde', i => !pics(i).length],
     ['value', 'Verdi', i => i.value === null || i.value === undefined],
     ['date', 'Kjøpsdato', i => !i.date],
     ['category', 'Kategori', i => !i.category],
@@ -1347,7 +1469,7 @@
     const progress = h('p', { class: 'progress', role: 'status' });
     page.append(h('h1', { class: 't' }, 'Eksport'));
     page.append(h('figure', { class: 'box coverprev', style: 'margin:0' }, crest(56), S.settings.owner ? h('span', { class: 'owner' }, S.settings.owner) : null, h('span', { class: 'ttl' }, S.settings.name || 'Inventarium'),
-      h('span', { class: 'when' }, 'eksportert ' + M.stamp(new Date())), h('span', { class: 'soft', style: 'font-size:13px' }, selected().length + ' eiendeler, samlet verdi ' + M.kr(M.total(selected()))),
+      h('span', { class: 'when' }, 'eksportert ' + M.stamp(new Date())), h('span', { class: 'soft', style: 'font-size:13px' }, selected().length + ' eiendeler, samlet verdi ' + M.kr(M.total(M.counted(selected(), [], S.items)))),
       h('figcaption', { class: 'soft', style: 'margin-top:8px;font-size:12px' }, 'Forside i eksporten. ', h('a', { href: '#/innstillinger' }, 'Endre navn og logo'))));
     const opt = (val, title, text) => h('label', { class: 'opt' }, h('input', { type: 'radio', name: 'fmt', checked: E.format === val, onchange: () => { E.format = val; render(); } }), h('span', {}, h('b', {}, title), text));
     page.append(h('fieldset', { style: 'margin:0;padding:0;border:0;display:flex;flex-direction:column;gap:8px' },
@@ -1449,7 +1571,9 @@
   function selected() {
     const E = S.exportOpts || { scope: 'all' };
     const list = E.scope.startsWith('place:') ? S.items.filter(i => i.places.includes(E.scope.slice(6))) : S.items;
-    return [...list].sort(M.SORTS['value-desc']);
+    const out = new Set(list);
+    for (const i of list) for (const p of partsOf(i)) out.add(p);
+    return [...out].sort(M.SORTS['value-desc']);
   }
 
   function exportBody(md) {

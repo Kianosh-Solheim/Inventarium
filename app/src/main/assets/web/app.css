@@ -462,6 +462,13 @@ body:has(.updbar) .toast{bottom:140px}
   .sp-x{position:fixed;right:14px;top:14px;background:rgba(29,34,38,.08);color:#1D2226}
 }
 
+/* collections of things: what a collection holds, and the way back from a part */
+.cards.parts{padding:0;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
+.cards.parts .card .ph{height:110px}
+.partof{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;margin-top:4px;padding:6px 10px 6px 12px;border:1px solid var(--rule);border-radius:18px;background:var(--paper);color:var(--ink);text-decoration:none;font-size:13px}
+.partof b{font:600 16px/1.1 var(--serif)}
+.partof:hover{border-color:var(--gules)}
+.subbar .seg button{height:28px;padding:0 10px;font-size:12px}
 /* Bought used, gifts, and the note card */
 .badge.how{background:var(--mute);color:var(--ink2);vertical-align:middle;font-family:var(--sans)}
 .badge.how.gave{background:var(--warnbg);color:var(--or-ink)}
