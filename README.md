@@ -14,6 +14,8 @@ Markdown-notat med taggen `Inventarium`, og appen leser og skriver de samme file
 - Eksport til en interaktiv nettside i én HTML-fil, eller til en zip for Obsidian. Begge med logo, navn og
   eksporttidspunkt på forsiden.
 - Backup av hele hvelvet som zip-fil eller speilet mappe, manuelt eller automatisk, og gjenoppretting.
+- Kan styres med D-pad, spillkontroll eller piltastene: pilene flytter en tydelig ring til nærmeste knapp, lenke eller
+  felt i den retningen, midtknappen (eller A) trykker, og B går tilbake. I hylla går venstre og høyre fra bok til bok.
 - Slettede eiendeler flyttes til `.trash` i hvelvet, som i Obsidian.
 
 ## Feltene i notatene

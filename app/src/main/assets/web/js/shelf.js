@@ -518,6 +518,26 @@ cv.addEventListener('pointerdown',e=>{down=[e.clientX,e.clientY]});
 cv.addEventListener('pointerup',e=>{if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>6)return;down=null;const m=hit(e);
   tipFor=null;tip.classList.remove('on');if(!m)return;
   selMesh=m;selPath=m.userData.book.path;opts.onOpen&&opts.onOpen(selPath)});
+/* ---------- the D-pad and arrow keys: left and right walk along the shelf, up and down change shelf, Enter opens ---------- */
+cv.tabIndex=0;cv.removeAttribute('aria-hidden');cv.setAttribute('role','application');cv.setAttribute('aria-label','Bokhylle: piltastene velger bok, Enter åpner');
+const scr=m=>{const r=cv.getBoundingClientRect();m.getWorldPosition(pv3k);pv3k.project(camera);return{x:r.left+(pv3k.x+1)/2*r.width,y:r.top+(1-pv3k.y)/2*r.height}};const pv3k=new THREE.Vector3();
+function keyTo(m){hovered=m;tipFor=m;fillTip(m);const p=scr(m);placeTip({clientX:p.x,clientY:p.y});tip.classList.add('on')}
+cv.addEventListener('blur',()=>{hovered=null;tipFor=null;tip.classList.remove('on')});
+cv.addEventListener('keydown',e=>{
+  if(e.altKey||e.ctrlKey||e.metaKey||!meshes.length||stage.parentElement&&stage.parentElement.querySelector('.spread-ov'))return;
+  const cur=hovered&&meshes.includes(hovered)?hovered:null,pts=meshes.map(m=>({m,p:scr(m)})),here=cur?scr(cur):null;
+  let next=null;
+  if(e.key==='Enter'){if(!cur)return;e.preventDefault();tipFor=null;tip.classList.remove('on');selMesh=cur;selPath=cur.userData.book.path;opts.onOpen&&opts.onOpen(selPath);return}
+  if(!cur){if(!/^Arrow/.test(e.key))return;next=/Left|Up/.test(e.key)?meshes[meshes.length-1]:meshes[0]}
+  else if(e.key==='ArrowLeft'||e.key==='ArrowRight'){const i=meshes.indexOf(cur)+(e.key==='ArrowRight'?1:-1);next=meshes[i]||null}
+  else if(e.key==='ArrowUp'||e.key==='ArrowDown'){
+    // the book nearest straight above or below, on another shelf
+    const dn=e.key==='ArrowDown';let best=1e9;
+    for(const q of pts){const dy=dn?q.p.y-here.y:here.y-q.p.y;if(dy<20)continue;const d=dy+Math.abs(q.p.x-here.x)*2;if(d<best){best=d;next=q.m}}
+  }else return;
+  if(next){e.preventDefault();keyTo(next)}
+  // nothing more that way: the key goes on to the page, out of the shelf
+});
 function select(path){selPath=path||null;selMesh=selPath?meshes.find(m=>m.userData.book.path===selPath)||null:null}
 
 /* ---------- loop: books slide forward when you point at them, the open one comes out ---------- */

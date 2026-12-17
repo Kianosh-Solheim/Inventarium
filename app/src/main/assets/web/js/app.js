@@ -541,7 +541,7 @@
     if (!imgs.length) return null;
     let cur = 0;
     const big = h('div', { class: 'big' });
-    const main = h('img', { alt: it.name });
+    const main = h('img', { alt: it.name, tabindex: '0', 'data-press': '' });
     const count = h('span', { class: 'count num' });
     big.append(main);
     if (imgs.length > 1) big.append(count);
