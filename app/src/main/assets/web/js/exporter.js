@@ -51,18 +51,20 @@
     for (const it of items) {
       const o = {
         name: it.name, value: it.value, valueText: M.kr(it.value), date: it.date || '', dateText: M.dateLong(it.date),
-        places: it.places, images: [], receipts: [], body: ctx.renderBody(it.body),
+        places: it.places, images: [], receipts: [], originals: [], body: ctx.renderBody(it.body),
+        how: it.how ? M.HOW_NAMES[it.how] : '', newPriceText: it.newPrice !== null && it.newPrice !== undefined ? M.kr(it.newPrice) : '',
+        seller: it.seller || '', giver: it.giver || '', lapp: it.lapp || '', used: it.how === 'brukt',
       };
       if (ctx.includeFiles) {
         for (const im of it.images) if (im.path) {
           try { o.images.push(await shrink(await store.readBlob(im.path), 1400)); } catch (_) {}
         }
-        for (const r of it.receipts) if (r.path) {
+        for (const [from, to] of [[it.receipts, o.receipts], [it.originals || [], o.originals]]) for (const r of from) if (r.path) {
           try {
             const b = await store.readBlob(r.path);
-            o.receipts.push({ name: M.basename(r.path), kind: M.isPdf(r.path) ? 'pdf' : 'image', data: M.isPdf(r.path) ? await blobToDataUrl(new Blob([b], { type: 'application/pdf' })) : await shrink(b, 1800) });
+            to.push({ name: M.basename(r.path), kind: M.isPdf(r.path) ? 'pdf' : 'image', data: M.isPdf(r.path) ? await blobToDataUrl(new Blob([b], { type: 'application/pdf' })) : await shrink(b, 1800) });
           } catch (_) {}
-        } else o.receipts.push({ name: r.link, kind: 'missing', data: null });
+        } else to.push({ name: r.link, kind: 'missing', data: null });
       }
       data.items.push(o);
       ctx.onProgress && ctx.onProgress(++done, items.length);
@@ -110,13 +112,13 @@
     for (const it of items) {
       await add(it.path);
       if (ctx.includeFiles) {
-        for (const f of [...it.images, ...it.receipts]) await add(f.path);
+        for (const f of [...it.images, ...it.receipts, ...(it.originals || [])]) await add(f.path);
         for (const p of ctx.embedsOf(it)) await add(p);
       }
     }
     for (const b of ctx.books || []) {
       await add(b.path);
-      if (ctx.includeFiles) for (const f of [...b.images, ...b.receipts]) await add(f.path);
+      if (ctx.includeFiles) for (const f of [...b.images, ...b.receipts, ...(b.originals || [])]) await add(f.path);
     }
     if ((ctx.books || []).length && !ctx.allPaths.some(p => /(^|\/)Bøker\.base$/i.test(p))) {
       zip.file(M.join(M.dirname(ctx.booksDir || 'Bøker'), 'Bøker.base'), BOOKS_BASE.replace('__DIR__', () => ctx.booksDir || 'Bøker'));
@@ -266,6 +268,9 @@ dt{color:var(--soft)}dd{margin:0}
 .rc{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--rule);border-radius:12px;background:var(--paper);text-decoration:none;color:inherit}
 .rc .tag{width:36px;height:44px;border-radius:6px;background:var(--tint);color:var(--gules);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;flex:none}
 .rc.missing .tag{background:var(--warnbg);color:var(--warn)}
+.lapp{margin:12px 0;padding:12px 16px;background:#FFF8DC;color:#2E2A1E;border-radius:2px;box-shadow:0 6px 14px -8px rgba(0,0,0,.35);transform:rotate(-.6deg)}
+.lapp blockquote{margin:0;font-style:italic;font-size:18px;line-height:1.4;white-space:pre-wrap;font-family:'EB Garamond',Georgia,serif}
+.lapp figcaption{margin-top:6px;font-size:13px;text-align:right;color:#6B5E3A}
 .body{font:18px/1.5 'EB Garamond',Georgia,serif}
 .body img{max-width:100%}
 iframe.pdf{width:100%;height:70vh;border:1px solid var(--rule);border-radius:10px}
@@ -359,21 +364,32 @@ function open(i) {
   const th = el('div', { class: 'thumbs' });
   const show = k => { cur = k; big.innerHTML = ''; if (i.images[k]) big.append(el('img', { src: i.images[k], alt: i.name + ', bilde ' + (k + 1) })); [...th.children].forEach((b, n) => b.setAttribute('aria-current', String(n === k))); };
   i.images.forEach((src, k) => th.append(el('button', { 'aria-label': 'Bilde ' + (k + 1), onclick: () => show(k) }, el('img', { src, alt: '' }))));
-  const rc = el('div', { style: 'display:flex;flex-direction:column;gap:8px' });
-  for (const r of i.receipts) {
-    if (r.kind === 'missing') { rc.append(el('div', { class: 'rc missing' }, el('span', { class: 'tag' }, 'Mangler'), el('span', {}, r.name))); continue; }
-    const view = el('div');
-    const a = el('a', { class: 'rc', href: '#', onclick: e => { e.preventDefault(); if (view.childNodes.length) { view.innerHTML = ''; return; } view.append(r.kind === 'pdf' ? el('iframe', { class: 'pdf', src: pdfUrl(r.data), title: r.name }) : el('img', { src: r.data, alt: r.name, style: 'max-width:100%' })); } }, el('span', { class: 'tag' }, r.kind === 'pdf' ? 'PDF' : 'Bilde'), el('span', {}, r.name));
-    const dl = el('a', { href: r.data, download: r.name, style: 'font-size:13px' }, 'Last ned');
-    rc.append(a, dl, view);
-  }
+  const files = list => {
+    const rc = el('div', { style: 'display:flex;flex-direction:column;gap:8px' });
+    for (const r of list) {
+      if (r.kind === 'missing') { rc.append(el('div', { class: 'rc missing' }, el('span', { class: 'tag' }, 'Mangler'), el('span', {}, r.name))); continue; }
+      const view = el('div');
+      const a = el('a', { class: 'rc', href: '#', onclick: e => { e.preventDefault(); if (view.childNodes.length) { view.innerHTML = ''; return; } view.append(r.kind === 'pdf' ? el('iframe', { class: 'pdf', src: pdfUrl(r.data), title: r.name }) : el('img', { src: r.data, alt: r.name, style: 'max-width:100%' })); } }, el('span', { class: 'tag' }, r.kind === 'pdf' ? 'PDF' : 'Bilde'), el('span', {}, r.name));
+      const dl = el('a', { href: r.data, download: r.name, style: 'font-size:13px' }, 'Last ned');
+      rc.append(a, dl, view);
+    }
+    return rc;
+  };
+  const rc = files(i.receipts);
+  const acq = [];
+  if (i.how) acq.push(el('dt', {}, 'Anskaffet som'), el('dd', {}, i.how));
+  if (i.newPriceText) acq.push(el('dt', {}, 'Nypris'), el('dd', {}, i.newPriceText));
+  if (i.seller) acq.push(el('dt', {}, 'Kjøpt fra'), el('dd', {}, i.seller));
+  if (i.giver) acq.push(el('dt', {}, 'Gave fra'), el('dd', {}, i.giver));
   const body = el('div', { class: 'body' }); body.innerHTML = i.body;
   d.append(el('div', { class: 'dlg' },
     el('div', { class: 'top' }, el('span', { class: 'muted' }, D.title), el('button', { class: 'close', 'aria-label': 'Lukk', onclick: () => d.close() }, '×')),
     i.images.length ? el('div', { class: 'gal' }, big, i.images.length > 1 ? th : '') : '',
     el('div', { class: 'info' }, el('h2', {}, i.name), el('div', { class: 'val' }, kr(i.value)),
-      el('dl', {}, el('dt', {}, 'Plassering'), el('dd', {}, i.places.join(', ') || '–'), el('dt', {}, 'Anskaffet'), el('dd', {}, i.dateText || 'Ikke oppgitt')),
-      i.receipts.length ? el('div', {}, el('div', { class: 'muted', style: 'font-size:13px;margin-bottom:6px' }, 'Kvittering'), rc) : '',
+      el('dl', {}, el('dt', {}, 'Plassering'), el('dd', {}, i.places.join(', ') || '–'), el('dt', {}, 'Anskaffet'), el('dd', {}, i.dateText || 'Ikke oppgitt'), ...acq),
+      i.lapp ? el('figure', { class: 'lapp' }, el('blockquote', {}, i.lapp), i.giver ? el('figcaption', {}, 'Fra ' + i.giver) : '') : '',
+      i.receipts && i.receipts.length ? el('div', {}, el('div', { class: 'muted', style: 'font-size:13px;margin-bottom:6px' }, i.used ? 'Kvittering for kjøpet' : 'Kvittering'), rc) : '',
+      i.originals && i.originals.length ? el('div', {}, el('div', { class: 'muted', style: 'font-size:13px;margin-bottom:6px' }, 'Original kvittering (fra første eier)'), files(i.originals)) : '',
       i.col !== undefined ? el('button', { class: 'colbtn', onclick: () => { d.close(); location.hash = 'samling-' + i.col; } }, 'Vis bøkene i samlingen (' + COLS[i.col].books.length + ')') : '',
       i.body.trim() ? body : '')));
   if (i.images.length) show(0);
