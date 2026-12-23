@@ -508,3 +508,52 @@ body:has(.updbar) .toast{bottom:140px}
 .histrow .dates .input{flex:1;min-width:0;width:0}
 .histrow .rowend{display:flex;justify-content:space-between;align-items:center;gap:8px}
 @media (min-width:700px){.histrow{grid-template-columns:minmax(0,1.3fr) minmax(0,1.4fr) auto;align-items:center}}
+
+/* ---------- 3D: the view, the form's part, straightening a photo ---------- */
+.btn svg.i{flex:none}
+.overlay.v3{background:radial-gradient(120% 90% at 50% 38%,#F3EEE3 0%,#DDD5C5 55%,#B9AE9A 100%)}
+.overlay.v3 .ob{color:#2B261C}
+.overlay.v3 .ob span{font:600 18px var(--serif)}
+.overlay.v3 .ob button{color:#2B261C;background:rgba(255,255,255,.55)}
+.v3-stage{position:relative;flex:1;min-height:0}
+.overlay canvas.v3-canvas{position:absolute;inset:0;width:100%;height:100%;max-width:none;background:none;box-shadow:none;touch-action:none;cursor:grab;outline-offset:-4px}
+.v3-canvas:active{cursor:grabbing}
+.v3-msg{position:absolute;left:24px;right:24px;top:45%;margin:0;text-align:center;font:italic 500 19px var(--serif);color:#4A4233}
+.v3-msg[hidden]{display:none}
+.v3-bar{display:flex;flex-direction:column;align-items:center;gap:12px;padding:8px 16px calc(20px + env(safe-area-inset-bottom))}
+.v3-bar .btn[hidden]{display:none}
+.v3-bar .btn.primary{background:#A8202B;border-color:#A8202B;color:#fff;min-width:170px}
+.v3-tabs{display:inline-flex;max-width:100%;overflow-x:auto;padding:3px;border-radius:22px;background:rgba(60,50,30,.14)}
+.v3-tabs:empty{display:none}
+.v3-tabs button{height:38px;padding:0 16px;border:0;border-radius:19px;background:transparent;color:#3A3325;font-size:14px;white-space:nowrap}
+.v3-tabs button[aria-pressed=true]{background:#FFFDF8;font-weight:600}
+.three summary{display:flex;align-items:center;gap:10px;min-height:48px;padding:0 14px;cursor:pointer;list-style:none}
+.three summary::-webkit-details-marker{display:none}
+.three summary b{font-weight:600;font-size:15px;flex:1}
+.three .in{display:flex;flex-direction:column;gap:18px;padding:6px 14px 16px}
+.sides3{display:flex;gap:12px;flex-wrap:wrap}
+.side3{position:relative;width:84px;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:12px;color:var(--ink2)}
+.side3>button:first-child{width:84px;height:84px;padding:0;border-radius:12px;border:1.5px dashed var(--field);background:transparent;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.side3>button.on:first-child{border:1px solid var(--rule);background:var(--well)}
+.side3 img{max-width:76px;max-height:76px;object-fit:contain}
+.side3 .x{position:absolute;right:2px;top:2px;width:26px;height:26px;border-radius:13px;border:0;background:rgba(21,25,30,.72);color:#fff;font-size:16px;line-height:1}
+.overlay.st,.overlay.pick3{background:#14191E}
+.pick3 .in{padding:12px 16px 24px;overflow:auto;color:#fff;display:flex;flex-direction:column;gap:12px}
+.pick3 .in p{margin:0;font-size:14px}
+.pick3 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:10px}
+.pick3 .grid button{aspect-ratio:1;padding:0;border:0;border-radius:10px;overflow:hidden;background:#fff}
+.pick3 .grid img{width:100%;height:100%;object-fit:cover;box-shadow:none;display:block}
+.st-stage{position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.st-box{position:relative;touch-action:none}
+.overlay canvas.st-photo{position:absolute;inset:0;width:100%;height:100%;max-width:none;box-shadow:none}
+.st-line{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.st-line polygon{fill:rgba(242,194,0,.12);stroke:#F2C200;stroke-width:2}
+.st-line.bad polygon{fill:rgba(224,100,108,.2);stroke:#E0646C}
+.st-h{position:absolute;width:48px;height:48px;margin:-24px 0 0 -24px;padding:0;border:0;border-radius:24px;background:transparent;touch-action:none;cursor:grab}
+.st-h::after{content:'';position:absolute;inset:12px;border-radius:50%;border:3px solid #F2C200;background:rgba(14,29,35,.25);box-shadow:0 0 0 1px rgba(0,0,0,.4)}
+.st-h.held::after{background:#F2C200}
+.overlay canvas.st-lens{position:absolute;left:12px;top:12px;width:120px;height:120px;border-radius:60px;border:2px solid #fff;pointer-events:none;z-index:2}
+.overlay canvas.st-lens.right{left:auto;right:12px}
+.st-lens[hidden]{display:none}
+.st-msg{margin:0;padding:8px 20px;color:#fff;font-size:14px;text-align:center}
+.st-bar{display:flex;justify-content:center;gap:10px;padding:4px 16px calc(20px + env(safe-area-inset-bottom))}

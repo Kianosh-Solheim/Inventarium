@@ -132,13 +132,13 @@
     for (const it of items) {
       await add(it.path);
       if (ctx.includeFiles) {
-        for (const f of [...it.images, ...it.receipts, ...(it.originals || [])]) await add(f.path);
+        for (const f of [...it.images, ...it.receipts, ...(it.originals || []), ...M.threeFiles(it)]) await add(f.path);
         for (const p of ctx.embedsOf(it)) await add(p);
       }
     }
     for (const b of ctx.books || []) {
       await add(b.path);
-      if (ctx.includeFiles) for (const f of [...b.images, ...b.receipts, ...(b.originals || [])]) await add(f.path);
+      if (ctx.includeFiles) for (const f of [...b.images, ...b.receipts, ...(b.originals || []), ...M.threeFiles(b)]) await add(f.path);
     }
     if ((ctx.books || []).length && !ctx.allPaths.some(p => /(^|\/)Bøker\.base$/i.test(p))) {
       zip.file(M.join(M.dirname(ctx.booksDir || 'Bøker'), 'Bøker.base'), BOOKS_BASE.replace('__DIR__', () => ctx.booksDir || 'Bøker'));

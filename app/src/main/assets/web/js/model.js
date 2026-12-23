@@ -12,6 +12,7 @@
     author: 'Forfatter', year: 'Utgitt', isbn: 'ISBN', read: 'Lest', readDate: 'Lest dato', collection: 'Samling',
     how: 'Anskaffet som', newPrice: 'Nypris (kr)', seller: 'Kjøpt fra', originals: 'Original kvittering', giver: 'Gave fra', lapp: 'Lapp',
     paid: 'Betalt (kr)', origPrice: 'Originalpris',
+    models: '3D-modell',
     serial: 'Serienummer', imei: 'IMEI', lentTo: 'Utlånt til', lentDate: 'Utlånt dato', lentDue: 'Tilbake innen',
   };
   /**
@@ -26,6 +27,35 @@
     const s = String(v === null || v === undefined ? '' : v).toLowerCase();
     return /brukt|used|second/.test(s) ? 'brukt' : /gave|gift/.test(s) ? 'gave' : '';
   }
+  /**
+   * The 3D view's pictures: each slot's property and what it is called in the form. Each holds one photo, straightened
+   * so it shows that side and nothing else. The thing (or book) itself, the wrapping it came in, and the card with it.
+   */
+  const SIDES = {
+    front: '3D forside', spine: '3D rygg', back: '3D bakside',
+    wrap: '3D innpakning', wrapSide: '3D innpakning side', wrapBack: '3D innpakning bak',
+    card: '3D kort', cardIn: '3D kort innside', cardBack: '3D kort bakside',
+  };
+  /** The slots that only a gift has. */
+  const GIFT_SIDES = ['wrap', 'wrapSide', 'wrapBack', 'card', 'cardIn', 'cardBack'];
+  const MODEL_FILE = /\.(glb|stl|obj)$/i;
+  /** The 3D files and pictures of a note: { models: [{link, path}], sides: { front: {link, path}, … } }. */
+  function threeOf(props, path, idx) {
+    const sides = {};
+    for (const [k, key] of Object.entries(SIDES)) { const f = fileLinks(props[key], path, idx)[0]; if (f) sides[k] = f; }
+    return { models: fileLinks(props[K.models], path, idx), sides };
+  }
+  /** Writes them: [three] = { models: [names], sides: { slot: name } }. The wrapping and card stay only on a gift. */
+  function writeThree(ch, three, how) {
+    const m = three.models || [];
+    ch[K.models] = !m.length ? undefined : m.length === 1 ? wikilink(m[0]) : m.map(wikilink);
+    for (const [k, key] of Object.entries(SIDES)) {
+      const name = (three.sides || {})[k];
+      ch[key] = name && (how === 'gave' || !GIFT_SIDES.includes(k)) ? wikilink(name) : undefined;
+    }
+  }
+  /** Every file the 3D view uses, for exports. */
+  const threeFiles = i => i.three ? [...i.three.models, ...Object.values(i.three.sides)] : [];
   const plainText = v => v === null || v === undefined ? '' : String(Array.isArray(v) ? v.join(', ') : v).trim();
   const fileLinks = (raw, path, idx) => asList(raw).map(r => ({ link: linkTarget(r), path: idx ? idx.resolve(r, path) : null })).filter(x => x.link);
 
@@ -270,7 +300,7 @@
       warranty: isoDate(props[K.warranty]),
       barcode: props[K.barcode] === null || props[K.barcode] === undefined ? '' : String(props[K.barcode]).trim(),
       ...idsOf(props), ...loanOf(props),
-      images, receipts, ...acquisition(props, path, idx),
+      images, receipts, ...acquisition(props, path, idx), three: threeOf(props, path, idx),
     };
   }
 
@@ -321,7 +351,7 @@
       places: asList(props[K.place]).map(String).filter(Boolean),
       category: props[K.category] ? String(asList(props[K.category])[0]).trim() : 'Bøker',
       warranty: null, barcode: '', serials: [], imeis: [], lentTo: '', lentDate: null, lentDue: null,
-      images, receipts, ...acquisition(props, path, idx),
+      images, receipts, ...acquisition(props, path, idx), three: threeOf(props, path, idx),
     };
   }
 
@@ -345,6 +375,7 @@
     opt(K.place, form.places && form.places.length ? form.places : null);
     if ('receipts' in form) ch[K.receipt] = !form.receipts.length ? undefined : form.receipts.length === 1 ? wikilink(form.receipts[0]) : form.receipts.map(wikilink);
     if ('how' in form) writeAcquisition(ch, form);
+    if ('three' in form) writeThree(ch, form.three, form.how);
     // Extra fields from an import (Forlag, Sider, Emner, Serie, Lagt til); empty ones are left out.
     for (const [k, v] of Object.entries(form.extra || {})) if (!(k in ch)) opt(k, v);
     const tags = asList(had[K.tags]).map(String);
@@ -546,6 +577,7 @@
     ch[K.receipt] = form.receipts.length === 0 ? (K.receipt in had ? undefined : undefined)
       : form.receipts.length === 1 ? wikilink(form.receipts[0]) : form.receipts.map(wikilink);
     if ('how' in form) writeAcquisition(ch, form);
+    if ('three' in form) writeThree(ch, form.three, form.how);
     const tags = asList(had[K.tags]).map(String);
     if (!tags.some(t => t.replace(/^#/, '').toLowerCase() === TAG.toLowerCase())) tags.push(TAG);
     ch[K.tags] = tags;
@@ -647,6 +679,7 @@
   const qrPath = text => String(text || '').startsWith(QR_PREFIX) ? String(text).slice(QR_PREFIX.length) : null;
 
   const api = {
+    SIDES, GIFT_SIDES, MODEL_FILE, threeOf, threeFiles,
     HOW, HOW_NAMES, howOf, acquisition, saved,
     HISTORY, NOW, splitHistory, joinHistory, sortHistory, historyLine, historyWhen, histDate,
     BOOK_TAG, book, bookText, counted, groupValue, partPath, bookPath, BOOK_SORTS, bookMatches, isbn13, lastName,
