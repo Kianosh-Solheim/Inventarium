@@ -115,19 +115,40 @@
    * note moves to the collection's folder (or back beside the collection). The old file goes to the trash.
    */
   async function setCollection(item, col) {
-    const home = col ? M.join(M.dirname(col.path), M.safeName(col.name)) : (item.parent ? M.dirname(item.parent.path) : M.dirname(item.path));
-    const want = M.join(home, item.name + '.md');
-    if (want !== item.path && S.fileMap.has(want)) throw new Error('Det finnes allerede en eiendel som heter ' + item.name + ' der.');
+    const plan = M.relocation(item, col ? M.partsFolder(col.path) : item.parent ? M.container(item.parent.path) : M.container(item.path), item.name, S.files.map(f => f.p), S.use);
     const text = FM.stringify(item.doc, { [M.K.collection]: col ? M.wikilink(col.name) : undefined }, item.body);
-    await S.store.writeText(want, text);
-    if (want !== item.path) await S.store.trash(item.path);
-    return want;
+    await relocate(plan);
+    await S.store.writeText(plan.path, text);
+    return plan.path;
+  }
+
+  /** Carries out a plan from M.relocation. The note goes last, so a stop halfway leaves it where it was, links intact. */
+  async function relocate(plan) {
+    for (const [from, to] of plan.moves) {
+      // within one folder (only capitals changed) a rename is safe where capitals don't tell files apart
+      if (M.dirname(from) === M.dirname(to)) await S.store.rename(from, M.basename(to)); else await S.store.move(from, to);
+    }
+    // the folders this emptied, innermost first; prune leaves any with something in it
+    if (plan.from) {
+      const dirs = new Set([plan.from]);
+      for (const [from] of plan.moves) for (let d = M.dirname(from); d.startsWith(plan.from + '/'); d = M.dirname(d)) dirs.add(d);
+      for (const d of [...dirs].sort((x, y) => y.length - x.length)) await S.store.prune(d);
+    }
+    await openBases(M.dirname(plan.folder));
+  }
+  /** Obsidian tables that show only what lies directly in [dir] would lose a note that gets its own folder. */
+  async function openBases(dir) {
+    for (const b of S.bases) {
+      const text = M.baseWithFolders(b.text, dir);
+      if (text !== b.text) { await S.store.writeText(b.path, text); b.text = text; }
+    }
   }
 
   /** After a collection is renamed: its parts and books link to the new name. */
-  async function relinkParts(oldPath, newName) {
+  async function relinkParts(oldPath, newName, moves) {
+    const now = new Map(moves || []);
     const kids = [...(S.partsOf.get(oldPath) || []), ...(S.booksOf.get(oldPath) || [])];
-    for (const k of kids) await S.store.writeText(k.path, FM.stringify(k.doc, { [M.K.collection]: M.wikilink(newName) }, k.body));
+    for (const k of kids) await S.store.writeText(now.get(k.path) || k.path, FM.stringify(k.doc, { [M.K.collection]: M.wikilink(newName) }, k.body));
   }
 
   function toast(text) {
@@ -156,13 +177,14 @@
       S.fileMap = new Map(S.files.map(f => [f.p, f]));
       S.idx = M.fileIndex(S.files.map(f => f.p));
       const notes = S.files.filter(f => /\.md$/i.test(f.p));
-      const items = [], books = [];
+      const items = [], books = [], texts = [];
       let i = 0;
       async function next() {
         while (i < notes.length) {
           const f = notes[i++];
           try {
             const text = await S.store.readText(f.p);
+            texts.push({ path: f.p, text });
             const it = M.item(f.p, text, S.idx);
             if (it) items.push(it);
             else { const b = M.book(f.p, text, S.idx); if (b) books.push(b); }
@@ -170,6 +192,12 @@
         }
       }
       await Promise.all([next(), next(), next(), next()]);
+      S.bases = [];
+      const others = [];
+      for (const f of S.files) if (/\.(base|canvas)$/i.test(f.p)) {
+        try { const text = await S.store.readText(f.p); others.push(text); if (/\.base$/i.test(f.p)) S.bases.push({ path: f.p, text }); } catch (_) {}
+      }
+      S.use = M.fileUse(texts, S.idx, others);
       S.items = items;
       S.byPath = new Map(items.map(x => [x.path, x]));
       // Collections of things: a part links to its collection with Samling. One level only, so a collection
@@ -191,7 +219,7 @@
       for (const list of S.booksOf.values()) list.sort(M.BOOK_SORTS.title);
       S.itemsDir = M.itemsFolder(items, guessItemsDir());
       S.filesDir = M.filesFolder(items, S.itemsDir);
-      const loose = books.filter(b => !b.collection).map(b => M.dirname(b.path));
+      const loose = books.filter(b => !b.collection).map(b => M.container(b.path));
       S.booksDir = loose.length ? loose.sort((a, b) => a.length - b.length)[0] : M.join(M.dirname(S.itemsDir), 'Bøker');
       if (S.fileMap.has(SETTINGS)) {
         try { S.settings = Object.assign({ name: 'Inventarium', owner: 'Kianosh F. Solheim', logo: null, rates: {}, warnDays: 60, lookup: true }, JSON.parse(await S.store.readText(SETTINGS))); } catch (_) {}
@@ -898,8 +926,8 @@
   }
 
   /** Writes the new 3D pictures and files, and returns what the note links to. */
-  async function storeThree(D, name, isTaken, taken) {
-    const put = async (file, blob) => { const p = M.freePath(S.filesDir, file, isTaken); await S.store.writeBlob(p, blob); taken.add(p); return M.basename(p); };
+  async function storeThree(D, name, dir, taken) {
+    const put = async (file, blob) => { const p = M.newFile(dir, file, taken); await S.store.writeBlob(p, blob); taken.add(p); return M.basename(p); };
     const out = { models: [], sides: {} };
     for (const [k, f] of Object.entries(D.three.sides)) {
       if (M.GIFT_SIDES.includes(k) && D.how !== 'gave') continue;
@@ -1101,21 +1129,21 @@
     if (D.how && D.newPrice.trim() !== '' && M.num(D.newPrice) === null) return 'Nyprisen må være et tall, for eksempel 8990.';
     return null;
   }
-  /** Writes new attached files to the files folder and returns the list as link names. */
-  async function storeFiles(list, isTaken, taken) {
+  /** Writes new attached files to [dir], the thing's own folder, and returns the list as link names. */
+  async function storeFiles(list, dir, taken) {
     const out = [];
     for (const r of list) {
       if (!r.blob) { out.push(r.path ? M.basename(r.path) : r.link); continue; }
-      const p = M.freePath(S.filesDir, M.safeName(r.name.replace(/\.[^.]+$/, '')) + '.' + (M.ext(r.name) || 'pdf'), isTaken);
+      const p = M.newFile(dir, M.safeName(r.name.replace(/\.[^.]+$/, '')) + '.' + (M.ext(r.name) || 'pdf'), taken);
       await S.store.writeBlob(p, r.blob); taken.add(p); out.push(M.basename(p));
     }
     return out;
   }
   /** The acquisition part of what is saved. */
-  async function acqForm(D, isTaken, taken) {
+  async function acqForm(D, dir, taken) {
     return {
       how: D.how, newPrice: D.how && D.newPrice.trim() !== '' ? M.num(D.newPrice) : null, seller: D.seller, giver: D.giver, lapp: D.lapp,
-      originals: D.how === 'brukt' ? await storeFiles(D.originals, isTaken, taken) : [],
+      originals: D.how === 'brukt' ? await storeFiles(D.originals, dir, taken) : [],
     };
   }
 
@@ -1334,7 +1362,11 @@
       D.saving = true; D.error = null; saveBtn.disabled = true; saveBtn.textContent = 'Lagrer …';
       try {
         const taken = new Set(S.files.map(f => f.p));
-        const isTaken = p => taken.has(p);
+        // Its own folder, inside the collection's when it is a part; leaving the collection, it moves back beside it.
+        const col = D.collection ? S.byPath.get(D.collection) : null;
+        const home = col ? M.partsFolder(col.path) : it ? M.container(it.parent ? it.parent.path : it.path) : S.itemsDir;
+        const plan = it ? M.relocation(it, home, name, [...taken], S.use) : { path: M.newNote(home, name, taken), moves: [] };
+        const path = plan.path, dir = M.dirname(path);
         const images = [];
         let n = 0;
         for (const im of D.images) {
@@ -1342,35 +1374,20 @@
           n++;
           const data = await X.shrink(im.blob, 2000);
           const blob = await (await fetch(data)).blob();
-          const p = M.freePath(S.filesDir, name + (D.images.length > 1 ? ' ' + n : '') + '.jpg', isTaken);
+          const p = M.newFile(dir, name + (D.images.length > 1 ? ' ' + n : '') + '.jpg', taken);
           await S.store.writeBlob(p, blob); taken.add(p); images.push(M.basename(p));
         }
-        const receipts = [];
-        for (const r of D.receipts) {
-          if (!r.blob) { receipts.push(r.path ? M.basename(r.path) : r.link); continue; }
-          const p = M.freePath(S.filesDir, M.safeName(r.name.replace(/\.[^.]+$/, '')) + '.' + (M.ext(r.name) || 'pdf'), isTaken);
-          await S.store.writeBlob(p, r.blob); taken.add(p); receipts.push(M.basename(p));
-        }
-        // A part lives in a folder named after its collection; leaving the collection, it moves back beside it.
-        const col = D.collection ? S.byPath.get(D.collection) : null;
-        const home = col ? M.join(M.dirname(col.path), M.safeName(col.name)) : it ? (it.parent ? M.dirname(it.parent.path) : M.dirname(it.path)) : S.itemsDir;
-        let path = it ? it.path : M.freePath(home, name + '.md', isTaken), moved = false;
-        if (it && M.join(home, name + '.md') !== it.path) {
-          const want = M.join(home, name + '.md');
-          if (taken.has(want)) throw new Error('Det finnes allerede en eiendel som heter ' + name + (col ? ' i samlingen.' : '.'));
-          if (home === M.dirname(it.path)) path = await S.store.rename(it.path, name + '.md');
-          else { path = want; moved = true; }
-        }
-        const acq = await acqForm(D, isTaken, taken), three = await storeThree(D, name, isTaken, taken);
+        const receipts = await storeFiles(D.receipts, dir, taken);
+        const acq = await acqForm(D, dir, taken), three = await storeThree(D, name, dir, taken);
         if (!images.length && three.sides.front) images.push(three.sides.front);   // the straightened front serves as the picture too
         const warranty = D.warranty || M.autoWarranty({ date: D.date, how: D.how, category: D.category }, longCats()) || null;
         const text = M.noteText(it, { places: D.places, images, value, date: D.date || null, receipts, body: M.joinHistory(D.body, D.history), category: D.category, warranty, barcode: D.barcode, carry: D.carry, home: D.carry ? D.home : '', collection: col ? col.name : '',
           serials: M.splitCodes(D.serials), imeis: M.splitCodes(D.imeis).map(x => /^[\d ]+$/.test(x) ? x.replace(/ /g, '') : x), ...acq, three });
         if (warranty && S.store.askNotifications) S.store.askNotifications();
         S.newBarcode = null;
+        if (it) await relocate(plan); else await openBases(home);
         await S.store.writeText(path, text);
-        if (moved) await S.store.trash(it.path);
-        if (it && name !== it.name && (it.parts || S.booksOf.has(it.path))) await relinkParts(it.path, name);
+        if (it && name !== it.name && (it.parts || S.booksOf.has(it.path))) await relinkParts(it.path, name, plan.moves);
         S.draft = null;
         await load();
         go('i', path);
@@ -1731,14 +1748,16 @@
     rc.saving = true; btn.disabled = true; btn.textContent = 'Lagrer …';
     try {
       const taken = new Set(S.files.map(f => f.p));
-      const isTaken = p => taken.has(p);
       const ext = M.ext(rc.name) || (/pdf/.test(rc.blob.type) ? 'pdf' : 'jpg');
       const names = rows.map(r => M.safeName(r.useMatch && r.match ? r.match.name : r.name));
       const p = rc.parsed;
       const base = names.length <= 2 && names.join(' og ').length < 110 ? 'Kvittering for ' + names.join(' og ') : 'Kvittering ' + [p.store, rc.date].filter(Boolean).join(' ') || 'Kvittering';
       let file = rc.savedPath || await sameFileInVault(rc.blob);
       if (!file) {
-        file = M.freePath(S.filesDir, M.safeName(base) + '.' + ext, isTaken);
+        // one thing: the receipt goes in its folder; several share it, so it lies with the other shared files
+        const only = rows.length === 1 ? rows[0] : null, old = only && only.useMatch && only.match ? only.match : null;
+        const dir = !only ? S.filesDir : old ? M.ownFolder(old.path) || S.filesDir : M.dirname(M.newNote(S.itemsDir, M.safeName(only.name), taken));
+        file = M.newFile(dir, M.safeName(base) + '.' + ext, taken);
         await S.store.writeBlob(file, rc.blob); taken.add(file); rc.savedPath = file;
       }
       const link = M.basename(file);
@@ -1759,7 +1778,8 @@
           continue;
         }
         const name = M.safeName(r.name);
-        const path = M.freePath(S.itemsDir, name + '.md', isTaken);
+        const path = M.newNote(S.itemsDir, name, taken);
+        await openBases(S.itemsDir);
         taken.add(path);
         const foreign = r.currency && r.currency !== 'NOK' && r.price !== null;
         const listed = r.price !== null ? r.price * r.qty : null;
@@ -2297,9 +2317,9 @@
     return state.online;
   }
 
-  async function saveCover(dataUrl, title, taken) {
+  async function saveCover(dataUrl, title, dir, taken) {
     const data = await X.shrink(await (await fetch(dataUrl)).blob(), 800);
-    const p = M.freePath(S.filesDir, M.safeName(title) + ' (omslag).jpg', q => taken.has(q));
+    const p = M.newFile(dir, M.safeName(title) + ' (omslag).jpg', taken);
     taken.add(p);
     await S.store.writeBlob(p, await (await fetch(data)).blob());
     return M.basename(p);
@@ -2320,14 +2340,13 @@
         I.msg = b.title;
         // A file name cannot hold ":", so "Title: Subtitle" becomes "Title – Subtitle".
         const name = b.title.replace(/\s*:\s+/g, ' – ');
+        const path = M.newNote(M.booksIn(S.booksDir, col ? col.name : null), name, taken);
+        taken.add(path);
         const images = [];
-        if (found && found.cover) { try { images.push(await saveCover(found.cover, name, taken)); covers++; } catch (_) {} }
+        if (found && found.cover) { try { images.push(await saveCover(found.cover, name, M.dirname(path), taken)); covers++; } catch (_) {} }
         const authors = b.authors.length ? b.authors : (found ? found.authors || [] : []);
         const year = b.year || (found ? found.year || '' : '');
         const body = [b.description, b.notes ? '## Notater\n\n' + b.notes : ''].filter(Boolean).join('\n\n');
-        const want = M.bookPath(S.booksDir, name, col ? col.name : null);
-        const path = taken.has(want) ? M.freePath(M.dirname(want), M.safeName(name) + '.md', q => taken.has(q)) : want;
-        taken.add(path);
         await S.store.writeText(path, M.bookText(null, {
           authors, year, isbn: b.isbn, read: b.read, readDate: b.readDate, collection: col ? col.name : '', images,
           value: col ? null : b.value, date: col ? '' : b.bought, places: [], body: body ? body + '\n' : '',
@@ -2359,7 +2378,7 @@
       try {
         I.msg = b.name;
         const images = [];
-        if (found.cover) { images.push(await saveCover(found.cover, b.name, taken)); covers++; }
+        if (found.cover) { images.push(await saveCover(found.cover, b.name, M.ownFolder(b.path) || S.filesDir, taken)); covers++; }
         const authors = b.authors.length ? b.authors : found.authors || [];
         const year = b.year || found.year || '';
         if (!images.length && authors === b.authors && year === b.year) return;
@@ -2664,8 +2683,11 @@
       D.saving = true; D.error = null; saveBtn.disabled = true; saveBtn.textContent = 'Lagrer …';
       try {
         const taken = new Set(S.files.map(f => f.p));
-        const isTaken = p => taken.has(p);
         const col = D.collection ? S.byPath.get(D.collection) : null;
+        const home = M.booksIn(S.booksDir, col ? col.name : null);
+        // New title or collection: the book's folder moves along with everything in it.
+        const plan = b ? M.relocation(b, home, title, [...taken], S.use) : { path: M.newNote(home, title, taken), moves: [] };
+        const path = plan.path, dir = M.dirname(path);
         const images = [];
         let n = 0;
         for (const im of D.images) {
@@ -2673,24 +2695,16 @@
           n++;
           const data = await X.shrink(im.blob || await (await fetch(im.dataUrl)).blob(), 1600);
           const blob = await (await fetch(data)).blob();
-          const p = M.freePath(S.filesDir, title + (n > 1 ? ' ' + n : '') + ' (omslag).jpg', isTaken);
+          const p = M.newFile(dir, title + (n > 1 ? ' ' + n : '') + ' (omslag).jpg', taken);
           await S.store.writeBlob(p, blob); taken.add(p); images.push(M.basename(p));
         }
-        const want = M.bookPath(S.booksDir, title, col ? col.name : null);
-        const three = await storeThree(D, title, isTaken, taken);
+        const three = await storeThree(D, title, dir, taken);
         if (!images.length && three.sides.front) images.push(three.sides.front);   // the straightened front serves as the cover too
         const text = M.bookText(b, { authors: D.authors.split(',').map(x => x.trim()).filter(Boolean), year: D.year, isbn: D.isbn ? (M.isbn13(D.isbn) || D.isbn) : '',
           read: D.read, readDate: D.readDate, collection: col ? col.name : '', images, value, date: col ? '' : D.date, places: b ? b.places : [], body: M.joinHistory(D.body, D.history),
-          receipts: col ? (b ? b.receipts.map(r => r.path ? M.basename(r.path) : r.link) : []) : await storeFiles(D.receipts, isTaken, taken), ...await acqForm(D, isTaken, taken), three });
-        let path = b ? b.path : null;
-        if (!b) path = isTaken(want) ? M.freePath(M.dirname(want), title + '.md', isTaken) : want;
-        else if (want !== b.path) {
-          // New title or collection: the note moves to its folder; the old file goes to the trash, as Obsidian would keep it.
-          if (isTaken(want)) throw new Error('Det finnes allerede en bok som heter ' + title + ' der.');
-          path = want;
-        }
+          receipts: col ? (b ? b.receipts.map(r => r.path ? M.basename(r.path) : r.link) : []) : await storeFiles(D.receipts, dir, taken), ...await acqForm(D, dir, taken), three });
+        if (b) await relocate(plan); else await openBases(home);
         await S.store.writeText(path, text);
-        if (b && path !== b.path) await S.store.trash(b.path);
         S.draft = null;
         await load();
         go('b', path);
@@ -2750,6 +2764,48 @@
 
   // ------------------------------------------------------------------ settings and backup
 
+  // ------------------------------------------------------------------ one folder per thing, for what was there before
+
+  /** Everything that still lies outside a folder of its own, and what would move. Nothing is done here. */
+  function tidyPlan() {
+    const files = S.files.map(f => f.p), out = [];
+    for (const x of [...S.items, ...S.books]) {
+      let plan, error = null;
+      try { plan = M.relocation(x, M.container(x.path), x.name, files, S.use); } catch (e) { error = e.message; }
+      if (error) out.push({ x, error }); else if (plan.moves.length) out.push({ x, plan });
+    }
+    return out.sort((a, b) => a.x.name.localeCompare(b.x.name, 'nb'));
+  }
+  function tidySection() {
+    const list = tidyPlan(), T = S.tidy || (S.tidy = { open: false, at: 0, running: false, msg: '' });
+    if (!list.length && !T.msg) return h('p', { class: 'hint' }, 'Hver ting og bok har sin egen mappe, med notatet, bildene, kvitteringen og 3D-filene.');
+    const can = list.filter(t => t.plan), nFiles = can.reduce((n, t) => n + t.plan.moves.filter(m => !/\.md$/i.test(m[0])).length, 0);
+    const say = h('p', { class: 'progress', role: 'status' }, T.msg);
+    const run = async () => {
+      T.running = true; T.msg = ''; render();
+      const failed = []; let done = 0;
+      for (const t of can) {
+        const st = document.getElementById('tidysay'); if (st) st.textContent = 'Flytter ' + (done + failed.length + 1) + ' av ' + can.length + ': ' + t.x.name;
+        try { await relocate(t.plan); done++; } catch (e) { failed.push(t.x.name + ': ' + (e.message || e)); }
+        await new Promise(r => setTimeout(r));
+      }
+      T.running = false; T.open = false;
+      T.msg = done + (done === 1 ? ' ting' : ' ting og bøker') + ' har fått egen mappe.' + (failed.length ? ' Kunne ikke flytte ' + failed.length + ': ' + failed.slice(0, 3).join('; ') : '');
+      await load(); render();
+    };
+    say.id = 'tidysay';
+    return h('div', { class: 'box tidy', style: 'padding:12px 14px;display:flex;flex-direction:column;gap:10px' },
+      h('b', {}, 'Egen mappe til hver ting'),
+      list.length ? h('span', { class: 'soft', style: 'font-size:14px' }, can.length + ' ting og bøker får sin egen mappe, og ' + nFiles + ' filer som bare én av dem bruker, flyttes dit. Filer som flere deler, blir liggende. Ingenting slettes, og lenkene virker som før.') : null,
+      list.length ? h('details', { open: T.open, ontoggle: e => { T.open = e.target.open; } }, h('summary', { style: 'cursor:pointer;color:var(--gules);min-height:32px' }, 'Se hva som flyttes'),
+        h('ul', { style: 'margin:4px 0 0;padding-left:18px;font-size:13px;line-height:1.6;max-height:320px;overflow:auto;overflow-wrap:anywhere' }, list.map(t => h('li', {}, h('b', {}, t.x.name),
+          t.error ? h('span', { class: 'warnText' }, ': ' + t.error) : [': til ' + t.plan.folder, h('div', { class: 'soft' }, t.plan.moves.map(m => M.basename(m[0])).join(', '))])))) : null,
+      can.length ? h('div', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap' }, h('button', { class: 'btn small primary', type: 'button', disabled: T.running, onclick: async () => {
+        if (await ask('Gi ' + can.length + ' ting og bøker egen mappe? Ta gjerne en backup først.', 'Flytt')) run();
+      } }, T.running ? 'Flytter …' : 'Flytt til egne mapper'), h('span', { class: 'hint' }, 'Ta gjerne en backup først.')) : null,
+      say);
+  }
+
   function settingsPage() {
     const page = h('div', { class: 'page' });
     page.append(h('h1', { class: 't' }, 'Innstillinger'));
@@ -2772,7 +2828,9 @@
     page.append(h('h2', { class: 'sec' }, 'Hvelv'), h('div', { class: 'box' },
       h('button', { class: 'row', onclick: pickVault }, h('span', {}, 'Mappe'), h('span', { class: 'v' }, S.store.info().vault || '', ' ', icon('next', 16))),
       h('div', { class: 'row' }, h('span', {}, 'Eiendeler lagres i'), h('span', { class: 'v' }, S.itemsDir)),
-      h('div', { class: 'row' }, h('span', {}, 'Bilder og kvitteringer i'), h('span', { class: 'v' }, S.filesDir))));
+      h('div', { class: 'row' }, h('span', {}, 'Bilder, kvitteringer og 3D-filer'), h('span', { class: 'v' }, 'I tingens egen mappe')),
+      h('div', { class: 'row' }, h('span', {}, 'Filer flere ting deler'), h('span', { class: 'v' }, S.filesDir))));
+    page.append(tidySection());
 
     // depreciation rates per category, warranty warnings, barcode lookup
     const usedCats = [...new Set(S.items.map(i => i.category).filter(Boolean))];

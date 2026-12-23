@@ -407,14 +407,103 @@
     return vals.length ? vals.reduce((s, v) => s + v, 0) : null;
   }
 
-  /** Where a part's note goes: <items folder>/<collection>/<name>.md. */
-  function partPath(itemsDir, name, collectionName) {
-    return join(join(itemsDir, safeName(collectionName)), safeName(name) + '.md');
+  // ------------------------------------------------------------------ one folder per thing
+
+  /**
+   * Every thing and book has a folder of its own, named like it, with its note and the files only it uses:
+   *
+   *   Inventarium/Bøker/Momo/Momo.md, Momo (omslag).jpg, Momo (3D rygg).jpg …
+   *
+   * A collection's parts have their folders inside the collection's. Notes from before lie side by side in one folder
+   * with their files in another; both are read alike, since links find files by name.
+   */
+  const folderName = name => safeName(name).replace(/[. ]+$/, '') || 'Uten navn';
+  /** The note's own folder, or null when it lies among others. */
+  function ownFolder(path) {
+    const d = dirname(path);
+    return d && basename(d).toLowerCase() === folderName(stem(path)).toLowerCase() ? d : null;
+  }
+  /** The folder a note's own folder is in (or the note itself, without one). */
+  const container = path => { const own = ownFolder(path); return own ? dirname(own) : dirname(path); };
+  /** Where the parts of the collection at [path] are kept. */
+  const partsFolder = path => ownFolder(path) || join(dirname(path), folderName(stem(path)));
+  const notePath = (dir, name) => join(join(dir, folderName(name)), safeName(name) + '.md');
+  /** The folder the books of a collection are in, or books on their own. */
+  const booksIn = (booksDir, collectionName) => collectionName ? join(booksDir, folderName(collectionName)) : booksDir;
+
+  /** What a note's text links to: [{ target, byPath }]. byPath: the link spells out folders, so moving would break it. */
+  function linksIn(text) {
+    const out = [];
+    for (const m of String(text).matchAll(/\[\[([^\]\n]+)\]\]/g)) out.push(linkTarget(m[1]));
+    for (const m of String(text).matchAll(/\]\((<[^>\n]+>|[^)\s]+)/g)) {
+      const t = m[1].replace(/^<|>$/g, '');
+      if (/^[a-z][a-z0-9+.-]*:/i.test(t)) continue;
+      try { out.push(decodeURIComponent(t).split('#')[0]); } catch (_) { out.push(t); }
+    }
+    return out.filter(Boolean).map(target => ({ target, byPath: target.includes('/') }));
+  }
+  /**
+   * Which notes use each file: { users: Map(file → Set(note)), pinned: Set(files that must stay where they are) }.
+   * [notes]: [{ path, text }] of every note in the vault; [others]: the text of canvases and bases, which name full paths.
+   */
+  function fileUse(notes, idx, others) {
+    const users = new Map(), pinned = new Set();
+    for (const n of notes) for (const l of linksIn(n.text)) {
+      const f = idx.resolve(l.target, n.path);
+      if (!f || /\.md$/i.test(f)) continue;
+      if (!users.has(f)) users.set(f, new Set());
+      users.get(f).add(n.path);
+      if (l.byPath) pinned.add(f);
+    }
+    for (const f of users.keys()) if ((others || []).some(t => t.includes(f))) pinned.add(f);
+    return { users, pinned };
   }
 
-  /** Where a book's note goes: Bøker/<collection>/<title>.md, or Bøker/<title>.md on its own. */
-  function bookPath(booksDir, title, collectionName) {
-    return join(collectionName ? join(booksDir, safeName(collectionName)) : booksDir, safeName(title) + '.md');
+  /**
+   * What must move for [it] to lie in its own folder in [dir] under [name]: { path, folder, from, moves: [[from, to]] },
+   * the note last. Along go everything in the folder it had (a collection's parts too) and the files elsewhere that only
+   * this note uses. A file shared by several notes, like one receipt for three things, stays.
+   */
+  function relocation(it, dir, name, files, use) {
+    const own = ownFolder(it.path);
+    let folder = join(dir, folderName(name));
+    if (own && own.toLowerCase() === folder.toLowerCase()) folder = own;   // only capitals changed
+    const path = join(folder, safeName(name) + '.md');
+    const from = own || (it.parts ? partsFolder(it.path) : null);
+    const all = new Set(files), count = new Map(), moves = [];
+    for (const f of files) { const k = basename(f).toLowerCase(); count.set(k, (count.get(k) || 0) + 1); }
+    if (path !== it.path && all.has(path)) throw new Error('Det finnes allerede en ting som heter ' + name + ' der.');
+    for (const f of files) {
+      if (f === it.path) continue;
+      let to = null;
+      if (from && from !== folder && f.startsWith(from + '/')) to = folder + f.slice(from.length);
+      else if (!f.startsWith(folder + '/')) {
+        const u = use.users.get(f);
+        if (u && u.size === 1 && u.has(it.path) && !use.pinned.has(f) && count.get(basename(f).toLowerCase()) === 1 && !f.startsWith('.')) to = join(folder, basename(f));
+      }
+      if (to && all.has(to)) { if (from && f.startsWith(from + '/')) throw new Error('Det finnes allerede en fil som heter ' + to); to = null; }
+      if (to) moves.push([f, to]);
+    }
+    if (path !== it.path) moves.push([it.path, path]);
+    return { path, folder, from: from && from !== folder ? from : null, moves };
+  }
+
+  /** A table that lists only the notes lying directly in [dir] (file.folder == "…") made to look in its folders too. */
+  function baseWithFolders(text, dir) {
+    const d = dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return String(text).replace(new RegExp('file\\.folder\\s*==\\s*(["\'])' + d + '/?\\1', 'g'), (_, q) => 'file.inFolder(' + q + dir + q + ')');
+  }
+
+  /** A path in [dir] for a new file whose name no other file in the vault has, since links go by name. */
+  function newFile(dir, name, taken) {
+    const names = new Set([...taken].map(p => basename(p).toLowerCase()));
+    return freePath(dir, name, p => names.has(basename(p).toLowerCase()));
+  }
+  /** A path for a new note in its own folder: "Bøker/Momo/Momo.md", else "Bøker/Momo 2/Momo 2.md". */
+  function newNote(dir, name, taken) {
+    let p = notePath(dir, name), n = 1;
+    while (taken.has(p)) { n++; p = notePath(dir, safeName(name) + ' ' + n); }
+    return p;
   }
 
   const BOOK_SORTS = {
@@ -443,14 +532,16 @@
 
   /** The folder most items are in, where new items go. */
   function itemsFolder(items, fallback) {
-    return mostCommon(items.map(i => dirname(i.path))) ?? fallback ?? 'Inventarium';
+    return mostCommon(items.map(i => container(i.path))) ?? fallback ?? 'Inventarium';
   }
 
   /** The folder the attachments are in (photos and receipts), where new ones go. */
   function filesFolder(items, itemsDir) {
     const dirs = [];
     for (const i of items) for (const f of [...i.images, ...i.receipts, ...(i.originals || [])]) if (f.path) dirs.push(dirname(f.path));
-    const common = mostCommon(dirs.filter(d => d !== itemsDir));
+    // a thing's own folder is not where shared files go
+    const own = new Set(items.map(i => ownFolder(i.path)).filter(Boolean));
+    const common = mostCommon(dirs.filter(d => d !== itemsDir && !own.has(d)));
     if (common !== undefined) return common;
     return join(dirname(itemsDir), 'Filer');
   }
@@ -682,7 +773,7 @@
     SIDES, GIFT_SIDES, MODEL_FILE, threeOf, threeFiles,
     HOW, HOW_NAMES, howOf, acquisition, saved,
     HISTORY, NOW, splitHistory, joinHistory, sortHistory, historyLine, historyWhen, histDate,
-    BOOK_TAG, book, bookText, counted, groupValue, partPath, bookPath, BOOK_SORTS, bookMatches, isbn13, lastName,
+    BOOK_TAG, book, bookText, counted, groupValue, folderName, ownFolder, container, partsFolder, notePath, booksIn, linksIn, fileUse, relocation, baseWithFolders, newFile, newNote, BOOK_SORTS, bookMatches, isbn13, lastName,
     CATEGORIES, DEFAULT_RATES, FALLBACK_RATE, rateOf, valueAt, totalToday, warrantyDays, warrantySoon, addYears,
     byCategory, byPlace, timeline, qrText, qrPath, toDate,
     splitCodes, isImei, loanDays, LONG_CATS, complaintYears, autoWarranty,

@@ -160,6 +160,47 @@ class Vault(private val context: Context, val tree: Uri) {
     return target
   }
 
+  /** Moves a file to [target], a full path in this folder, making the folders on the way. */
+  @Synchronized
+  fun move(path: String, target: String): String {
+    val p = clean(path)
+    val t = clean(target)
+    if (p == t) return p
+    require(t.isNotEmpty() && !t.split('/').any { it == ".." || it.isEmpty() }) { "Ugyldig sti: $target" }
+    require(!exists(t)) { "Det finnes allerede en fil som heter $t" }
+    val uri = uriOf(p) ?: throw FileNotFoundException(p)
+    val toDir = ensureDir(t.substringBeforeLast('/', ""))
+    val fromDir = ids[p.substringBeforeLast('/', "")]
+    if (fromDir != null && p.substringAfterLast('/') == t.substringAfterLast('/')) {
+      val moved = runCatching {
+        DocumentsContract.moveDocument(resolver, uri, DocumentsContract.buildDocumentUriUsingTree(tree, fromDir), DocumentsContract.buildDocumentUriUsingTree(tree, toDir))
+      }.getOrNull()
+      if (moved != null) {
+        ids.remove(p)
+        ids[t] = DocumentsContract.getDocumentId(moved)
+        return t
+      }
+    }
+    // Not every storage can move: copy, check that all of it arrived, and only then delete the old file.
+    var sent = 0L
+    write(t) { out -> (open(p) ?: throw FileNotFoundException(p)).use { sent = it.copyTo(out) } }
+    val got = open(t)?.use { s -> val buf = ByteArray(64 * 1024); var n = 0L; while (true) { val r = s.read(buf); if (r < 0) break; n += r }; n } ?: -1L
+    check(got == sent) { "Kunne ikke flytte $p" }
+    check(delete(p)) { "Kunne ikke fjerne $p etter flytting" }
+    return t
+  }
+
+  /** Removes the folder at [dir] when there is nothing at all in it. */
+  @Synchronized
+  fun prune(dir: String): Boolean {
+    val d = clean(dir)
+    ensureIndex()
+    val id = ids[d] ?: return false
+    if (d.isEmpty() || d !in dirs) return false
+    val left = resolver.query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, id), arrayOf(Document.COLUMN_DOCUMENT_ID), null, null, null)?.use { it.count } ?: return false
+    return left == 0 && delete(d)
+  }
+
   /** Files directly in the folder at [dir] (names only). */
   fun children(dir: String): List<String> {
     ensureIndex()

@@ -146,7 +146,7 @@
     const bases = ctx.allPaths.filter(p => /\.base$/i.test(p));
     for (const b of bases) await add(b);
     const title = ctx.settings.name || 'Inventarium';
-    const dir = M.dirname(ctx.items.length ? M.dirname(ctx.items[0].path) : '');
+    const dir = M.dirname(ctx.items.length ? M.container(ctx.items[0].path) : '');
     let logoLine = '';
     if (ctx.logoBlob) {
       const lp = M.join(ctx.filesDir, M.safeName(title) + '-logo.' + (M.ext(ctx.logoPath || '') || 'png'));

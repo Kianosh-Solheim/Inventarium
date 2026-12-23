@@ -155,7 +155,7 @@ test('books: read from notes, kept out of items, written back', () => {
   const out = M.bookText(b, { authors: ['Charles Dickens'], year: '1838', isbn: '', read: false, readDate: '', collection: 'Dickens', images: [], value: null, date: '', places: [], body: '' });
   assert.ok(out.includes('Forfatter:\n  - Charles Dickens'));
   assert.ok(out.includes('Lest: false'));
-  assert.equal(M.bookPath('Inventarium/Bøker', 'Oliver Twist', 'Dickens'), 'Inventarium/Bøker/Dickens/Oliver Twist.md');
+  assert.equal(M.notePath(M.booksIn('Inventarium/Bøker', 'Dickens'), 'Oliver Twist'), 'Inventarium/Bøker/Dickens/Oliver Twist/Oliver Twist.md');
   const loose = { collection: null, value: 199 }, inCol = { collection: 'x', value: 50 };
   assert.equal(M.total(M.counted([{ value: 1000 }], [loose, inCol])), 1199);
   assert.equal(M.isbn13('82-03-19353-7'), '9788203193538');
@@ -204,7 +204,8 @@ test('collections of things: parts link to their collection, and nothing is coun
   const out = M.noteText(part, { places: [], images: [], value: 800, date: null, receipts: [], body: '', collection: 'Maleri' });
   assert.ok(out.includes('Samling: "[[Maleri]]"'));
   assert.ok(!M.noteText(part, { places: [], images: [], value: 800, date: null, receipts: [], body: '', collection: '' }).includes('[[Maleri]]'));
-  assert.equal(M.partPath('Inventarium/Eiendeler', 'Ramme', 'Maleri'), 'Inventarium/Eiendeler/Maleri/Ramme.md');
+  // a collection's parts are in its folder, whether or not its own note has moved in there yet
+  for (const c of ['Inventarium/Eiendeler/Maleri.md', 'Inventarium/Eiendeler/Maleri/Maleri.md']) assert.equal(M.notePath(M.partsFolder(c), 'Ramme'), 'Inventarium/Eiendeler/Maleri/Ramme/Ramme.md');
   // A note that links to itself is no part.
   assert.equal(M.item('Inventarium/Eiendeler/Maleri.md', '---\nSamling: "[[Maleri]]"\ntags:\n  - Inventarium\n---\n', idx).collection, null);
 });
@@ -359,4 +360,39 @@ test('3D files and photos of the sides: read, written, and the wrapping kept onl
   const own = M.bookText(b, Object.assign({}, form, { how: '' }));
   assert.doesNotMatch(own, /3D innpakning/);
   assert.match(own, /3D forside/);
+});
+
+test('one folder per thing: the note and the files only it uses move in, shared and pinned files stay', () => {
+  const note = (...l) => '---\ntags:\n  - Inventarium\nKvittering/Bankutskrift:\n' + l.map(x => '  - "[[' + x + ']]"').join('\n') + '\n---\n';
+  const notes = [{ path: 'T/Lampe.md', text: note('lampe.pdf', 'felles.pdf') }, { path: 'T/Stol.md', text: note('felles.pdf', 'Filer/stol.pdf') }];
+  const files = ['T/Lampe.md', 'T/Stol.md', 'Filer/lampe.pdf', 'Filer/felles.pdf', 'Filer/stol.pdf'];
+  const idx = M.fileIndex(files), use = M.fileUse(notes, idx, []);
+  const [lampe, stol] = notes.map(n => M.item(n.path, n.text, idx));
+  assert.deepEqual(M.relocation(lampe, 'T', 'Lampe', files, use).moves, [['Filer/lampe.pdf', 'T/Lampe/lampe.pdf'], ['T/Lampe.md', 'T/Lampe/Lampe.md']]);
+  // a link that spells out the folder would break in Obsidian, so that file is left alone
+  assert.deepEqual(M.relocation(stol, 'T', 'Stol', files, use).moves, [['T/Stol.md', 'T/Stol/Stol.md']]);
+  // a canvas names full paths
+  assert.ok(M.fileUse(notes, idx, ['{"file":"Filer/lampe.pdf"}']).pinned.has('Filer/lampe.pdf'));
+});
+
+test('renaming takes the whole folder along, parts too, and refuses a name in use', () => {
+  const files = ['T/Maleri/Maleri.md', 'T/Maleri/m.jpg', 'T/Maleri/Ramme/Ramme.md', 'T/Bord/Bord.md'];
+  const idx = M.fileIndex(files), use = M.fileUse([], idx, []);
+  const it = M.item('T/Maleri/Maleri.md', '---\ntags: [Inventarium]\n---\n', idx);
+  const p = M.relocation(it, 'T', 'Kunst', files, use);
+  assert.deepEqual(p.moves, [['T/Maleri/m.jpg', 'T/Kunst/m.jpg'], ['T/Maleri/Ramme/Ramme.md', 'T/Kunst/Ramme/Ramme.md'], ['T/Maleri/Maleri.md', 'T/Kunst/Kunst.md']]);
+  assert.equal(p.from, 'T/Maleri');
+  assert.throws(() => M.relocation(it, 'T', 'Bord', files, use), /finnes allerede/);
+  assert.deepEqual(M.relocation(it, 'T', 'Maleri', files, use).moves, []);
+  assert.deepEqual(M.relocation(it, 'T', 'maleri', files, use).moves, [['T/Maleri/Maleri.md', 'T/Maleri/maleri.md']]);
+});
+
+test('folders: new things, new files, and Obsidian tables that must look inside', () => {
+  assert.equal(M.itemsFolder([{ path: 'I/T/A/A.md' }, { path: 'I/T/B/B.md' }, { path: 'I/T/C.md' }]), 'I/T');
+  assert.equal(M.filesFolder([{ path: 'I/T/A/A.md', images: [{ path: 'I/T/A/a.jpg' }], receipts: [] }], 'I/T'), 'I/Filer');
+  assert.equal(M.newNote('B', 'Momo', new Set(['B/Momo/Momo.md'])), 'B/Momo 2/Momo 2.md');
+  assert.equal(M.newFile('B/Momo', 'bilde.jpg', new Set(['Filer/Bilde.jpg'])), 'B/Momo/bilde 2.jpg');
+  assert.equal(M.notePath('B', 'Mr.'), 'B/Mr/Mr..md');
+  const base = 'and:\n    - file.folder == "I/T"\n    - file.folder == "I/T2"\n';
+  assert.equal(M.baseWithFolders(base, 'I/T'), 'and:\n    - file.inFolder("I/T")\n    - file.folder == "I/T2"\n');
 });
