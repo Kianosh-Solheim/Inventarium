@@ -154,6 +154,15 @@ object Share {
             val to = synchronized(lock) { v.list(); v.rename(safePath(b.optString("path")), b.optString("name").replace("/", "")) }
             HttpResponse.json(JSONObject().put("ok", true).put("path", to).toString())
           }
+          api == "move" && req.method == "POST" -> {
+            val b = JSONObject(req.bodyText())
+            val to = synchronized(lock) { v.move(safePath(b.optString("path")), safePath(b.optString("to"))) }
+            HttpResponse.json(JSONObject().put("ok", true).put("path", to).toString())
+          }
+          api == "prune" && req.method == "POST" -> {
+            val gone = synchronized(lock) { v.prune(safePath(JSONObject(req.bodyText()).optString("path"))) }
+            HttpResponse.json(JSONObject().put("ok", true).put("gone", gone).toString())
+          }
           else -> HttpResponse.error(404, "Ukjent adresse")
         }
       } catch (e: Exception) { HttpResponse.error(500, e.message ?: e.javaClass.simpleName) }

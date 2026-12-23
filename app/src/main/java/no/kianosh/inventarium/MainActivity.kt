@@ -377,6 +377,14 @@ class MainActivity : ComponentActivity() {
     } catch (e: Exception) { err(e) }
 
     @JavascriptInterface
+    fun move(path: String, target: String): String = try {
+      JSONObject().put("ok", true).put("path", (vault ?: throw IllegalStateException("Ingen mappe valgt")).move(path, target)).toString()
+    } catch (e: Exception) { err(e) }
+
+    @JavascriptInterface
+    fun prune(dir: String): Boolean = runCatching { vault?.prune(dir) ?: false }.getOrDefault(false)
+
+    @JavascriptInterface
     fun rename(path: String, newName: String): String = try {
       JSONObject().put("ok", true).put("path", (vault ?: throw IllegalStateException("Ingen mappe valgt")).rename(path, newName)).toString()
     } catch (e: Exception) { err(e) }

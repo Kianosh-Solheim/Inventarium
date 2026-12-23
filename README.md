@@ -31,9 +31,24 @@ Markdown-notat med taggen `Inventarium`, og appen leser og skriver de samme file
 | `Kvittering/Bankutskrift` | `"[[kvittering.pdf]]"` |
 | `tags` | Må inneholde `Inventarium` |
 
-Felt appen ikke kjenner, blir stående urørt. Nye bilder og kvitteringer legges i mappen der vedleggene
-allerede ligger (i dag `Inventarium/Filer`). Navn og logo for samlingen lagres i `.inventarium/` i hvelvet.
+Felt appen ikke kjenner, blir stående urørt. Navn og logo for samlingen lagres i `.inventarium/` i hvelvet.
 
+### Egen mappe til hver ting
+
+Hver ting og bok har sin egen mappe med notatet og filene bare den bruker: bilder, kvittering og 3D-filer.
+
+```
+Inventarium/Inventarium - alle eiendeler/Lampe/Lampe.md, Lampe.jpg, kvittering.pdf
+Inventarium/Inventarium - alle eiendeler/Maleri/Maleri.md
+Inventarium/Inventarium - alle eiendeler/Maleri/Ramme/Ramme.md      en del av samlingen Maleri
+Inventarium/Bøker/Momo/Momo.md, Momo (omslag).jpg, Momo (3D rygg).jpg
+Inventarium/Filer/                                                  filer flere ting deler
+```
+
+Får tingen nytt navn, flytter hele mappen med. Eldre notater som ligger side om side, leses som før og får egen mappe
+når de lagres på nytt, eller alle på én gang med **Flytt til egne mapper** i innstillingene, som først viser hva som
+flyttes. Filer som flere notater bruker, eller som noe lenker til med full sti, blir liggende. Obsidian-tabeller
+(`.base`) som bare viser notater rett i mappen (`file.folder == "…"`), endres til å se i undermappene også (`file.inFolder("…")`).
 
 Nye felt (valgfrie, vises som vanlige egenskaper i Obsidian):
 
@@ -102,8 +117,8 @@ og kan slås av under *Innstillinger → Oppdateringer*. Det er det eneste appen
 Hver bok er et eget notat med taggen `Bok` (ikke `Inventarium`, så bøkene holder seg utenfor hovedlisten):
 
 ```
-Inventarium/Bøker/<samling>/<tittel>.md    bøker i en samling
-Inventarium/Bøker/<tittel>.md              enkeltbøker
+Inventarium/Bøker/<samling>/<tittel>/<tittel>.md    bøker i en samling
+Inventarium/Bøker/<tittel>/<tittel>.md              enkeltbøker
 ```
 
 Egenskaper: `Forfatter`, `Utgitt`, `ISBN`, `Lest`, `Lest dato`, `Samling: "[[<eiendelen med kvitteringen>]]"`, `Photo` (omslag),

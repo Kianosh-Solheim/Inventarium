@@ -63,6 +63,8 @@
       async exists(path) { return N.exists(path); },
       async trash(path) { return check(N.trash(path)).path; },
       async rename(path, name) { return check(N.rename(path, name)).path; },
+      async move(path, to) { return check(N.move(path, to)).path; },
+      async prune(dir) { N.prune(dir); },
       async save(name, mime, blob) { const p = wait('saved'); N.saveFile(name, mime, await blobToBase64(blob)); return p; },
       openExternally(path) { N.openExternally(path); },
       scan: N.scanBarcode ? async () => { const p = wait('barcode'); N.scanBarcode(); return p; } : null,
@@ -197,6 +199,19 @@
         await (await dirOf(path)).removeEntry(path.split('/').pop());
         return target;
       },
+      async move(path, to) {
+        if (path === to) return path;
+        if (await exists(to)) throw new Error('Det finnes allerede en fil som heter ' + to);
+        const blob = await readBlob(path);
+        await writeBlob(to, blob);
+        // the old file goes only when all of it has arrived
+        if ((await readBlob(to)).size !== blob.size) throw new Error('Kunne ikke flytte ' + path);
+        await (await dirOf(path)).removeEntry(path.split('/').pop());
+        const old = urls.get(path); if (old) { URL.revokeObjectURL(old); urls.delete(path); }
+        return to;
+      },
+      /** Removes a folder with nothing in it; the browser refuses when there is something left. */
+      async prune(dir) { try { await (await dirOf(dir)).removeEntry(dir.split('/').pop()); } catch (_) {} },
       async save(name, mime, blob) { download(name, blob); return { ok: true }; },
       openExternally(path) { this.urlAsync(path).then(u => root.open(u, '_blank')); },
       lookup: webLookup,
@@ -252,6 +267,8 @@
       async exists(path) { return (await api('exists?path=' + encodeURIComponent(path))).exists; },
       async trash(path) { return (await post('trash', { path })).path; },
       async rename(path, name) { return (await post('rename', { path, name })).path; },
+      async move(path, to) { return (await post('move', { path, to })).path; },
+      async prune(dir) { await post('prune', { path: dir }).catch(() => {}); },
       async save(name, mime, blob) { download(name, blob); return { ok: true }; },
       openExternally(path) { root.open(this.url(path), '_blank'); },
       async lookup(code) { try { return await api('lookup?code=' + encodeURIComponent(code)); } catch (e) { return { ok: false, error: e.message }; } },
@@ -337,6 +354,8 @@
       async exists(path) { return F.has(path); },
       async trash(path) { const t = '.trash/' + path.split('/').pop(); F.set(t, F.get(path)); F.delete(path); return t; },
       async rename(path, name) { const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : ''; F.set(dir + name, F.get(path)); F.delete(path); return dir + name; },
+      async move(path, to) { if (F.has(to)) throw new Error('Det finnes allerede en fil som heter ' + to); if (!F.has(path)) throw new Error('Fant ikke ' + path); F.set(to, F.get(path)); F.delete(path); urls.delete(path); return to; },
+      async prune() {},
       async save(name, mime, blob) { saved.push({ name, mime, blob }); return { ok: true }; },
       openExternally() {},
       backup: { native: false },
