@@ -341,3 +341,22 @@ test('history: items and books carry it, and saving keeps the front matter', () 
   assert.equal(b.history[0].text, 'Lånt ut');
   assert.equal(b.notes, '');
 });
+
+test('3D files and photos of the sides: read, written, and the wrapping kept only on a gift', () => {
+  const idx = M.fileIndex(['Filer/Bok front.jpg', 'Filer/Papir.jpg', 'Filer/Vase.glb']);
+  const three = { models: ['Vase.glb'], sides: { front: 'Bok front.jpg', wrap: 'Papir.jpg' } };
+  const form = { authors: ['A'], year: '', isbn: '', read: false, readDate: '', collection: '', images: [], value: null, date: '', places: [], body: '', how: 'gave', giver: 'Mormor', three };
+  const text = M.bookText(null, form);
+  assert.match(text, /3D-modell: "\[\[Vase\.glb\]\]"/);
+  const b = M.book('Bøker/Bok.md', text, idx);
+  assert.equal(b.three.sides.front.path, 'Filer/Bok front.jpg');
+  assert.equal(b.three.sides.wrap.path, 'Filer/Papir.jpg');
+  assert.deepEqual(M.threeFiles(b).map(f => f.path), ['Filer/Vase.glb', 'Filer/Bok front.jpg', 'Filer/Papir.jpg']);
+  // a quick change that says nothing about 3D leaves it alone
+  const quick = Object.assign({}, form, { read: true }); delete quick.three; delete quick.how;
+  assert.match(M.bookText(b, quick), /3D innpakning: "\[\[Papir\.jpg\]\]"/);
+  // no longer a gift: the wrapping goes, the book's own side stays
+  const own = M.bookText(b, Object.assign({}, form, { how: '' }));
+  assert.doesNotMatch(own, /3D innpakning/);
+  assert.match(own, /3D forside/);
+});

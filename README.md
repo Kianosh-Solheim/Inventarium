@@ -16,6 +16,7 @@ Markdown-notat med taggen `Inventarium`, og appen leser og skriver de samme file
 - Backup av hele hvelvet som zip-fil eller speilet mappe, manuelt eller automatisk, og gjenoppretting.
 - Kan styres med D-pad, spillkontroll eller piltastene: pilene flytter en tydelig ring til nærmeste knapp, lenke eller
   felt i den retningen, midtknappen (eller A) trykker, og B går tilbake. I hylla går venstre og høyre fra bok til bok.
+- **3D-visning** av bøker, gaver og andre ting: se avsnittet under.
 - Slettede eiendeler flyttes til `.trash` i hvelvet, som i Obsidian.
 
 ## Feltene i notatene
@@ -124,6 +125,21 @@ flere varer på kvitteringen, velger du hvilke som legges inn; ligner en vare p�
 foreslås det å legge kvitteringen til den i stedet. Alt leses på enheten: teksten i PDF-en direkte, og
 bilder med tekstgjenkjenning (ML Kit i appen og i nettleser via telefonen, Tesseract i PC-versjonen,
 bygget av `tools/make-ocr.js`). Tolkingen ligger i `js/receipt.js` og er den samme overalt.
+
+## 3D-visning
+
+*Vis i 3D* på en bok eller ting. Dra for å snu, knip for å zoome. I skjemaet, under *3D-visning*, legger du inn det som skal vises:
+
+| Egenskap | Innhold |
+|---|---|
+| `3D forside`, `3D rygg`, `3D bakside` | Bilde av hver side av boken eller esken. En bok uten disse vises med omslaget og en rygg i samme farge |
+| `3D innpakning`, `3D innpakning side`, `3D innpakning bak` | Gaven slik den var pakket inn. Bare forsiden trengs. *Pakk opp* bretter ut papiret |
+| `3D kort`, `3D kort innside`, `3D kort bakside` | Kortet som fulgte med. Det kan åpnes. Uten bilde av innsiden står teksten fra `Lapp` der |
+| `3D-modell` | GLB-, STL- eller OBJ-filer, for eksempel fra en skanneapp (uten Draco-komprimering, høyst 60 MB) |
+
+Bildene kan tas på skrå: dra fire hjørner på plass, så rettes siden opp, og målene regnes ut fra perspektivet
+(`js/straighten.js`). Visningen ligger i `js/view3d.js`. 3D-visningen er ikke med i HTML-eksporten, men filene er med i
+Obsidian-zipen og i backupen.
 
 ## Finn bilde
 

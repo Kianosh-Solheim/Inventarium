@@ -57,6 +57,7 @@
     scan: '<path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M7 9v6M10 9v6M13 9v6M16 9v6"/>',
     book: '<path d="M5 4h9a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h9"/>',
     chart: '<path d="M4 20h16M7 16v-5M12 16V7M17 16v-8"/>',
+    cube: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>',
     share: '<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.8 7.6-4.4M8.2 13.2l7.6 4.4"/>',
   };
   const icon = (name, size) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', 'i'); s.setAttribute('aria-hidden', 'true'); if (size) { s.style.width = size + 'px'; s.style.height = size + 'px'; } s.innerHTML = ICONS[name]; return s; };
@@ -579,6 +580,7 @@
       parts.length && it.value === null && gv !== null ? h('span', { class: 'soft', style: 'font-size:13px' }, 'Samlet verdi av ' + parts.length + (parts.length === 1 ? ' del' : ' deler')) : null,
       parts.length && it.value !== null && partSum ? h('span', { class: 'soft', style: 'font-size:13px' }, 'Prisen for hele samlingen. Delene er satt til ' + M.kr(partSum) + ' til sammen.') : null,
       it.parent ? h('a', { class: 'partof', href: itemHref(it.parent.path) }, h('span', { class: 'soft' }, 'Del av samlingen'), h('b', {}, it.parent.name), icon('next', 16)) : null));
+    const tb = threeButton(it); if (tb) d.append(tb);
     const lp = lappCard(it); if (lp) d.append(lp);
     const today = M.valueAt(it, S.settings.rates);
     const wd = M.warrantyDays(it);
@@ -797,6 +799,114 @@
       pages.innerHTML = '';
       pages.append(h('p', { style: 'color:#fff' }, 'Kunne ikke vise PDF-en her.'), h('button', { class: 'btn', onclick: () => S.store.openExternally(path) }, 'Åpne i annen app'));
     }
+  }
+
+  // ------------------------------------------------------------------ in 3D
+
+  /** What the 3D view shows of a thing or book, or null when there is nothing: a book always has something. */
+  function threeOf(it) {
+    const book = it.kind === 'book', sides = {};
+    for (const [k, f] of Object.entries(it.three.sides)) if (f.path && (it.how === 'gave' || !M.GIFT_SIDES.includes(k))) sides[k] = f.path;
+    const models = it.three.models.filter(m => m.path && M.MODEL_FILE.test(m.path));
+    const photo = (book ? it.images.filter(x => x.path) : pics(it))[0];
+    if (!Object.keys(sides).length && !models.length && !(book && photo)) return null;
+    return {
+      title: it.name, author: book ? it.authors.join(', ') : '', book, pages: Number(it.props.Sider) || null, giver: it.giver, lapp: it.lapp,
+      sides, load: k => S.store.readBlob(sides[k]), photo: photo ? () => S.store.readBlob(photo.path) : null,
+      models: models.map(m => ({ name: M.basename(m.path), load: () => S.store.readBlob(m.path) })),
+    };
+  }
+  function threeButton(it, cls) {
+    const t = threeOf(it);
+    if (!t) return null;
+    return h('button', { class: cls || 'btn small', type: 'button', style: cls ? null : 'align-self:flex-start', onclick: () => View3D.open(t) }, icon('cube', 16), t.sides.wrap ? 'Se gaven i 3D' : 'Vis i 3D');
+  }
+
+  /** Draft fields for the 3D view, from an item or a book. */
+  function threeDraft(it) {
+    const t = it ? it.three : { models: [], sides: {} };
+    return { models: t.models.map(m => ({ link: m.link, path: m.path })), sides: Object.fromEntries(Object.entries(t.sides).map(([k, f]) => [k, { link: f.link, path: f.path }])), threeOpen: false };
+  }
+  const SIDE_HINT = 'Dra de fire hjørnene til hjørnene på siden du vil ha med. Roter til bildet står riktig vei.';
+  /** The biggest 3D file: the phone holds the whole file in memory while it is saved and shown. */
+  const MODEL_MAX = 60 * 1024 * 1024;
+
+  /** The form's 3D part: a photo for each side, the wrapping and card of a gift, and 3D files. Folded in until used. */
+  function threeFields(D, book, rerender) {
+    const T = D.three, n = Object.keys(T.sides).length + T.models.length;
+    const choose = async (k, title, blob) => {
+      try { await Straighten.open(blob, title, SIDE_HINT, flat => { T.sides[k] = { blob: flat }; rerender(); }); }
+      catch (e) { toast(e.message || String(e)); }
+    };
+    const slot = (k, label, title) => {
+      const f = T.sides[k];
+      const im = h('img', { alt: title });
+      if (f && f.blob) im.src = f.url || (f.url = URL.createObjectURL(f.blob)); else if (f && f.path) setSrc(im, f.path);
+      return h('div', { class: 'side3' },
+        h('button', { type: 'button', class: f ? 'on' : null, 'aria-label': (f ? 'Bytt bilde: ' : 'Velg bilde: ') + title, onclick: () => pickSide(D, title, blob => choose(k, title, blob)) }, !f ? icon('plus') : f.blob || f.path ? im : h('span', { class: 'soft' }, 'Mangler')),
+        h('span', {}, label),
+        f ? h('button', { type: 'button', class: 'x', 'aria-label': 'Fjern bilde: ' + title, onclick: () => { delete T.sides[k]; rerender(); } }, '×') : null);
+    };
+    const row = (name, hint, ...slots) => h('div', { style: 'display:flex;flex-direction:column;gap:6px' }, fieldLabel(name), h('div', { class: 'sides3' }, slots), hint ? h('p', { class: 'hint' }, hint) : null);
+    const files = h('input', { type: 'file', accept: S.store.kind === 'android' ? '*/*' : '.glb,.stl,.obj', multiple: true, style: 'display:none', onchange: async e => {
+      for (const file of e.target.files) {
+        // some file pickers hand over a name without its ending; a GLB says what it is in its first four letters
+        let name = file.name;
+        if (!M.MODEL_FILE.test(name) && await file.slice(0, 4).text() === 'glTF') name += '.glb';
+        if (!M.MODEL_FILE.test(name)) toast(file.name + ' er ikke en GLB-, STL- eller OBJ-fil.');
+        else if (file.size > MODEL_MAX) toast(file.name + ' er for stor (over 60 MB).');
+        else T.models.push({ blob: file, name });
+      }
+      rerender();
+    } });
+    const list = h('div', { style: 'display:flex;flex-direction:column;gap:6px' }, fieldLabel('3D-filer'),
+      T.models.map((m, k) => h('div', { class: 'attach' }, h('span', { class: 'badge ' + (m.path || m.blob ? 'pdf' : 'warn') }, m.blob ? 'Ny' : m.path ? '3D' : 'Mangler'), h('span', { class: 'fn' }, m.blob ? m.name : m.link),
+        h('button', { type: 'button', class: 'btn small ghost', onclick: () => { T.models.splice(k, 1); rerender(); } }, 'Fjern'))),
+      files, h('div', {}, h('button', { type: 'button', class: 'btn small', onclick: () => files.click() }, icon('plus', 16), 'Legg til 3D-fil')),
+      h('p', { class: 'hint' }, 'GLB, STL eller OBJ, for eksempel fra en app som skanner ting i 3D.'));
+    return h('details', { class: 'box three', open: T.threeOpen, ontoggle: e => { T.threeOpen = e.target.open; } },
+      h('summary', {}, icon('cube', 18), h('b', {}, '3D-visning'), h('span', { class: 'hint' }, n ? n + (n === 1 ? ' bilde eller fil' : ' bilder og filer') : 'Valgfritt')),
+      h('div', { class: 'in' },
+        row(book ? 'Boken' : 'Tingen', book ? 'Uten bilde av forsiden brukes omslaget, og en rygg lages i samme farge.' : 'For esker og andre ting med rette sider.',
+          slot('front', 'Forside', 'Forsiden'), slot('spine', book ? 'Rygg' : 'Side', book ? 'Ryggen' : 'Siden'), slot('back', 'Bakside', 'Baksiden')),
+        D.how === 'gave' ? [
+          row('Innpakningen', 'Bare forsiden trengs. Papiret fortsetter rundt kantene av seg selv.', slot('wrap', 'Forside', 'Innpakningen forfra'), slot('wrapSide', 'Side', 'Siden av pakken'), slot('wrapBack', 'Bakside', 'Baksiden av pakken')),
+          row('Kortet', 'Innsiden tar du bilde av med kortet helt åpent.', slot('card', 'Forside', 'Forsiden av kortet'), slot('cardIn', 'Innside', 'Innsiden av kortet, helt åpent'), slot('cardBack', 'Bakside', 'Baksiden av kortet')),
+        ] : h('p', { class: 'hint' }, 'Er det en gave? Velg Gave over, så kan du også legge inn innpakningen og kortet.'),
+        list));
+  }
+
+  /** Where a side's photo comes from: one of the pictures already in the form, the camera or a file. */
+  function pickSide(D, title, use) {
+    const take = async get => { ov.remove(); try { use(await get()); } catch (e) { toast(e.message || String(e)); } };
+    const input = capture => h('input', { type: 'file', accept: 'image/*', capture: capture ? 'environment' : null, style: 'display:none', onchange: e => { const f = e.target.files[0]; if (f) take(async () => f); } });
+    const cam = input(true), file = input(false);
+    const mine = D.images.filter(im => im.blob || im.path || im.dataUrl);
+    const ov = h('div', { class: 'overlay pick3', role: 'dialog', 'aria-label': title },
+      h('div', { class: 'ob' }, h('span', {}, title), h('button', { class: 'btn small', type: 'button', onclick: () => ov.remove() }, 'Avbryt')),
+      h('div', { class: 'in' },
+        h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, cam, file, h('button', { type: 'button', class: 'btn', onclick: () => cam.click() }, icon('camera', 18), 'Ta bilde'), h('button', { type: 'button', class: 'btn', onclick: () => file.click() }, icon('photo', 18), 'Velg et bilde')),
+        mine.length ? h('p', {}, 'Eller bruk et av bildene som alt ligger her:') : null,
+        h('div', { class: 'grid' }, mine.map((im, k) => {
+          const x = h('img', { alt: '' });
+          if (im.dataUrl) x.src = im.dataUrl; else if (im.blob) x.src = im.url || (im.url = URL.createObjectURL(im.blob)); else setSrc(x, im.path);
+          return h('button', { type: 'button', 'aria-label': 'Bruk bilde ' + (k + 1), onclick: () => take(async () => im.blob || (im.dataUrl ? (await fetch(im.dataUrl)).blob() : S.store.readBlob(im.path))) }, x);
+        }))));
+    ov.addEventListener('keydown', e => { if (e.key === 'Escape') ov.remove(); });
+    document.body.append(ov);
+    ov.querySelector('.in button').focus();
+  }
+
+  /** Writes the new 3D pictures and files, and returns what the note links to. */
+  async function storeThree(D, name, isTaken, taken) {
+    const put = async (file, blob) => { const p = M.freePath(S.filesDir, file, isTaken); await S.store.writeBlob(p, blob); taken.add(p); return M.basename(p); };
+    const out = { models: [], sides: {} };
+    for (const [k, f] of Object.entries(D.three.sides)) {
+      if (M.GIFT_SIDES.includes(k) && D.how !== 'gave') continue;
+      out.sides[k] = f.blob ? await put(name + ' (' + M.SIDES[k] + ').jpg', f.blob) : f.path ? M.basename(f.path) : f.link;
+    }
+    for (const m of D.three.models) out.models.push(m.blob ? await put(M.safeName(m.name.replace(/\.[^.]+$/, '')) + '.' + M.ext(m.name), m.blob) : m.path ? M.basename(m.path) : m.link);
+    return out;
   }
 
   // ------------------------------------------------------------------ bought used, gifts, the note card
@@ -1055,7 +1165,7 @@
       warranty: it ? (it.warranty || '') : '',
       barcode: it ? it.barcode : (S.newBarcode || ''),
       serials: it ? it.serials.join(', ') : '', imeis: it ? it.imeis.join(', ') : '',
-      ...acqDraft(it),
+      ...acqDraft(it), three: threeDraft(it),
       lookupMsg: '', rcMsg: '', rc: null, rcSuggest: [], rcReading: null,
       error: null, saving: false,
     };
@@ -1204,6 +1314,7 @@
       f.append(rec);
       if (D.how === 'brukt') f.append(attachList(D.originals, h('span', { style: 'display:flex;justify-content:space-between;gap:8px;align-items:baseline' }, fieldLabel('Original kvittering'), h('span', { class: 'hint' }, 'Fra den som kjøpte den ny')), 'Legg til original kvittering', rerender));
       f.append(lappField(D));
+      f.append(threeFields(D, false, rerender));
 
       f.append(historyEditor(D, rerender));
       f.append(h('label', { class: 'f' }, 'Notater', h('textarea', { class: 'input', rows: 5, placeholder: 'Serienummer, garanti, tilstand …', oninput: e => { D.body = e.target.value; } }, D.body)));
@@ -1250,10 +1361,11 @@
           if (home === M.dirname(it.path)) path = await S.store.rename(it.path, name + '.md');
           else { path = want; moved = true; }
         }
-        const acq = await acqForm(D, isTaken, taken);
+        const acq = await acqForm(D, isTaken, taken), three = await storeThree(D, name, isTaken, taken);
+        if (!images.length && three.sides.front) images.push(three.sides.front);   // the straightened front serves as the picture too
         const warranty = D.warranty || M.autoWarranty({ date: D.date, how: D.how, category: D.category }, longCats()) || null;
         const text = M.noteText(it, { places: D.places, images, value, date: D.date || null, receipts, body: M.joinHistory(D.body, D.history), category: D.category, warranty, barcode: D.barcode, carry: D.carry, home: D.carry ? D.home : '', collection: col ? col.name : '',
-          serials: M.splitCodes(D.serials), imeis: M.splitCodes(D.imeis).map(x => /^[\d ]+$/.test(x) ? x.replace(/ /g, '') : x), ...acq });
+          serials: M.splitCodes(D.serials), imeis: M.splitCodes(D.imeis).map(x => /^[\d ]+$/.test(x) ? x.replace(/ /g, '') : x), ...acq, three });
         if (warranty && S.store.askNotifications) S.store.askNotifications();
         S.newBarcode = null;
         await S.store.writeText(path, text);
@@ -2379,7 +2491,7 @@
       book,
       h('div', { class: 'sp-bar' },
         many ? h('button', { class: 'sp-nav', 'aria-label': 'Forrige bok', onclick: () => toBook(-1) }, icon('back', 20)) : null,
-        edit,
+        edit, threeButton(b, 'sp-edit'),
         many ? h('button', { class: 'sp-nav', 'aria-label': 'Neste bok', onclick: () => toBook(1) }, h('span', { style: 'display:inline-flex;transform:scaleX(-1)' }, icon('back', 20))) : null));
     ov.paginate = paginate;
     return ov;
@@ -2398,6 +2510,7 @@
       h('div', { style: 'display:flex;flex-direction:column;gap:6px;min-width:0' }, h('h2', { class: 'name' }, b.name),
         b.authors.length ? h('div', { style: 'font:500 18px var(--serif);color:var(--ink2)' }, b.authors.join(', ')) : null,
         b.how ? h('div', {}, howBadge(b)) : null,
+        threeButton(b),
         h('label', { class: 'readtoggle' }, h('input', { type: 'checkbox', checked: b.read, onchange: async e => { e.target.nextSibling.textContent = e.target.checked ? 'Lest' : 'Ikke lest'; await saveBookQuick(b, { read: e.target.checked, readDate: e.target.checked ? (b.readDate || new Date().toISOString().slice(0, 10)) : '' }); } }), b.read ? 'Lest' + (b.readDate ? ' ' + M.dateShort(b.readDate) : '') : 'Ikke lest'))));
     d.append(h('dl', { class: 'facts box' },
       h('dt', {}, 'Utgitt'), h('dd', { style: b.year ? null : 'color:var(--soft)' }, b.year || 'Ikke oppgitt'),
@@ -2449,7 +2562,7 @@
         key, title: b ? b.name : '', authors: b ? b.authors.join(', ') : '', year: b ? b.year : '', isbn: b ? b.isbn : (S.newIsbn || ''),
         read: b ? b.read : false, readDate: b ? (b.readDate || '') : '', collection: b ? (b.collection || '') : (collectionArg && S.byPath.has(collectionArg) ? collectionArg : ''),
         images: b ? b.images.map(i => ({ link: i.link, path: i.path })) : [], value: b && b.value !== null ? String(b.value).replace('.', ',') : '', date: b ? (b.date || '') : '',
-        receipts: b ? b.receipts.map(r => ({ link: r.link, path: r.path })) : [], ...acqDraft(b),
+        receipts: b ? b.receipts.map(r => ({ link: r.link, path: r.path })) : [], ...acqDraft(b), three: threeDraft(b),
         body: b ? b.notes : '', history: b ? b.history.map(e => Object.assign({}, e)) : [], msg: '', error: null, saving: false,
       };
       S.newIsbn = null;
@@ -2529,6 +2642,7 @@
       if (!D.collection) f.append(attachList(D.receipts, fieldLabel(D.how === 'brukt' ? 'Kvittering for kjøpet (Finn, Vipps, bankutskrift)' : 'Kvittering'), 'Legg til kvittering', rerender));
       if (D.how === 'brukt') f.append(attachList(D.originals, h('span', { style: 'display:flex;justify-content:space-between;gap:8px;align-items:baseline' }, fieldLabel('Original kvittering'), h('span', { class: 'hint' }, 'Fra den som kjøpte den ny')), 'Legg til original kvittering', rerender));
       f.append(lappField(D));
+      f.append(threeFields(D, true, rerender));
       f.append(historyEditor(D, rerender));
       f.append(h('label', { class: 'f' }, 'Notater', h('textarea', { class: 'input', rows: 4, placeholder: 'Utgave, tilstand, tanker om boken …', oninput: e => { D.body = e.target.value; } }, D.body)));
       if (D.error) f.append(h('p', { class: 'err', role: 'alert' }, D.error));
@@ -2563,9 +2677,11 @@
           await S.store.writeBlob(p, blob); taken.add(p); images.push(M.basename(p));
         }
         const want = M.bookPath(S.booksDir, title, col ? col.name : null);
+        const three = await storeThree(D, title, isTaken, taken);
+        if (!images.length && three.sides.front) images.push(three.sides.front);   // the straightened front serves as the cover too
         const text = M.bookText(b, { authors: D.authors.split(',').map(x => x.trim()).filter(Boolean), year: D.year, isbn: D.isbn ? (M.isbn13(D.isbn) || D.isbn) : '',
           read: D.read, readDate: D.readDate, collection: col ? col.name : '', images, value, date: col ? '' : D.date, places: b ? b.places : [], body: M.joinHistory(D.body, D.history),
-          receipts: col ? (b ? b.receipts.map(r => r.path ? M.basename(r.path) : r.link) : []) : await storeFiles(D.receipts, isTaken, taken), ...await acqForm(D, isTaken, taken) });
+          receipts: col ? (b ? b.receipts.map(r => r.path ? M.basename(r.path) : r.link) : []) : await storeFiles(D.receipts, isTaken, taken), ...await acqForm(D, isTaken, taken), three });
         let path = b ? b.path : null;
         if (!b) path = isTaken(want) ? M.freePath(M.dirname(want), title + '.md', isTaken) : want;
         else if (want !== b.path) {
