@@ -415,3 +415,60 @@ test('a gift bag and a ribbon are written on a wrapped gift only, and read back'
   assert.deepEqual([M.bowColours('Rød, hvit og grønn'), M.bowColours('Rød'), M.bowColours('')], [[M.BOWS['Rød'], M.BOWS['Hvit'], M.BOWS['Grønn']], [M.BOWS['Rød']], null]);
   assert.deepEqual([M.bowColour('rød'), M.bowColour('#123abc'), M.bowColour('url(x)'), M.bowColour('')], [M.BOWS['Rød'], '#123abc', null, null]);
 });
+
+// ------------------------------------------------------------------ gifts: occasion, year, who from
+
+const gift = (name, props) => M.item('I/' + name + '.md', '---\nAnskaffet som: Gave\n' + props + 'tags:\n  - Inventarium\n---\n', null);
+
+test('an occasion is read whatever way it is written, with or without a year', () => {
+  assert.deepEqual(M.parseOccasion('julen 2026'), { occasion: 'Jul', occasionYear: 2026 });
+  assert.deepEqual(M.parseOccasion('Christmas'), { occasion: 'Jul', occasionYear: null });
+  assert.deepEqual(M.parseOccasion('bursdag (2025)'), { occasion: 'Bursdag', occasionYear: 2025 });
+  assert.deepEqual(M.parseOccasion('juli-fest'), { occasion: 'Juli-fest', occasionYear: null });
+  assert.deepEqual(M.parseOccasion(2026), { occasion: '', occasionYear: 2026 });
+  assert.deepEqual(M.parseOccasion(null), { occasion: '', occasionYear: null });
+  assert.equal(M.occasionText('jul', 2026), 'Jul 2026');
+  assert.equal(M.occasionText('', 2026), '');
+});
+
+test('the year of a gift comes from the occasion, else the date, and January belongs to last Christmas', () => {
+  assert.equal(M.giftYear(gift('A', 'Anledning: Jul 2024\nAnskaffelse: 2026-01-03\n')), 2024);
+  assert.equal(M.giftYear(gift('A', 'Anledning: Jul\nAnskaffelse: 2026-01-03\n')), 2025);
+  assert.equal(M.giftYear(gift('A', 'Anledning: Bursdag\nAnskaffelse: 2026-01-03\n')), 2026);
+  assert.equal(M.giftYear(gift('A', 'Anledning: Jul\n')), null);
+});
+
+test('a gift from several people is found under each, and the choices count what they give', () => {
+  const list = [gift('A', 'Gave fra: Filip, Emilie og Teddy\nAnledning: Jul 2026\n'), gift('B', 'Gave fra: Mamma og Pappa\nAnledning: Jul 2025\n'), gift('C', 'Gave fra: mamma\nAnledning: Bursdag 2026\n'), gift('D', '')];
+  assert.deepEqual(M.givers(list[0]), ['Filip', 'Emilie', 'Teddy']);
+  assert.deepEqual(M.givers({ giver: 'Georg' }), ['Georg']);
+  const names = f => list.filter(i => M.giftFits(i, f)).map(i => i.name).join('');
+  assert.equal(names({}), 'ABCD');
+  assert.equal(names({ giver: 'Mamma' }), 'BC');
+  assert.equal(names({ occasion: 'Jul', year: 2026 }), 'A');
+  assert.equal(names({ occasion: M.NONE }), 'D');
+  const c = M.giftChoices(list, { giver: 'Mamma' });
+  assert.deepEqual(c.occasion.map(x => [x.value, x.count]), [['Bursdag', 1], ['Jul', 1]]);
+  assert.deepEqual(c.year.map(x => x.value), [2026, 2025]);
+  assert.deepEqual(c.giver.find(x => x.value === 'Mamma'), { value: 'Mamma', count: 2 });
+  assert.equal(c.giver[c.giver.length - 1].value, M.NONE);
+  assert.deepEqual(M.giftEvents(list).map(e => [e.occasion, e.year, e.gifts.length]), [['Bursdag', 2026, 1], ['Jul', 2026, 1], ['Jul', 2025, 1]]);
+});
+
+test('the occasion is guessed from the card or a Christmas date, never over one that is there', () => {
+  assert.equal(M.guessOccasion(gift('A', 'Lapp: "Til deg\\nGod jul!"\n')), 'Jul');
+  assert.equal(M.guessOccasion(gift('A', 'Lapp: Gratulerer med dagen\n')), 'Bursdag');
+  assert.equal(M.guessOccasion(gift('A', 'Anskaffelse: 2025-12-24\n')), 'Jul');
+  assert.equal(M.guessOccasion(gift('A', 'Lapp: God jul\nAnledning: Bursdag\n')), '');
+  assert.equal(M.guessOccasion(gift('A', 'Lapp: Klem\n')), '');
+});
+
+test('the occasion is written on a gift only, and left alone by forms without it', () => {
+  const form = { places: [], images: [], value: null, date: null, receipts: [], body: '', newPrice: null, seller: '', originals: [], giver: 'Mormor', lapp: '' };
+  const text = M.noteText(null, Object.assign({ how: 'gave', occasion: 'jul', occasionYear: 2026 }, form));
+  assert.match(text, /Anledning: Jul 2026\n/);
+  const it = M.item('I/A.md', text, null);
+  assert.match(M.noteText(it, Object.assign({ how: 'gave' }, form)), /Anledning: Jul 2026\n/);
+  assert.doesNotMatch(M.noteText(it, Object.assign({ how: '', occasion: 'jul' }, form)), /Anledning/);
+  assert.ok(M.matches(it, 'jul 2026'));
+});

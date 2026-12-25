@@ -205,6 +205,7 @@ ${!C && M.byPlace(counts, rates).length > 1 ? `<table style="max-width:120mm;mar
         ...(i.how && i.newPrice !== null && i.newPrice !== undefined ? [['Nypris', M.kr(i.newPrice, { decimals: true })]] : []),
         ...(i.how === 'brukt' && i.seller ? [['Kjøpt fra', i.seller]] : []),
         ...(i.how === 'gave' && i.giver ? [['Gave fra', i.giver]] : []),
+        ...(i.how === 'gave' && i.occasion ? [['Anledning', M.occasionText(i.occasion, M.giftYear(i))]] : []),
         ['Anslått verdi i dag', i.value === null ? '–' : M.kr(M.valueAt(i, rates), { decimals: true }) + (i.date ? '' : ' (uten dato, ingen verdifall)')],
         ['Anskaffet', i.date ? M.dateLong(i.date) : 'Ikke oppgitt'],
         ['Kategori', i.category || '–'],

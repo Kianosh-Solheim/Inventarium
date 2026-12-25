@@ -69,6 +69,7 @@ class Assistant(
     Field("new_price", T.NUMBER, "Nypris (kr)", "", "What it cost new, for something used or a gift"),
     Field("seller", T.LINE, "Kjøpt fra", "", "Who a used thing was bought from"),
     Field("gift_from", T.LINE, "Gave fra", "", "Who gave the gift"),
+    Field("occasion", T.LINE, "Anledning", "", "What a gift was for: Jul, Bursdag or another occasion in Norwegian. Add the year (Jul 2026) only when \"acquired\" does not tell it"),
     Field("card", T.TEXT, "Lapp", "", "Text on the gift card, or a short personal note shown on the thing"),
     Field("lent_to", T.LINE, "Utlånt til", "item", "Who has borrowed it; null when it is back"),
     Field("lent_date", T.DATE, "Utlånt dato", "item", "When it was lent out"),
@@ -361,6 +362,7 @@ class Assistant(
     fun sets(k: String) = clean.str(k).isNotEmpty()
     val how = after("how").ifEmpty { "new" }
     if (sets("seller") && how != "used") throw BadRequest("\"seller\" is only for something bought used: set \"how\" to used as well.")
+    if (sets("occasion") && how != "gift") throw BadRequest("\"occasion\" is only for a gift: set \"how\" to gift as well.")
     if (sets("gift_from") && how != "gift") throw BadRequest("\"gift_from\" is only for a gift: set \"how\" to gift as well.")
     if (sets("new_price") && how == "new") throw BadRequest("\"new_price\" is only for something used or a gift. Use \"value\" for what a new thing cost.")
     if ((sets("lent_date") || sets("lent_due")) && after("lent_to").isEmpty()) throw BadRequest("\"lent_to\" is missing: who has borrowed it?")

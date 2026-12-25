@@ -17,7 +17,7 @@
     settings: { name: 'Inventarium', owner: 'Kianosh F. Solheim', logo: null, rates: {}, warnDays: 60, lookup: true }, itemsDir: 'Inventarium', filesDir: 'Filer',
     view: localStorage.getItem('inv.view') || 'list', sort: localStorage.getItem('inv.sort') || 'value-desc',
     suggestions: [], assistantKeys: null, newKey: null,
-    place: null, q: '', onlyMissing: false, loading: false, error: null, draft: null,
+    place: null, gift: {}, giftBook: false, q: '', onlyMissing: false, loading: false, error: null, draft: null,
   };
   const wide = window.matchMedia('(min-width: 1000px)');
 
@@ -98,9 +98,10 @@
   /** The value shown for an item: a collection is worth its own price, or what its parts add up to. */
   function shownValue(it) { return it.parts ? M.groupValue(it, it.parts) : it.value; }
   /** In the list: shown together, a collection carries its parts' value; shown one by one, only its own price. */
-  function listValue(it) { return S.colMode === 'samlet' ? shownValue(it) : it.value; }
+  function listValue(it) { return S.place === GIFTS || S.colMode === 'samlet' ? shownValue(it) : it.value; }
   /** The sum under a list. Shown together, a collection carries its parts; shown one by one, nothing counts twice. */
   function listTotal(list) {
+    if (S.place === GIFTS) { const on = new Set(list.map(i => i.path)); return list.reduce((s, i) => s + (i.collection && on.has(i.collection) ? 0 : shownValue(i) || 0), 0); }
     return list.some(i => i.parent) ? M.total(M.counted(list, [], S.items)) : list.reduce((s, i) => s + (listValue(i) || 0), 0);
   }
   function subline(i) {
@@ -257,11 +258,13 @@
     /** The Android back button: true when the page went back itself. */
     back() {
       const r = route();
-      if (document.querySelector('.overlay')) { document.querySelector('.overlay').remove(); return true; }
+      const ov = [...document.querySelectorAll('.overlay')].pop();
+      if (ov) { ov.remove(); return true; }
       if (S.spreadNav && document.querySelector('.spread-ov')) { closeSpread(); return true; }
       if (r.kind === 'home') return false;
       if (r.kind === 'e') go('i', r.arg);
       else if (r.kind === 'be') go('b', r.arg);
+      else if ((r.kind === 'b' || r.kind === 'nybok') && S.giftBook) go('');
       else if (r.kind === 'b' || r.kind === 'nybok' || r.kind === 'importer') go('boker');
       else go('');
       return true;
@@ -334,6 +337,8 @@
     const main = h('div', { class: 'main' });
     const panel = h('aside', { class: 'panel', 'aria-label': 'Valgt eiendel' });
     const it = S.byPath.get(r.arg);
+    // A book opened from the gifts goes back to them.
+    if (S.place !== GIFTS || !['home', 'b', 'be', 'nybok'].includes(r.kind)) S.giftBook = false;
 
     if (r.kind === 'eksport') { main.classList.add('full'); main.append(exportPage()); }
     else if (r.kind === 'innstillinger') { main.classList.add('full'); main.append(settingsPage()); }
@@ -345,7 +350,7 @@
     else if (['boker', 'b', 'be', 'nybok'].includes(r.kind)) {
       const b = S.bookByPath.get(r.arg);
       const detail = r.kind === 'b' && b ? bookView(b, isWide) : (r.kind === 'be' && b) ? bookEdit(b, isWide) : r.kind === 'nybok' ? bookEdit(null, isWide, r.arg) : null;
-      if (isWide) { main.append(booksPage(r)); if (detail) panel.append(h('div', { class: 'pbox' }, detail)); }
+      if (isWide) { main.append(S.giftBook ? overview(r) : booksPage(r)); if (detail) panel.append(h('div', { class: 'pbox' }, detail)); }
       else main.append(detail || booksPage(r));
     }
     else if (isWide) {
@@ -421,8 +426,13 @@
 
   /** The filter for things you often carry with you, beside the places in the sidebar and the chips. */
   const CARRY = '\u0001med-meg';
-  const inPlace = (i, p) => !p || (p === CARRY ? !!i.carry : i.places.includes(p));
-  const placeLabel = p => p === CARRY ? 'Følger med meg' : p;
+  /** The filter for gifts, things and books alike, which can be narrowed by occasion, year and who gave them. */
+  const GIFTS = '\u0001gaver';
+  const inPlace = (i, p) => !p || (p === CARRY ? !!i.carry : p === GIFTS ? M.isGift(i) : i.places.includes(p));
+  const placeLabel = p => p === CARRY ? 'Følger med meg' : p === GIFTS ? 'Gaver' : p;
+  /** The chosen place when it is a real one, not one of the two filters above. */
+  const realPlace = () => S.place && S.place !== CARRY && S.place !== GIFTS ? S.place : null;
+  const allGifts = () => S.items.concat(S.books).filter(M.isGift);
 
   function side(r) {
     const pl = M.places(S.items);
@@ -431,6 +441,8 @@
     for (const p of pl) nav.append(h('button', { 'aria-current': S.place === p.name ? 'true' : null, onclick: () => { S.place = p.name; if (['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering', 'mangler', 'forslag', 'importer'].includes(r.kind)) go(''); else render(); } }, h('span', {}, p.name), h('span', { class: 'n' }, M.kr(p.value))));
     const carried = S.items.filter(i => i.carry);
     if (carried.length) nav.append(h('button', { 'aria-current': S.place === CARRY ? 'true' : null, onclick: () => { S.place = CARRY; if (['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering', 'mangler', 'forslag', 'importer'].includes(r.kind)) go(''); else render(); } }, h('span', {}, 'Følger med meg'), h('span', { class: 'n' }, M.kr(M.total(carried)))));
+    const gifts = allGifts().length;
+    if (gifts) nav.append(h('button', { 'aria-current': S.place === GIFTS && (S.giftBook || ['home', 'i', 'e', 'ny'].includes(r.kind)) ? 'true' : null, onclick: () => { S.place = GIFTS; S.gift = {}; if (r.kind !== 'home') go(''); else render(); } }, h('span', {}, 'Gaver'), h('span', { class: 'n' }, String(gifts))));
     return h('aside', { class: 'side' },
       h('div', { style: 'display:flex;flex-direction:column;gap:12px' }, h('div', { class: 'brand' }, crest(48), h('div', { style: 'min-width:0' }, ownerLine(), h('h1', {}, S.settings.name || 'Inventarium'))),
         h('div', {}, h('div', { class: 'soft', style: 'font-size:13px' }, 'Samlet verdi, ' + S.items.length + ' eiendeler'), h('div', { class: 'big' }, M.kr(M.total(M.counted(S.items, S.books)))),
@@ -440,7 +452,7 @@
       h('div', {}, h('h2', { class: 'sec', style: 'margin:0 0 6px 2px' }, 'Plasseringer'), nav),
       h('nav', { class: 'tools', 'aria-label': 'Verktøy' },
         h('a', { href: '#/', 'aria-current': r.kind === 'home' || r.kind === 'i' || r.kind === 'e' ? 'page' : null }, 'Eiendeler'),
-        h('a', { href: '#/boker', 'aria-current': ['boker', 'b', 'be', 'nybok', 'importer'].includes(r.kind) ? 'page' : null }, 'Bøker', h('span', { class: 'soft', style: 'margin-left:6px' }, String(S.books.length))),
+        h('a', { href: '#/boker', 'aria-current': ['boker', 'b', 'be', 'nybok', 'importer'].includes(r.kind) && !S.giftBook ? 'page' : null }, 'Bøker', h('span', { class: 'soft', style: 'margin-left:6px' }, String(S.books.length))),
         h('a', { href: '#/statistikk', 'aria-current': r.kind === 'statistikk' ? 'page' : null }, 'Statistikk'),
         h('a', { href: '#/mangler', 'aria-current': r.kind === 'mangler' ? 'page' : null }, 'Mangler noe', h('span', { class: 'soft', style: 'margin-left:6px' }, String(lacking().length))),
         S.suggestions.length || r.kind === 'forslag' ? h('a', { href: '#/forslag', 'aria-current': r.kind === 'forslag' ? 'page' : null }, 'Forslag', h('span', { class: 'soft', style: 'margin-left:6px' }, String(S.suggestions.length))) : null,
@@ -450,6 +462,8 @@
   }
 
   function shown() {
+    if (S.place === GIFTS) return allGifts().filter(i => M.giftFits(i, S.gift) && (i.kind === 'book' ? M.bookMatches : M.matches)(i, S.q))
+      .sort(S.sort.startsWith('value-') ? byListValue(S.sort === 'value-asc') : (M.SORTS[S.sort] || M.SORTS['value-desc']));
     const soon = S.onlyWarranty ? new Set(M.warrantySoon(S.items, S.settings.warnDays || 60).map(x => x.item)) : null;
     const how = S.how === undefined || S.how === null ? null : S.how;
     return S.items.filter(i => (S.colMode !== 'samlet' || S.q || !i.parent) && inPlace(i, S.place) && M.matches(i, S.q) && (!S.onlyMissing || missingReceipt(i)) && (!soon || soon.has(i)) && (!S.onlyLent || i.lentTo) && (how === null || i.how === how))
@@ -466,7 +480,7 @@
 
     frag.append(h('header', { class: 'head' },
       h('div', { class: 'brand' }, crest(), h('div', { class: 'brandtext' }, ownerLine(), h('h1', {}, S.settings.name || 'Inventarium'))),
-      h('div', { class: 'total' }, h('div', { style: 'min-width:0' }, h('div', { class: 'soft', style: 'font-size:13px' }, S.place === CARRY ? 'Verdi av det du ofte har med deg' : S.place ? 'Verdi i ' + S.place : 'Samlet verdi, ' + S.items.length + ' eiendeler'), h('div', { class: 'big' }, M.kr(M.total(M.counted(S.items, S.books).filter(i => inPlace(i, S.place)))))),
+      h('div', { class: 'total' }, h('div', { style: 'min-width:0' }, h('div', { class: 'soft', style: 'font-size:13px' }, S.place === CARRY ? 'Verdi av det du ofte har med deg' : S.place === GIFTS ? 'Verdi av gavene' : S.place ? 'Verdi i ' + S.place : 'Samlet verdi, ' + S.items.length + ' eiendeler'), h('div', { class: 'big' }, M.kr(S.place === GIFTS ? listTotal(allGifts()) : M.total(M.counted(S.items, S.books).filter(i => inPlace(i, S.place)))))),
 ),
       h('div', { class: 'actions' },
         h('a', { class: 'btn small primary', href: '#/ny' }, icon('plus', 16), 'Ny'),
@@ -479,7 +493,9 @@
     const chips = h('div', { class: 'chips' },
       h('button', { class: 'chip', 'aria-pressed': String(!S.place), onclick: () => { S.place = null; render(); } }, 'Alle ' + S.items.length),
       pl.map(p => h('button', { class: 'chip', 'aria-pressed': String(S.place === p.name), onclick: () => { S.place = p.name; render(); } }, p.name + ' ' + p.count)),
-      S.items.some(i => i.carry) ? h('button', { class: 'chip', 'aria-pressed': String(S.place === CARRY), onclick: () => { S.place = CARRY; render(); } }, 'Følger med meg ' + S.items.filter(i => i.carry).length) : null);
+      S.items.some(i => i.carry) ? h('button', { class: 'chip', 'aria-pressed': String(S.place === CARRY), onclick: () => { S.place = CARRY; render(); } }, 'Følger med meg ' + S.items.filter(i => i.carry).length) : null,
+      allGifts().length ? h('button', { class: 'chip', 'aria-pressed': String(S.place === GIFTS), onclick: () => { S.place = S.place === GIFTS ? null : GIFTS; S.gift = {}; render(); } }, 'Gaver ' + allGifts().length) : null);
+    const gifts = S.place === GIFTS;
     const viewToggle = wide.matches
       ? h('div', { class: 'seg', role: 'group', 'aria-label': 'Visning' },
         h('button', { 'aria-pressed': String(S.view === 'list'), onclick: () => setView('list') }, 'Tabell'),
@@ -487,16 +503,23 @@
       : h('button', { class: 'iconbtn bare', 'aria-label': S.view === 'list' ? 'Bytt til kortvisning' : 'Bytt til listevisning', onclick: () => setView(S.view === 'list' ? 'cards' : 'list') }, icon(S.view === 'list' ? 'grid' : 'list'));
     frag.append(h('div', { class: 'filters' }, wide.matches ? search : chips, viewToggle));
     if (!wide.matches) frag.append(h('div', { style: 'padding:0 20px 8px' }, search));
+    if (gifts) frag.append(giftFilter());
     const sortSel = h('select', { 'aria-label': 'Sortering', onchange: e => { S.sort = e.target.value; localStorage.setItem('inv.sort', S.sort); refreshList(); } },
       Object.entries(M.SORT_NAMES).map(([k, v]) => h('option', { value: k, selected: k === S.sort }, v)));
-    const colSeg = S.partsOf.size ? h('div', { class: 'seg', role: 'group', 'aria-label': 'Samlinger' },
+    const colSeg = S.partsOf.size && !gifts ? h('div', { class: 'seg', role: 'group', 'aria-label': 'Samlinger' },
       h('button', { 'aria-pressed': String(S.colMode === 'samlet'), title: 'En samling vises som én ting, med samlet verdi', onclick: () => setColMode('samlet') }, 'Samlet'),
       h('button', { 'aria-pressed': String(S.colMode !== 'samlet'), title: 'Hver del av en samling vises for seg', onclick: () => setColMode('hver') }, 'Hver for seg')) : null;
     // Kjøpt ny / brukt / gave: offered once anything is marked.
-    const howSel = S.items.some(i => i.how) || S.how !== null && S.how !== undefined ? h('select', { 'aria-label': 'Anskaffet som', onchange: e => { S.how = e.target.value === 'alle' ? null : e.target.value; refreshList(); } },
+    const howSel = gifts ? null : S.items.some(i => i.how) || S.how !== null && S.how !== undefined ? h('select', { 'aria-label': 'Anskaffet som', onchange: e => { S.how = e.target.value === 'alle' ? null : e.target.value; refreshList(); } },
       h('option', { value: 'alle', selected: S.how === null || S.how === undefined }, 'Alle måter'),
       ['', 'brukt', 'gave'].map(k => h('option', { value: k, selected: S.how === k }, M.HOW_NAMES[k] + ' (' + S.items.filter(i => i.how === k).length + ')'))) : null;
     frag.append(h('div', { class: 'subbar' }, h('span', { id: 'count' }, countText(list)), h('span', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end' }, colSeg, howSel, sortSel)));
+    if (gifts) {
+      const guess = giftGuesses(); if (guess) frag.append(guess);
+      else if (S.gift.occasion === M.NONE && list.length) frag.append(giftSetter(list));
+      const holder = h('div', { id: 'listholder' }); holder.append(listBody(list, r)); frag.append(holder);
+      return frag;
+    }
     if (S.suggestions.length) frag.append(h('p', { class: 'notice' }, suggestionCount() + ' fra KI-assistenter venter på deg. ', h('a', { href: '#/forslag' }, 'Se gjennom')));
     const miss = S.items.filter(missingReceipt).length;
     if (miss) frag.append(h('p', { class: 'notice' }, miss + (miss === 1 ? ' eiendel lenker' : ' eiendeler lenker') + ' til en kvittering som ikke finnes i hvelvet. ',
@@ -520,7 +543,85 @@
     return frag;
   }
 
+  /** The rows under «Gaver»: occasion, year and who from. A chosen one is let go by pressing it again. */
+  function giftFilter() {
+    const c = M.giftChoices(allGifts(), S.gift);
+    const names = { occasion: ['Anledning', 'Alle gaver', 'Uten anledning'], year: ['År', 'Alle år', 'Uten år'], giver: ['Fra', 'Alle', 'Ukjent'] };
+    const row = kind => {
+      const list = c[kind], [title, all, none] = names[kind];
+      if (!list.some(x => x.value !== M.NONE)) return null;
+      const pick = v => { S.gift = Object.assign({}, S.gift, { [kind]: v }); render(); };
+      return h('div', { class: 'gf-row', role: 'group', 'aria-label': title }, h('span', { class: 'gf-t' }, title),
+        h('div', { class: 'gf-chips' }, h('button', { class: 'chip', 'aria-pressed': String(!S.gift[kind]), onclick: () => pick(null) }, all),
+          list.map(x => { const on = S.gift[kind] === x.value; return h('button', { class: 'chip', 'aria-pressed': String(on), onclick: () => pick(on ? null : x.value) }, x.value === M.NONE ? none : String(x.value), h('span', { class: 'gf-n' }, String(x.count))); })));
+    };
+    const some = allGifts().some(i => M.giftFits(i, S.gift)), rows = [row('occasion'), row('year'), row('giver')];
+    // on the phone the rows scroll sideways: the chosen one is brought into view
+    requestAnimationFrame(() => { for (const r of rows) if (r) { const box = r.lastChild, on = box.querySelector('[aria-pressed=true]'); if (on) box.scrollLeft = on.offsetLeft - box.offsetLeft - 40; } });
+    return h('div', { class: 'giftfilter' }, rows,
+      window.Gifts3D && some ? h('button', { class: 'btn small gf-3d', type: 'button', onclick: openGiftScene }, icon('cube', 16), S.gift.occasion === 'Jul' ? 'Se gavene under juletreet' : S.gift.occasion === 'Bursdag' ? 'Se gavene ved bursdagskaken' : 'Se gavene i 3D') : null);
+  }
+
+  /** The gifts in the filter, laid out in 3D: under the tree for Christmas, beside the cake for a birthday. */
+  function openGiftScene() {
+    const list = allGifts().filter(i => M.giftFits(i, S.gift)), rest = list.filter(i => !i.occasion);
+    const events = M.giftEvents(list);
+    if (rest.length) events.push({ occasion: '', year: null, gifts: rest });
+    const from = S.gift.giver && S.gift.giver !== M.NONE ? ', fra ' + S.gift.giver : '';
+    Gifts3D.open(events.map(e => ({
+      kind: e.occasion === 'Jul' ? 'jul' : e.occasion === 'Bursdag' ? 'bursdag' : 'annet',
+      name: (e.occasion ? e.occasion + (e.year ? ' ' + e.year : ', uten år') : 'Uten anledning') + from,
+      gifts: e.gifts.map(i => ({ title: i.name, giver: i.giver, book: i.kind === 'book', three: threeOf(i), go: () => openThing(i) })),
+    })));
+  }
+
+  /** Opens a thing or a book from the gifts. */
+  function openThing(i) { if (i.kind === 'book') { S.giftBook = S.place === GIFTS; location.hash = bookHref(i.path); } else go('i', i.path); }
+  const thingHref = i => i.kind === 'book' ? bookHref(i.path) : itemHref(i.path);
+
+  /** With «Uten anledning» chosen: one occasion for all the gifts in the list. */
+  function giftSetter(list) {
+    const name = h('input', { class: 'input', list: 'occlist2', placeholder: 'Jul, bursdag …', 'aria-label': 'Anledning' }), year = h('input', { class: 'input num', inputmode: 'numeric', maxlength: '4', placeholder: 'År', 'aria-label': 'År' });
+    const btn = h('button', { class: 'btn small primary', type: 'button', onclick: () => {
+      const y = year.value.trim();
+      if (!name.value.trim()) return toast('Skriv en anledning først.');
+      if (y && !/^(19|20)\d{2}$/.test(y)) return toast('Året må ha fire siffer.');
+      setOccasion(list, M.parseOccasion(name.value).occasion, () => Number(y) || M.parseOccasion(name.value).occasionYear, btn);
+    } }, 'Sett');
+    return h('div', { class: 'box giftguess' }, h('div', { class: 'gg' }, h('span', {}, list.length === 1 ? 'Sett anledning på gaven i listen:' : 'Sett samme anledning på alle ' + list.length + ' i listen:'),
+      h('div', { class: 'gg-acts' }, name, h('datalist', { id: 'occlist2' }, M.OCCASIONS.map(o => h('option', { value: o }))), year, btn)));
+  }
+  /** Writes the occasion into each gift's note, and nothing else. yearOf(gift): the year to write with it, or null. */
+  async function setOccasion(list, name, yearOf, btn) {
+    btn.disabled = true; btn.textContent = 'Lagrer …';
+    try {
+      for (const i of list) await S.store.writeText(i.path, FM.stringify(i.doc, { [M.K.occasion]: M.occasionText(name, yearOf(i)) }, i.body));
+      if (S.gift.occasion === M.NONE) S.gift = Object.assign({}, S.gift, { occasion: name, year: null });
+      await load(); render(); toast(name + ' satt på ' + list.length + (list.length === 1 ? ' gave' : ' gaver'));
+    } catch (e) { btn.disabled = false; btn.textContent = 'Prøv igjen'; toast(e.message || String(e)); }
+  }
+
+  /** Gifts without an occasion whose card or date gives it away: offered to be filled in together. */
+  function giftGuesses() {
+    const by = new Map();
+    for (const i of allGifts()) { const g = M.guessOccasion(i); if (g) { if (!by.has(g)) by.set(g, []); by.get(g).push(i); } }
+    if (!by.size) return null;
+    const now = new Date(), box = h('div', { class: 'box giftguess' });
+    for (const [name, list] of by) {
+      const undated = list.filter(i => !M.giftYear(i)).length;
+      const last = name === 'Jul' && now.getMonth() < 11 ? now.getFullYear() - 1 : now.getFullYear();
+      const year = undated ? h('select', { class: 'select', 'aria-label': 'År for gavene uten dato' }, h('option', { value: '' }, 'Uten år'), Array.from({ length: 30 }, (_, k) => h('option', { value: String(last - k), selected: k === 0 }, String(last - k)))) : null;
+      const btn = h('button', { class: 'btn small primary', type: 'button', onclick: () => setOccasion(list, name, i => !i.date && year ? Number(year.value) || null : null, btn) }, 'Sett «' + name + '»');
+      box.append(h('div', { class: 'gg' },
+        h('span', {}, (list.length === 1 ? '1 gave' : list.length + ' gaver') + ' ser ut til å være til ' + name.toLowerCase() + ', etter lappen eller datoen:'),
+        h('span', { class: 'soft', style: 'font-size:13px' }, list.map(i => i.name).join(', ')),
+        h('div', { class: 'gg-acts' }, year, btn), undated ? h('span', { class: 'hint' }, 'Året settes bare på ' + (undated === list.length ? 'dem, siden de er uten dato.' : 'de ' + undated + ' som er uten dato.')) : null));
+    }
+    return box;
+  }
+
   const countText = list => {
+    if (S.place === GIFTS) { const all = allGifts().length; return (list.length === all ? all : list.length + ' av ' + all) + (all === 1 ? ' gave, ' : ' gaver, ') + M.kr(listTotal(list)); }
     const all = S.colMode === 'samlet' ? S.items.filter(i => !i.parent).length : S.items.length;
     return (list.length === all ? list.length + ' eiendeler' : list.length + ' av ' + all) + ', ' + M.kr(listTotal(list));
   };
@@ -537,20 +638,20 @@
 
   function listBody(list, r) {
     const cur = r.arg;
-    if (S.view === 'cards') return h('div', { class: 'cards' }, list.map(i => itemCard(i, cur)));
+    if (S.view === 'cards') return h('div', { class: 'cards' }, list.map(i => itemCard(i, cur, false, S.place === GIFTS)));
     const frag = document.createDocumentFragment();
-    frag.append(h('ul', { class: 'list mob' }, list.map(i => h('li', {}, h('a', { href: itemHref(i.path), 'aria-current': cur === i.path ? 'true' : null }, thumb(i),
-      h('span', { class: 'nm' }, h('b', {}, i.name), h('span', {}, [i.how ? M.HOW[i.how] : null, subline(i) || null, M.placeText(i), M.dateShort(i.date)].filter(Boolean).join(', '))),
+    frag.append(h('ul', { class: 'list mob' }, list.map(i => h('li', {}, h('a', { href: thingHref(i), onclick: () => { if (i.kind === 'book') S.giftBook = true; }, 'aria-current': cur === i.path ? 'true' : null }, thumb(i),
+      h('span', { class: 'nm' }, h('b', {}, i.name), h('span', {}, S.place === GIFTS ? giftLine(i) || 'Gave' : [i.how ? M.HOW[i.how] : null, subline(i) || null, M.placeText(i), M.dateShort(i.date)].filter(Boolean).join(', '))),
       h('span', { class: 'val' }, M.kr(listValue(i))))))));
     if (wide.matches) {
-      const rows = list.map(i => h('tr', { 'aria-current': cur === i.path ? 'true' : null, tabindex: '0', onclick: () => go('i', i.path), onkeydown: e => { if (e.key === 'Enter') go('i', i.path); } },
-        h('td', {}, thumb(i)), h('td', { class: 'n' }, i.name, i.how ? [' ', howBadge(i)] : null, subline(i) ? h('span', { class: 'soft', style: 'display:block;font:400 12px var(--sans)' }, subline(i)) : null), h('td', { class: 'r' }, listValue(i) === null ? '–' : M.kr(listValue(i), { bare: true, decimals: true })),
+      const rows = list.map(i => h('tr', { 'aria-current': cur === i.path ? 'true' : null, tabindex: '0', onclick: () => openThing(i), onkeydown: e => { if (e.key === 'Enter') openThing(i); } },
+        h('td', {}, thumb(i)), h('td', { class: 'n' }, i.name, i.how && S.place !== GIFTS ? [' ', howBadge(i)] : null, (S.place === GIFTS ? giftLine(i) : subline(i)) ? h('span', { class: 'soft', style: 'display:block;font:400 12px var(--sans)' }, S.place === GIFTS ? giftLine(i) : subline(i)) : null), h('td', { class: 'r' }, listValue(i) === null ? '–' : M.kr(listValue(i), { bare: true, decimals: true })),
         h('td', {}, M.placeText(i)), h('td', { class: 'num', style: i.date ? null : 'color:var(--soft)' }, i.date ? M.dateShort(i.date) : 'Ikke oppgitt'),
         h('td', {}, receiptBadge(i))));
       frag.append(h('div', { class: 'tablebox' }, h('table', { class: 'inv' },
         h('thead', {}, h('tr', {}, h('th', {}, h('span', { class: 'sr' }, 'Bilde')), h('th', {}, 'Navn'), h('th', { class: 'r' }, 'Verdi (kr)'), h('th', {}, 'Plassering'), h('th', {}, 'Anskaffet'), h('th', {}, 'Kvittering'))),
         h('tbody', {}, rows),
-        h('tfoot', {}, h('tr', {}, h('td'), h('td', { class: 'soft' }, list.length + ' eiendeler'), h('td', { class: 'r', style: 'font-weight:600' }, M.kr(listTotal(list), { bare: true, decimals: true })), h('td', { colspan: '3' }))))));
+        h('tfoot', {}, h('tr', {}, h('td'), h('td', { class: 'soft' }, list.length + (S.place === GIFTS ? ' gaver' : ' eiendeler')), h('td', { class: 'r', style: 'font-weight:600' }, M.kr(listTotal(list), { bare: true, decimals: true })), h('td', { colspan: '3' }))))));
     }
     return frag;
   }
@@ -562,15 +663,18 @@
     return h('span', { class: 'badge pdf', title: rs !== i.receipts ? 'Felles kvittering med samlingen' : null }, rs !== i.receipts ? 'Felles' : M.isPdf(rs[0].path) ? 'PDF' : 'Bilde');
   }
 
-  function itemCard(i, cur, inside) {
+  /** "Fra Mormor, Jul 2026": what matters about a gift in the list of gifts. */
+  const giftLine = i => [i.giver ? 'Fra ' + i.giver : '', i.occasion ? M.occasionText(i.occasion, M.giftYear(i)) : M.dateShort(i.date)].filter(Boolean).join(', ');
+
+  function itemCard(i, cur, inside, gift) {
     const p = pics(i)[0];
     const ph = h('span', { class: 'ph' });
     if (p) { const im = h('img', { alt: '', loading: 'lazy' }); setSrc(im, p.path); ph.append(im); }
     else ph.append(h('span', { class: 'soft', style: 'display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px' }, icon('photo', 26), 'Uten bilde'));
     if (missingReceipt(i)) ph.append(h('span', { class: 'badge warn' }, 'Kvittering mangler'));
-    if (i.how) ph.append(h('span', { class: 'badge how corner ' + i.how }, M.HOW[i.how]));
-    return h('a', { class: 'card', href: itemHref(i.path), 'aria-current': cur === i.path ? 'true' : null }, ph,
-      h('span', { class: 'tx' }, h('b', {}, i.name), h('span', {}, h('strong', { class: 'num' }, M.kr(listValue(i))), h('span', { class: 'soft' }, (!inside && subline(i)) || M.placeText(i)))));
+    if (i.how && !gift) ph.append(h('span', { class: 'badge how corner ' + i.how }, M.HOW[i.how]));
+    return h('a', { class: 'card', href: thingHref(i), onclick: () => { if (gift && i.kind === 'book') S.giftBook = true; }, 'aria-current': cur === i.path ? 'true' : null }, ph,
+      h('span', { class: 'tx' }, h('b', {}, i.name), h('span', {}, h('strong', { class: 'num' }, M.kr(listValue(i))), h('span', { class: 'soft' }, (gift ? giftLine(i) : !inside && subline(i)) || M.placeText(i)))));
   }
 
   // ------------------------------------------------------------------ one item
@@ -971,6 +1075,7 @@
       if (it.seller) out.push(h('dt', {}, 'Kjøpt fra'), h('dd', {}, it.seller));
     } else {
       if (it.giver) out.push(h('dt', {}, 'Gave fra'), h('dd', {}, it.giver));
+      if (it.occasion) out.push(h('dt', {}, 'Anledning'), h('dd', {}, M.occasionText(it.occasion, M.giftYear(it))));
       if (it.newPrice !== null) out.push(h('dt', {}, 'Nypris'), h('dd', {}, M.kr(it.newPrice)));
     }
     return out;
@@ -1101,6 +1206,7 @@
     return {
       how: it ? it.how : '', newPrice: it && it.newPrice !== null && it.newPrice !== undefined ? String(it.newPrice).replace('.', ',') : '',
       seller: it ? it.seller : '', giver: it ? it.giver : '', lapp: it ? it.lapp : '',
+      occasion: it ? it.occasion : '', occasionYear: it && it.occasionYear ? String(it.occasionYear) : '',
       originals: it ? it.originals.map(r => ({ link: r.link, path: r.path })) : [],
     };
   }
@@ -1133,9 +1239,13 @@
     if (D.how === 'brukt') return h('div', { class: 'two' },
       h('label', { class: 'f' }, 'Nypris (kr)', h('input', { class: 'input num', inputmode: 'decimal', value: D.newPrice, placeholder: 'Hva den kostet ny', oninput: e => { D.newPrice = e.target.value; } })),
       h('label', { class: 'f' }, 'Kjøpt fra', h('input', { class: 'input', value: D.seller, placeholder: 'Finn.no, selgerens navn …', oninput: e => { D.seller = e.target.value; } })));
-    if (D.how === 'gave') return h('div', { class: 'two' },
+    if (D.how === 'gave') return h('div', { class: 'giftfields' }, h('div', { class: 'two' },
       h('label', { class: 'f' }, 'Gave fra', h('input', { class: 'input', value: D.giver, placeholder: 'Hvem du fikk den av', oninput: e => { D.giver = e.target.value; } })),
-      h('label', { class: 'f' }, 'Nypris (kr)', h('input', { class: 'input num', inputmode: 'decimal', value: D.newPrice, placeholder: 'Valgfritt', oninput: e => { D.newPrice = e.target.value; } })));
+      h('label', { class: 'f' }, 'Nypris (kr)', h('input', { class: 'input num', inputmode: 'decimal', value: D.newPrice, placeholder: 'Valgfritt', oninput: e => { D.newPrice = e.target.value; } }))),
+      h('div', { class: 'two' },
+        h('label', { class: 'f' }, 'Anledning', h('input', { class: 'input', list: 'occlist', value: D.occasion, placeholder: 'Jul, bursdag …', oninput: e => { D.occasion = e.target.value; } }),
+          h('datalist', { id: 'occlist' }, [...new Set([...M.OCCASIONS, ...allGifts().map(i => i.occasion).filter(Boolean)])].map(o => h('option', { value: o })))),
+        h('label', { class: 'f' }, 'År', h('input', { class: 'input num', inputmode: 'numeric', maxlength: '4', value: D.occasionYear, placeholder: 'Fra datoen', oninput: e => { D.occasionYear = e.target.value; } }))));
     return null;
   }
   const valueLabel = D => D.how === 'brukt' ? 'Betalt (kr)' : D.how === 'gave' ? 'Verdi (kr)' : 'Verdi (kr)';
@@ -1145,6 +1255,8 @@
   }
   /** Checks the acquisition fields; returns an error text or null. */
   function acqError(D) {
+    if (D.how === 'gave' && D.occasionYear.trim() && !/^(19|20)\d{2}$/.test(D.occasionYear.trim())) return 'Året for anledningen må ha fire siffer, for eksempel 2026.';
+    if (D.how === 'gave' && D.occasionYear.trim() && !D.occasion.trim()) return 'Skriv hvilken anledning gaven var til, for eksempel Jul.';
     if (D.how && D.newPrice.trim() !== '' && M.num(D.newPrice) === null) return 'Nyprisen må være et tall, for eksempel 8990.';
     return null;
   }
@@ -1161,7 +1273,7 @@
   /** The acquisition part of what is saved. */
   async function acqForm(D, dir, taken) {
     return {
-      how: D.how, newPrice: D.how && D.newPrice.trim() !== '' ? M.num(D.newPrice) : null, seller: D.seller, giver: D.giver, lapp: D.lapp,
+      how: D.how, newPrice: D.how && D.newPrice.trim() !== '' ? M.num(D.newPrice) : null, seller: D.seller, giver: D.giver, lapp: D.lapp, occasion: D.occasion, occasionYear: Number(D.occasionYear) || null,
       originals: D.how === 'brukt' ? await storeFiles(D.originals, dir, taken) : [],
     };
   }
@@ -1193,6 +1305,8 @@
       bad.length ? h('p', { class: 'hint warnText', role: 'status', style: 'margin:0' }, (bad.length === 1 ? bad[0] + ' ser ikke ut som et IMEI' : bad.join(', ') + ' ser ikke ut som IMEI') + ' (15 siffer med kontrollsiffer). Sjekk tallene.') : null);
   }
 
+  /** A new thing made while looking at gifts is one, on the occasion being looked at. */
+  const newGift = () => { const f = S.gift, v = x => x && x !== M.NONE ? String(x) : ''; return { how: 'gave', giver: v(f.giver), occasion: v(f.occasion), occasionYear: f.occasion && f.occasion !== M.NONE ? v(f.year) : '' }; };
   function startDraft(it, colArg) {
     const col = !it && colArg ? S.byPath.get(colArg) : null;
     return {
@@ -1201,7 +1315,7 @@
       name: it ? it.name : '',
       value: it && it.value !== null ? String(it.value).replace('.', ',') : '',
       date: it ? (it.date || '') : '',
-      places: it ? [...it.places] : col ? [...col.places] : (S.place && S.place !== CARRY ? [S.place] : []),
+      places: it ? [...it.places] : col ? [...col.places] : (realPlace() ? [realPlace()] : []),
       carry: it ? !!it.carry : S.place === CARRY,
       home: it ? (it.home || '') : '',
       images: it ? it.images.map(i => ({ link: i.link, path: i.path })) : [],
@@ -1261,7 +1375,7 @@
 
   function editView(it, inPanel, colArg) {
     const key = it ? it.path : '__new' + (colArg || '');
-    if (!S.draft || S.draft.key !== key) S.draft = Object.assign(startDraft(it, colArg), { key });
+    if (!S.draft || S.draft.key !== key) S.draft = Object.assign(startDraft(it, colArg), !it && S.place === GIFTS ? newGift() : {}, { key });
     const D = S.draft;
     const rerender = () => { const r = document.getElementById('editform'); if (r) r.replaceWith(form()); };
     if (S.autoRead && it) { const path = S.autoRead; S.autoRead = null; setTimeout(() => readIntoDraft(D, { path }, rerender)); }
@@ -1807,7 +1921,7 @@
   }
 
   function startReceipt(blob, name, parsed, opts) {
-    S.rc = Object.assign({ blob, name, status: parsed ? 'done' : 'reading', msg: '', parsed: null, rows: [], date: '', place: (S.place !== CARRY && S.place) || (M.places(S.items)[0] || {}).name || '', back: null, saving: false }, opts || {});
+    S.rc = Object.assign({ blob, name, status: parsed ? 'done' : 'reading', msg: '', parsed: null, rows: [], date: '', place: realPlace() || (M.places(S.items)[0] || {}).name || '', back: null, saving: false }, opts || {});
     if (parsed) setParsed(parsed, opts && opts.skip);
   }
   function setParsed(p, skip) {
@@ -2722,9 +2836,9 @@
     const frag = document.createDocumentFragment();
     const col = b.collection ? S.byPath.get(b.collection) : null;
     frag.append(h('div', { class: 'topbar' },
-      inPanel ? h('span', { class: 'soft', style: 'padding-left:8px;font-size:13px' }, col ? col.name : 'Enkeltbok') : h('a', { class: 'back', href: '#/boker' }, icon('back'), 'Bøker'),
+      inPanel ? h('span', { class: 'soft', style: 'padding-left:8px;font-size:13px' }, col ? col.name : 'Enkeltbok') : h('a', { class: 'back', href: S.giftBook ? '#/' : '#/boker' }, icon('back'), S.giftBook ? 'Gaver' : 'Bøker'),
       h('div', { style: 'display:flex;gap:4px' }, h('a', { class: 'btn small ghost', href: '#/be/' + b.path.split('/').map(encodeURIComponent).join('/'), style: 'font-weight:600;color:var(--gules)' }, 'Rediger'),
-        inPanel ? h('a', { class: 'iconbtn bare', href: '#/boker', 'aria-label': 'Lukk' }, icon('close')) : null)));
+        inPanel ? h('a', { class: 'iconbtn bare', href: S.giftBook ? '#/' : '#/boker', 'aria-label': 'Lukk' }, icon('close')) : null)));
     const d = h('div', { class: 'detail' });
     const imgs = b.images.filter(x => x.path);
     d.append(h('div', { class: 'bhead' }, h('button', { class: 'bbig', 'aria-label': 'Vis omslaget', onclick: () => imgs.length && openImages(imgs.map(x => x.path), 0, b.name) }, bookCover(b, 'bcover big')),

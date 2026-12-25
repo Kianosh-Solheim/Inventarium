@@ -30,6 +30,7 @@
     acquired: plain('date', 'Anskaffet', text, day),
     seller: plain('seller', 'Kjøpt fra'),
     gift_from: plain('giver', 'Gave fra'),
+    occasion: { label: 'Anledning', put: (D, v) => { const o = M.parseOccasion(v); D.occasion = o.occasion; D.occasionYear = text(o.occasionYear); }, get: D => M.occasionText(D.occasion, Number(D.occasionYear) || null) },
     category: plain('category', 'Kategori'),
     places: plain('places', 'Plassering', v => (v || []).slice(), commas),
     warranty_until: plain('warranty', 'Garanti til', text, day),

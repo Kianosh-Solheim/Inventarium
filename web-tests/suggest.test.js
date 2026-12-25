@@ -45,3 +45,12 @@ test('a thing that has moved since is found by its file name', () => {
   assert.equal(G.find(m, 'E/Stol.md'), null);
   assert.equal(G.find(m, 'E/Borte.md'), null);
 });
+
+test('an occasion goes into the draft as name and year', () => {
+  const D = draft();
+  const rows = G.apply(D, { fields: { how: 'gift', occasion: 'julen 2026' } }, x);
+  assert.equal(D.occasion, 'Jul'); assert.equal(D.occasionYear, '2026');
+  assert.deepEqual(rows.map(line).pop(), ['Anledning', '', 'Jul 2026']);
+  G.apply(D, { fields: { occasion: null } }, x);
+  assert.equal(D.occasion, ''); assert.equal(D.occasionYear, '');
+});

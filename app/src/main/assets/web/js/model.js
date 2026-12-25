@@ -10,7 +10,7 @@
     date: 'Anskaffelse', receipt: 'Kvittering/Bankutskrift', tags: 'tags',
     category: 'Kategori', warranty: 'Garanti til', barcode: 'Strekkode', carry: 'Følger med meg', home: 'Fast plass',
     author: 'Forfatter', year: 'Utgitt', isbn: 'ISBN', read: 'Lest', readDate: 'Lest dato', collection: 'Samling',
-    how: 'Anskaffet som', newPrice: 'Nypris (kr)', seller: 'Kjøpt fra', originals: 'Original kvittering', giver: 'Gave fra', lapp: 'Lapp',
+    how: 'Anskaffet som', newPrice: 'Nypris (kr)', seller: 'Kjøpt fra', originals: 'Original kvittering', giver: 'Gave fra', occasion: 'Anledning', lapp: 'Lapp',
     paid: 'Betalt (kr)', origPrice: 'Originalpris',
     models: '3D-modell', wrapKind: '3D innpakningstype', bow: '3D sløyfe',
     serial: 'Serienummer', imei: 'IMEI', lentTo: 'Utlånt til', lentDate: 'Utlånt dato', lentDue: 'Tilbake innen',
@@ -19,7 +19,7 @@
    * How a thing came to be owned: bought new (no mark), bought used, or a gift. For a used thing, Verdi (kr) is what
    * was paid for it, Nypris (kr) what it cost new, Kvittering/Bankutskrift the receipts of this purchase (a Finn
    * transaction, a bank statement) and Original kvittering the first owner's receipts. For a gift, Verdi (kr) is what it is
-   * worth, Gave fra who gave it. Lapp is a short card of text, on anything.
+   * worth, Gave fra who gave it, Anledning what it was for ("Jul", or "Jul 2026" when the date does not say). Lapp is a short card of text, on anything.
    */
   const HOW = { brukt: 'Brukt', gave: 'Gave' };
   const HOW_NAMES = { '': 'Kjøpt ny', brukt: 'Kjøpt brukt', gave: 'Gave' };
@@ -27,6 +27,83 @@
     const s = String(v === null || v === undefined ? '' : v).toLowerCase();
     return /brukt|used|second/.test(s) ? 'brukt' : /gave|gift/.test(s) ? 'gave' : '';
   }
+  // ------------------------------------------------------------------ gifts: occasion, year, who from
+
+  /** Occasions offered in the form; anything else can be typed. */
+  const OCCASIONS = ['Jul', 'Bursdag', 'Konfirmasjon', 'Bryllup', 'Eksamen', 'Innflytting', 'Påske'];
+  /** "julen 2026" → { name: 'Jul', year: 2026 }. The same occasion written in different ways gets one name. */
+  function parseOccasion(v) {
+    let s = plainText(v).replace(/\s+/g, ' '), year = null;
+    const m = /^(.*?)[\s,(]*\b((?:19|20)\d{2})\)?$/.exec(s);
+    if (m) { s = m[1].trim(); year = Number(m[2]); }
+    if (/^(jul|julen|jula|julaften|julegave|julegaver|christmas|xmas)$/i.test(s)) s = 'Jul';
+    else if (/^(bursdag|bursdagen|bursdagsgave|fødselsdag|fødselsdagen|birthday)$/i.test(s)) s = 'Bursdag';
+    else s = s.charAt(0).toUpperCase() + s.slice(1);
+    return { occasion: s, occasionYear: year };
+  }
+  /** The year a gift was given: the one written with the occasion, else its date's. A Christmas gift from January is last year's. */
+  function giftYear(i) {
+    if (i.occasionYear) return i.occasionYear;
+    if (!i.date) return null;
+    const [y, m] = i.date.split('-').map(Number);
+    return i.occasion === 'Jul' && m === 1 ? y - 1 : y;
+  }
+  /** "Filip, Emilie og Teddy" → each of them, so a shared gift is found under every giver. */
+  function givers(i) {
+    const seen = new Map();
+    for (const raw of String(i.giver || '').split(/\s*[,;&+\n]\s*|\s+(?:og|and)\s+/i)) { const n = linkTarget(raw); if (n && !seen.has(n.toLowerCase())) seen.set(n.toLowerCase(), n); }
+    return [...seen.values()];
+  }
+  const isGift = i => i.how === 'gave';
+  /** The filter's value for gifts that lack an occasion or a year. */
+  const NONE = '\u0001uten';
+  const sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
+  /** Whether a gift fits the filter [f] = { occasion, year, giver }, each left out (null) or a value; [skip] leaves one of them out. */
+  function giftFits(i, f, skip) {
+    const occ = skip === 'occasion' ? null : f.occasion, year = skip === 'year' ? null : f.year, giver = skip === 'giver' ? null : f.giver;
+    return isGift(i) && (!occ || (occ === NONE ? !i.occasion : sameName(i.occasion, occ)))
+      && (!year || (year === NONE ? !giftYear(i) : giftYear(i) === year))
+      && (!giver || (giver === NONE ? !givers(i).length : givers(i).some(g => sameName(g, giver))));
+  }
+  /**
+   * What can be chosen, with how many gifts each choice gives together with the other choices made:
+   * { occasion, year, giver }, each a list of { value, count }. Those without a value come last, as NONE.
+   */
+  function giftChoices(gifts, f) {
+    const of = (kind, valuesOf, order) => {
+      const m = new Map(), add = (v, n) => { const k = String(v).toLowerCase(); if (!m.has(k)) m.set(k, { value: v, count: 0 }); m.get(k).count += n; };
+      for (const i of gifts) if (giftFits(i, f, kind)) { const vs = valuesOf(i); for (const v of vs.length ? vs : [NONE]) add(v, 1); }
+      if (f[kind]) add(f[kind], 0);   // the chosen one stays, so it can be let go again
+      return [...m.values()].sort((a, b) => (a.value === NONE) - (b.value === NONE) || order(a, b));
+    };
+    const byCount = (a, b) => b.count - a.count || String(a.value).localeCompare(String(b.value), 'nb');
+    return {
+      occasion: of('occasion', i => i.occasion ? [i.occasion] : [], byCount),
+      year: of('year', i => giftYear(i) ? [giftYear(i)] : [], (a, b) => b.value - a.value),
+      giver: of('giver', givers, byCount),
+    };
+  }
+  /** The occasions there were gifts on, "Jul 2026", "Bursdag 2026" …, newest first: [{ occasion, year, gifts }]. */
+  function giftEvents(gifts) {
+    const m = new Map();
+    for (const i of gifts) if (isGift(i) && i.occasion) {
+      const year = giftYear(i), k = i.occasion.toLowerCase() + '|' + year;
+      if (!m.has(k)) m.set(k, { occasion: i.occasion, year, gifts: [] });
+      m.get(k).gifts.push(i);
+    }
+    return [...m.values()].sort((a, b) => (b.year || 0) - (a.year || 0) || b.gifts.length - a.gifts.length || a.occasion.localeCompare(b.occasion, 'nb'));
+  }
+  /** A guess at the occasion of a gift that has none: what the card says, else the date (Christmas). '' without a clue. */
+  function guessOccasion(i) {
+    if (!isGift(i) || i.occasion) return '';
+    const t = i.lapp || '';
+    if (/\b(god|gledelig|riktig god) jul\b|julehilsen|merry (christmas|xmas)|happy christmas/i.test(t)) return 'Jul';
+    if (/gratulerer med (dagen|bursdagen|fødselsdagen)|happy birthday|(bursdag|fødselsdag)(en)?\b/i.test(t)) return 'Bursdag';
+    return /-12-2[45]$/.test(i.date || '') ? 'Jul' : '';
+  }
+  /** "Jul 2026" for the note; the year only when it is given. */
+  const occasionText = (name, year) => { const o = parseOccasion(name); return o.occasion ? o.occasion + (year || o.occasionYear ? ' ' + (year || o.occasionYear) : '') : ''; };
+
   /**
    * The 3D view's pictures: each slot's property and what it is called in the form. Each holds one photo, straightened
    * so it shows that side and nothing else. The thing (or book) itself, the wrapping it came in, and the card with it.
@@ -77,7 +154,7 @@
   function acquisition(props, path, idx) {
     const how = howOf(props[K.how]);
     return {
-      how, newPrice: num(props[K.newPrice]), seller: plainText(props[K.seller]), giver: plainText(props[K.giver]), lapp: plainText(props[K.lapp]),
+      how, newPrice: num(props[K.newPrice]), seller: plainText(props[K.seller]), giver: plainText(props[K.giver]), ...parseOccasion(props[K.occasion]), lapp: plainText(props[K.lapp]),
       originals: fileLinks(props[K.originals], path, idx),
       // what was paid when it differs from the value (free in a bundle), and the price in the receipt's own currency
       paid: num(props[K.paid]), origPrice: plainText(props[K.origPrice]),
@@ -97,6 +174,8 @@
     const orig = how === 'brukt' ? (form.originals || []) : [];
     set(K.originals, orig.length === 1 ? wikilink(orig[0]) : orig.map(wikilink));
     set(K.giver, how === 'gave' ? (form.giver || '').trim() : '');
+    if (how !== 'gave') set(K.occasion, '');
+    else if ('occasion' in form) set(K.occasion, occasionText(form.occasion, form.occasionYear));
     set(K.lapp, (form.lapp || '').trim());
   }
 
@@ -399,7 +478,7 @@
   }
 
   /** Words to search by for how a thing was acquired: "brukt", "gave", the giver, the seller, the note. */
-  const acqText = i => [i.how ? HOW_NAMES[i.how] + ' ' + i.how : '', i.giver, i.seller, i.lapp].filter(Boolean).join(' ');
+  const acqText = i => [i.how ? HOW_NAMES[i.how] + ' ' + i.how : '', i.giver, i.how === 'gave' && i.occasion ? occasionText(i.occasion, giftYear(i)) : '', i.seller, i.lapp].filter(Boolean).join(' ');
   /** What was saved by buying used: price new less price paid, or null when either is missing. */
   const saved = i => i.how === 'brukt' && i.newPrice !== null && i.newPrice !== undefined && i.value !== null && i.value !== undefined && i.newPrice > i.value ? i.newPrice - i.value : null;
 
@@ -786,6 +865,7 @@
   const api = {
     SIDES, GIFT_SIDES, BOWS, bowColour, bowColours, writeThree, MODEL_FILE, threeOf, threeFiles,
     HOW, HOW_NAMES, howOf, acquisition, saved,
+    OCCASIONS, parseOccasion, occasionText, giftYear, givers, isGift, NONE, giftFits, giftChoices, giftEvents, guessOccasion,
     HISTORY, NOW, splitHistory, joinHistory, sortHistory, historyLine, historyWhen, histDate,
     BOOK_TAG, book, bookText, counted, groupValue, folderName, ownFolder, container, partsFolder, notePath, booksIn, linksIn, fileUse, relocation, baseWithFolders, newFile, newNote, BOOK_SORTS, bookMatches, isbn13, lastName,
     CATEGORIES, DEFAULT_RATES, FALLBACK_RATE, rateOf, valueAt, totalToday, warrantyDays, warrantySoon, addYears,
