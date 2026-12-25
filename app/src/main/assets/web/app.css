@@ -656,3 +656,19 @@ button.zv.on{background:var(--tint);border-color:var(--gules)}
 .zsame summary{cursor:pointer}
 .zsame p{margin:8px 0 0;font-size:14px}
 .zlinks{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:14px}
+/* Nothing may be wider than the screen: a phone answers by shrinking the whole page to fit it in. Long names are cut or
+   broken, wide tables and code scroll by themselves, and .shell cuts off whatever is still too wide. */
+.shell{overflow-x:clip}
+select{max-width:100%;text-overflow:ellipsis}
+fieldset{min-width:0}
+.chip{max-width:100%;overflow:hidden}
+.chips .chip{flex:none;max-width:75vw}
+.list .nm>span{overflow-wrap:anywhere}
+.nowrap{flex:none;white-space:nowrap}
+.page,.body,.pbox,.box,dl.facts dd,h1,h2,h3{min-width:0;overflow-wrap:anywhere}
+.md{min-width:0;overflow-wrap:anywhere}
+.md table,.md pre{display:block;max-width:100%;overflow-x:auto}
+.md table{overflow-wrap:normal}
+.catname{min-width:0}
+.catname span{min-width:0;overflow-wrap:anywhere}
+.side .brand h1{overflow-wrap:normal}

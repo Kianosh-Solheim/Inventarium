@@ -3404,7 +3404,7 @@
       return h('label', { class: 'row' }, h('span', {}, c), h('span', { style: 'display:flex;align-items:center;gap:6px' },
         h('input', { class: 'input num', type: 'number', min: '0', max: '100', step: '1', value: String(cur), style: 'width:72px;height:34px;text-align:right', 'aria-label': 'Verdifall per år for ' + c,
           onchange: async e => { const v = Math.min(100, Math.max(0, Number(e.target.value) || 0)); S.settings.rates = Object.assign({}, S.settings.rates, { [c]: v }); await saveSettings(); toast('Lagret'); } }),
-        h('span', { class: 'soft' }, '% i året')));
+        h('span', { class: 'soft nowrap' }, '% i året')));
     });
     page.append(h('h2', { class: 'sec' }, 'Verdifall'), h('div', { class: 'box' }, rateRows,
       h('button', { class: 'row', onclick: () => { S.showAllRates = !showAll; render(); } }, h('span', { style: 'color:var(--gules)' }, showAll ? 'Vis bare kategoriene som er i bruk' : 'Vis alle kategorier'))));
@@ -3523,7 +3523,20 @@
 
   // ------------------------------------------------------------------ start
 
+  /**
+   * The 3D views and the corner picker fill the screen and use pinching themselves. A page zoomed in when one opens would
+   * show only a corner of it, so while one is open the page's zoom is set back and held at 1. Pictures and PDFs can still be zoomed.
+   */
+  function holdZoom() {
+    const meta = document.querySelector('meta[name=viewport]'), free = meta.content, held = free + ', maximum-scale=1, user-scalable=no';
+    new MutationObserver(() => {
+      const want = document.querySelector('.overlay.v3,.overlay.g3,.overlay.st') ? held : free;
+      if (meta.content !== want) meta.content = want;
+    }).observe(document.body, { childList: true });
+  }
+
   async function start() {
+    holdZoom();
     let remote = null;
     if (window.__invTestFiles) S.store = window.Stores.MemoryStore(window.__invTestFiles);
     else if (window.InvNative) S.store = window.Stores.AndroidStore();
