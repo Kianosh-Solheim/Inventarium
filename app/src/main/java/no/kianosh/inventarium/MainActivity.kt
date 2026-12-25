@@ -124,6 +124,10 @@ class MainActivity : ComponentActivity() {
     val loader = WebViewAssetLoader.Builder()
       .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
       .addPathHandler("/vault/") { path -> serveVaultFile(path) }
+      .addPathHandler("/incoming/") { name -> // zips shared to the app, for the import page
+        File(incoming, name).takeIf { it.parentFile == incoming && it.isFile }?.let { WebResourceResponse("application/zip", null, 200, "OK", mapOf("Cache-Control" to "no-store"), it.inputStream()) }
+          ?: WebResourceResponse("text/plain", "utf-8", 404, "Not found", emptyMap(), null)
+      }
       .addPathHandler("/assistant/") { name -> // pictures and receipts that came with an assistant's suggestion
         AssistantAccess.suggestions(this).file(name)?.let { WebResourceResponse(Vault.mimeOf(it.name), null, 200, "OK", mapOf("Cache-Control" to "no-store"), it.inputStream()) }
           ?: WebResourceResponse("text/plain", "utf-8", 404, "Not found", emptyMap(), null)
@@ -182,7 +186,7 @@ class MainActivity : ComponentActivity() {
 
   /**
    * Files shared to the app: a picture (from Google Images in the browser, the gallery …) or receipts as PDF or
-   * pictures (from mail, the browser, the files app), one or several. Kept until the page takes them.
+   * pictures (from mail, the browser, the files app), one or several, or zips to import. Kept until the page takes them.
    */
   @Volatile private var sharedImage: JSONObject? = null
   private fun takeSharedImage(i: Intent?): Boolean {
@@ -193,6 +197,8 @@ class MainActivity : ComponentActivity() {
     } else {
       (if (Build.VERSION.SDK_INT >= 33) i.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java) else i.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)).orEmpty()
     }
+    val zips = uris.filter { isZip(it, i.type) }.take(10)
+    if (zips.isNotEmpty()) { io.execute { keepZips(zips) }; return true }
     val files = JSONArray()
     var total = 0L
     for (uri in uris.take(50)) {
@@ -201,15 +207,40 @@ class MainActivity : ComponentActivity() {
       val bytes = runCatching { contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull() ?: continue
       if (bytes.size > 25 * 1024 * 1024 || total + bytes.size > 80L * 1024 * 1024) continue
       total += bytes.size
-      val name = runCatching {
-        contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
-      }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: ""
+      val name = nameOf(uri)
       files.put(JSONObject().put("mime", mime).put("name", name).put("data", android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)))
     }
     if (files.length() == 0) return false
     val first = files.getJSONObject(0)
     sharedImage = JSONObject().put("ok", true).put("mime", first.getString("mime")).put("data", first.getString("data")).put("files", files)
     return true
+  }
+
+  private fun nameOf(uri: Uri): String = runCatching {
+    contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+  }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: ""
+
+  private fun isZip(uri: Uri, type: String?): Boolean {
+    val mime = contentResolver.getType(uri) ?: type ?: ""
+    return mime == "application/zip" || mime == "application/x-zip-compressed" || nameOf(uri).endsWith(".zip", ignoreCase = true)
+  }
+
+  /** Zips can be large, so they are copied to the cache and read by the page from /incoming/, not passed as text. */
+  private val incoming by lazy { File(cacheDir, "incoming") }
+  private fun keepZips(uris: List<Uri>) {
+    val zips = JSONArray()
+    runCatching {
+      incoming.deleteRecursively()
+      incoming.mkdirs()
+      for ((n, uri) in uris.withIndex()) {
+        val file = File(incoming, "$n-${System.currentTimeMillis()}.zip")
+        val ok = runCatching { contentResolver.openInputStream(uri)?.use { from -> file.outputStream().use { from.copyTo(it) } } != null }.getOrDefault(false)
+        if (ok) zips.put(JSONObject().put("name", nameOf(uri).ifEmpty { "delt.zip" }).put("url", "https://appassets.androidplatform.net/incoming/${file.name}"))
+      }
+    }
+    if (zips.length() == 0) return
+    sharedImage = JSONObject().put("ok", true).put("zips", zips)
+    emit("shared", JSONObject().put("ok", true))   // a page that is still loading asks by itself when it is ready
   }
 
   /**
@@ -236,7 +267,7 @@ class MainActivity : ComponentActivity() {
 
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
-    if (takeSharedImage(intent)) { emit("shared", JSONObject().put("ok", true)); return }
+    if (takeSharedImage(intent)) { if (sharedImage != null) emit("shared", JSONObject().put("ok", true)); return }
     val r = routeOf(intent)
     if (r.isNotEmpty()) web.evaluateJavascript("location.hash = ${JSONObject.quote(r)}", null)
   }
@@ -342,7 +373,7 @@ class MainActivity : ComponentActivity() {
     private fun err(e: Throwable) = JSONObject().put("ok", false).put("error", e.message ?: e.javaClass.simpleName).toString()
     private fun ok() = JSONObject().put("ok", true).toString()
 
-    /** The picture shared to the app, once: {ok, mime, data} or {ok: false}. */
+    /** What was shared to the app, once: {ok, mime, data, files}, {ok, zips: [{name, url}]} or {ok: false}. */
     @JavascriptInterface
     fun takeShared(): String { val s = sharedImage; sharedImage = null; return (s ?: JSONObject().put("ok", false)).toString() }
 
