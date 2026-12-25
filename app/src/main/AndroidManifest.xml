@@ -33,12 +33,15 @@
         <category android:name="android.intent.category.LAUNCHER" />
       </intent-filter>
       <!-- "Del" a picture from the browser (Google Images) or the gallery to put it on an item,
-           or one or more receipts (PDF or picture) from mail, the browser or the files app to read them -->
+           or one or more receipts (PDF or picture) from mail, the browser or the files app to read them,
+           or a zip to import -->
       <intent-filter android:label="Legg til i Inventarium">
         <action android:name="android.intent.action.SEND" />
         <category android:name="android.intent.category.DEFAULT" />
         <data android:mimeType="image/*" />
         <data android:mimeType="application/pdf" />
+        <data android:mimeType="application/zip" />
+        <data android:mimeType="application/x-zip-compressed" />
       </intent-filter>
       <intent-filter android:label="Les kvitteringer i Inventarium">
         <action android:name="android.intent.action.SEND_MULTIPLE" />

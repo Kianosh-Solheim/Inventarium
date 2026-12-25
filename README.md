@@ -13,6 +13,7 @@ Markdown-notat med taggen `Inventarium`, og appen leser og skriver de samme file
   Three.js og ryggskriftene ligger i appen (`lib/three/`, `fonts/shelf/`) og lastes først når hylla vises.
 - Eksport til en interaktiv nettside i én HTML-fil, eller til en zip for Obsidian. Begge med logo, navn og
   eksporttidspunkt på forsiden.
+- Import av zip-filer, der du velger hva som skal skje med det du har fra før.
 - Backup av hele hvelvet som zip-fil eller speilet mappe, manuelt eller automatisk, og gjenoppretting.
 - Kan styres med D-pad, spillkontroll eller piltastene: pilene flytter en tydelig ring til nærmeste knapp, lenke eller
   felt i den retningen, midtknappen (eller A) trykker, og B går tilbake. I hylla går venstre og høyre fra bok til bok.
@@ -137,6 +138,19 @@ Egenskaper: `Forfatter`, `Utgitt`, `ISBN`, `Lest`, `Lest dato`, `Samling: "[[<ei
 og for enkeltbøker gjerne `Verdi (kr)`, `Anskaffelse` og `Kvittering/Bankutskrift`. Bøker kan også merkes `Anskaffet som`, med de samme feltene som eiendeler. Bøker i en samling telles ikke i totalen; samlingens kjøpesum dekker dem.
 ISBN kan skannes, og med nett hentes tittel, forfatter, år og omslag fra Open Library eller Google Books.
 Ved eksport velger du hvilke bøker i hver samling som skal være med; de vises på en egen side som et rutenett.
+
+## Importer en zip
+
+**Ny** → **Importer zip**, eller del en zip til appen fra Filer, e-post eller nettleseren. Alle slags zip-filer kan brukes: en backup eller eksport herfra, en Obsidian-mappe med en annen oppbygning, løse notater, eller mapper med bare bilder og kvitteringer (hver mappe blir en eiendel). Notater uten taggen Inventarium eller Bok gjenkjennes på feltene sine, og du kan endre hva de skal være.
+
+Før noe lagres, vises hva som er nytt, hva som er helt likt (hoppes over) og hva som finnes fra før med forskjeller. En ting kjennes igjen på navnet, ellers på ISBN, serienummer, IMEI eller strekkode. For hver kollisjon vises begge versjonene side om side, med fire valg:
+
+- **Behold min**: ingenting endres.
+- **Bruk den fra zip**: den gamle versjonen, og filer bare den brukte, går til `.trash`.
+- **Slå sammen**: tomme felt fylles fra zip-filen, bilder, kvitteringer og historikk fra begge beholdes, og der begge har en verdi, gjelder din med mindre du trykker på den andre. Det gamle notatet går til `.trash`.
+- **Behold begge**: den fra zip-filen får et tall i navnet.
+
+Hver ting legges i sin egen mappe med filene sine. En fil med et navn som er i bruk, får et nytt navn, og lenkene følger med. Skjulte mapper (`.obsidian`, `.inventarium`) hentes ikke, så innstillingene endres ikke. Koden ligger i `js/zipimport.js`.
 
 ## Importer bøker fra CSV
 

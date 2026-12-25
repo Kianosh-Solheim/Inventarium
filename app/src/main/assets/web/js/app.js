@@ -347,6 +347,7 @@
     else if (r.kind === 'forslag') { main.classList.add('full'); main.append(suggestionsPage()); }
     else if (r.kind === 'mangler') { main.classList.add('full'); main.append(gapsPage()); }
     else if (r.kind === 'importer') { main.classList.add('full'); main.append(importPage()); }
+    else if (r.kind === 'zip') { main.classList.add('full'); main.append(zipPage()); }
     else if (['boker', 'b', 'be', 'nybok'].includes(r.kind)) {
       const b = S.bookByPath.get(r.arg);
       const detail = r.kind === 'b' && b ? bookView(b, isWide) : (r.kind === 'be' && b) ? bookEdit(b, isWide) : r.kind === 'nybok' ? bookEdit(null, isWide, r.arg) : null;
@@ -366,7 +367,7 @@
     }
     shell.append(main, panel);
     app.append(shell);
-    const full = !isWide && ['i', 'e', 'ny', 'b', 'be', 'nybok', 'kvittering', 'mangler', 'forslag', 'importer'].includes(r.kind);
+    const full = !isWide && ['i', 'e', 'ny', 'b', 'be', 'nybok', 'kvittering', 'mangler', 'forslag', 'importer', 'zip'].includes(r.kind);
     if (!isWide && !full) app.append(bottomNav(r));
   }
 
@@ -437,17 +438,17 @@
   function side(r) {
     const pl = M.places(S.items);
     const nav = h('nav', { 'aria-label': 'Plasseringer' },
-      h('button', { 'aria-current': !S.place && !['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering', 'mangler', 'forslag', 'importer'].includes(r.kind) ? 'true' : null, onclick: () => { S.place = null; if (['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering', 'mangler', 'forslag', 'importer'].includes(r.kind)) go(''); else render(); } }, h('span', {}, 'Alle'), h('span', { class: 'n' }, String(S.items.length))));
-    for (const p of pl) nav.append(h('button', { 'aria-current': S.place === p.name ? 'true' : null, onclick: () => { S.place = p.name; if (['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering', 'mangler', 'forslag', 'importer'].includes(r.kind)) go(''); else render(); } }, h('span', {}, p.name), h('span', { class: 'n' }, M.kr(p.value))));
+      h('button', { 'aria-current': !S.place && !['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering', 'mangler', 'forslag', 'importer', 'zip'].includes(r.kind) ? 'true' : null, onclick: () => { S.place = null; if (['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering', 'mangler', 'forslag', 'importer', 'zip'].includes(r.kind)) go(''); else render(); } }, h('span', {}, 'Alle'), h('span', { class: 'n' }, String(S.items.length))));
+    for (const p of pl) nav.append(h('button', { 'aria-current': S.place === p.name ? 'true' : null, onclick: () => { S.place = p.name; if (['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering', 'mangler', 'forslag', 'importer', 'zip'].includes(r.kind)) go(''); else render(); } }, h('span', {}, p.name), h('span', { class: 'n' }, M.kr(p.value))));
     const carried = S.items.filter(i => i.carry);
-    if (carried.length) nav.append(h('button', { 'aria-current': S.place === CARRY ? 'true' : null, onclick: () => { S.place = CARRY; if (['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering', 'mangler', 'forslag', 'importer'].includes(r.kind)) go(''); else render(); } }, h('span', {}, 'Følger med meg'), h('span', { class: 'n' }, M.kr(M.total(carried)))));
+    if (carried.length) nav.append(h('button', { 'aria-current': S.place === CARRY ? 'true' : null, onclick: () => { S.place = CARRY; if (['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering', 'mangler', 'forslag', 'importer', 'zip'].includes(r.kind)) go(''); else render(); } }, h('span', {}, 'Følger med meg'), h('span', { class: 'n' }, M.kr(M.total(carried)))));
     const gifts = allGifts().length;
     if (gifts) nav.append(h('button', { 'aria-current': S.place === GIFTS && (S.giftBook || ['home', 'i', 'e', 'ny'].includes(r.kind)) ? 'true' : null, onclick: () => { S.place = GIFTS; S.gift = {}; if (r.kind !== 'home') go(''); else render(); } }, h('span', {}, 'Gaver'), h('span', { class: 'n' }, String(gifts))));
     return h('aside', { class: 'side' },
       h('div', { style: 'display:flex;flex-direction:column;gap:12px' }, h('div', { class: 'brand' }, crest(48), h('div', { style: 'min-width:0' }, ownerLine(), h('h1', {}, S.settings.name || 'Inventarium'))),
         h('div', {}, h('div', { class: 'soft', style: 'font-size:13px' }, 'Samlet verdi, ' + S.items.length + ' eiendeler'), h('div', { class: 'big' }, M.kr(M.total(M.counted(S.items, S.books)))),
           h('div', { class: 'soft', style: 'font-size:13px;margin-top:2px' }, 'Anslått i dag ' + M.kr(Math.round(M.totalToday(M.counted(S.items, S.books), S.settings.rates)))))),
-      h('div', { style: 'display:flex;flex-direction:column;gap:8px' }, h('a', { class: 'btn primary', href: '#/ny' }, icon('plus', 18), 'Ny eiendel'),
+      h('div', { style: 'display:flex;flex-direction:column;gap:8px' }, h('button', { class: 'btn primary', 'aria-haspopup': 'dialog', onclick: plusMenu }, icon('plus', 18), 'Ny'),
         h('a', { class: 'btn', href: '#/kvittering', onclick: () => { S.rc = null; } }, icon('receipt', 18), 'Les kvittering')),
       h('div', {}, h('h2', { class: 'sec', style: 'margin:0 0 6px 2px' }, 'Plasseringer'), nav),
       h('nav', { class: 'tools', 'aria-label': 'Verktøy' },
@@ -483,7 +484,7 @@
       h('div', { class: 'total' }, h('div', { style: 'min-width:0' }, h('div', { class: 'soft', style: 'font-size:13px' }, S.place === CARRY ? 'Verdi av det du ofte har med deg' : S.place === GIFTS ? 'Verdi av gavene' : S.place ? 'Verdi i ' + S.place : 'Samlet verdi, ' + S.items.length + ' eiendeler'), h('div', { class: 'big' }, M.kr(S.place === GIFTS ? listTotal(allGifts()) : M.total(M.counted(S.items, S.books).filter(i => inPlace(i, S.place)))))),
 ),
       h('div', { class: 'actions' },
-        h('a', { class: 'btn small primary', href: '#/ny' }, icon('plus', 16), 'Ny'),
+        h('button', { class: 'btn small primary', 'aria-haspopup': 'dialog', onclick: plusMenu }, icon('plus', 16), 'Ny'),
         h('button', { class: 'btn small', 'aria-pressed': String(!!S.searchOpen), onclick: () => { S.searchOpen = !S.searchOpen; render(); } }, icon('search', 16), 'Søk'),
         S.store.scan ? h('button', { class: 'btn small', onclick: () => scanToFind() }, icon('scan', 16), 'Skann') : null,
         h('a', { class: 'btn small', href: '#/kvittering', onclick: () => { S.rc = null; } }, icon('receipt', 16), 'Kvittering'))));
@@ -539,8 +540,24 @@
     const holder = h('div', { id: 'listholder' });
     holder.append(listBody(list, r));
     frag.append(holder);
-    if (!S.items.length) frag.append(h('div', { class: 'empty' }, h('h2', {}, 'Ingen eiendeler ennå'), h('p', {}, 'Eiendeler er notater med taggen Inventarium. Legg til den første.'), h('a', { class: 'btn primary', href: '#/ny' }, 'Ny eiendel')));
+    if (!S.items.length) frag.append(h('div', { class: 'empty' }, h('h2', {}, 'Ingen eiendeler ennå'), h('p', {}, 'Eiendeler er notater med taggen Inventarium. Legg til den første.'), h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;justify-content:center' }, h('a', { class: 'btn primary', href: '#/ny' }, 'Ny eiendel'), h('a', { class: 'btn', href: '#/zip' }, icon('import', 16), 'Importer zip'))));
     return frag;
+  }
+
+  /** What the plus offers: something new by hand, from a receipt, or a whole zip. */
+  function plusMenu() {
+    const close = () => ov.remove();
+    const row = (ic, title, text, to, before) => h('button', { class: 'pmrow', onclick: () => { close(); if (before) before(); go(to); } },
+      icon(ic, 22), h('span', {}, h('strong', {}, title), h('span', { class: 'soft' }, text)));
+    const ov = h('div', { class: 'overlay plusmenu', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Legg til', onclick: e => { if (e.target === ov) close(); }, onkeydown: e => { if (e.key === 'Escape') close(); } },
+      h('div', { class: 'pmbox' },
+        row('plus', 'Ny eiendel', 'Skriv inn selv, med bilder', 'ny'),
+        row('book', 'Ny bok', 'Skriv inn eller skann ISBN', 'nybok'),
+        row('receipt', 'Les kvittering', 'Fyll ut fra PDF eller bilde', 'kvittering', () => { S.rc = null; }),
+        row('import', 'Importer zip', 'Legg til, erstatt eller slå sammen', 'zip', () => { if (S.zip && S.zip.done) S.zip = null; }),
+        h('button', { class: 'btn ghost', onclick: close }, 'Avbryt')));
+    document.body.append(ov);
+    ov.querySelector('button').focus({ preventScroll: true });
   }
 
   /** The rows under «Gaver»: occasion, year and who from. A chosen one is let go by pressing it again. */
@@ -1856,6 +1873,7 @@
   function receiveShared() {
     const r = S.store && S.store.takeShared ? S.store.takeShared() : null;
     if (!r || !r.ok) return;
+    if (r.zips) return receiveZips(r.zips);
     const toBlob = f => { const bin = atob(f.data), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new Blob([u], { type: f.mime || 'image/jpeg' }); };
     const files = (r.files || [{ mime: r.mime, data: r.data, name: '' }]).map(f => ({ blob: toBlob(f), name: f.name || (/pdf/.test(f.mime) ? 'kvittering.pdf' : 'bilde.jpg'), pdf: /pdf/.test(f.mime || '') }));
     const editing = S.draft && ['e', 'ny'].includes(route().kind);
@@ -2522,6 +2540,220 @@
     }
     refresh();
     return page;
+  }
+
+  // ------------------------------------------------------------------ import a zip
+
+  const ZI = window.ZipImport;
+  const KIND_NAMES = { item: 'Eiendel', book: 'Bok', note: 'Vanlig notat', files: 'Bare filer' };
+  const count = (n, one, many) => n + ' ' + (n === 1 ? one : many);
+  const zipVault = () => ({
+    files: S.files, items: S.items, books: S.books, itemsDir: S.itemsDir, booksDir: S.booksDir, filesDir: S.filesDir, use: S.use,
+    readText: p => S.store.readText(p), readBytes: async p => new Uint8Array(await (await S.store.readBlob(p)).arrayBuffer()),
+  });
+  const rerenderZip = () => { if (route().kind === 'zip') render(); };
+
+  /** Reads the files picked or shared, and compares them with the vault. */
+  async function openZips(files) {
+    const Z = S.zip = { name: files.map(f => f.name).join(', '), busy: 'Leser ' + files.map(f => f.name).join(', '), kinds: {} };
+    rerenderZip();
+    try {
+      Z.read = await ZI.open(await Promise.all(files.map(async f => ({ name: f.name, data: await f.blob.arrayBuffer() }))), window.JSZip);
+      Z.busy = 'Sammenligner med hvelvet'; if (S.zip === Z) rerenderZip();
+      await load(); // notes may have been changed in Obsidian since the app read them
+      await compareZip(Z);
+    } catch (e) { Z.error = e.message || String(e); }
+    Z.busy = null;
+    if (S.zip === Z) rerenderZip();
+  }
+  async function compareZip(Z) {
+    dropZipUrls(Z);
+    Z.model = await ZI.compare(Z.read, zipVault(), { kinds: Z.kinds, name: Z.name });
+  }
+  /** Pictures from the zip, shown before they are in the vault. */
+  function zipThumb(Z, entry) {
+    Z.urls = Z.urls || new Map();
+    const im = h('img', { alt: '', loading: 'lazy' });
+    if (!Z.urls.has(entry)) Z.urls.set(entry, entry.bytes().then(b => URL.createObjectURL(new Blob([b], { type: M.ext(entry.path) === 'svg' ? 'image/svg+xml' : '' }))));
+    Z.urls.get(entry).then(u => { im.src = u; }).catch(() => {});
+    return im;
+  }
+  function dropZipUrls(Z) { if (Z && Z.urls) for (const p of Z.urls.values()) p.then(u => URL.revokeObjectURL(u)).catch(() => {}); if (Z) Z.urls = null; }
+
+  /** Zips shared to the app from the files app, mail or the browser. */
+  async function receiveZips(list) {
+    go('zip');
+    S.zip = { busy: 'Henter ' + list.map(z => z.name).join(', ') }; rerenderZip();
+    try {
+      const files = [];
+      for (const z of list) { const r = await fetch(z.url, { cache: 'no-store' }); if (!r.ok) throw new Error('Fikk ikke hentet ' + z.name); files.push({ name: z.name, blob: await r.blob() }); }
+      await openZips(files);
+    } catch (e) { S.zip = { error: e.message || String(e) }; rerenderZip(); }
+  }
+
+  function zipPage() {
+    const Z = S.zip || (S.zip = {});
+    const page = h('div', { class: 'page impage' }, h('a', { class: 'back', href: '#/' }, icon('back'), 'Eiendeler'), h('h1', { class: 't' }, 'Importer zip'));
+    if (Z.running || Z.busy) {
+      page.append(h('div', { class: 'box', style: 'padding:16px;display:flex;flex-direction:column;gap:10px', role: 'status' },
+        h('p', { style: 'margin:0;font:600 17px/1.3 var(--serif)' }, Z.busy || 'Importerer ' + (Z.at + 1) + ' av ' + Z.of),
+        Z.running ? h('div', { class: 'impmeter' }, h('span', { style: 'width:' + Math.round(100 * Z.at / Math.max(1, Z.of)) + '%' })) : null,
+        Z.running ? h('p', { class: 'soft', style: 'margin:0;font-size:13px' }, Z.msg || ' ') : null));
+      return page;
+    }
+    if (Z.done) return page.append(zipDone(Z)), page;
+    const pick = h('input', { type: 'file', multiple: true, accept: '.zip,application/zip,application/x-zip-compressed,application/octet-stream', style: 'display:none', onchange: e => {
+      const files = [...e.target.files]; if (files.length) openZips(files.map(f => ({ name: f.name, blob: f })));
+    } });
+    if (!Z.model) page.append(h('p', { class: 'hint' }, 'Alle slags zip-filer kan brukes: en backup eller eksport herfra, en Obsidian-mappe, løse notater, eller mapper med bilder og kvitteringer. Du ser hva som er nytt og hva du har fra før, og bestemmer før noe lagres.'));
+    if (Z.error) page.append(h('div', { class: 'box', role: 'alert', style: 'padding:14px' }, Z.error));
+    page.append(pick, h('div', {}, h('button', { class: 'btn' + (Z.model ? '' : ' primary'), onclick: () => pick.click() }, icon('import', 16), Z.model ? 'Velg en annen fil' : 'Velg zip-fil')));
+    if (!Z.model) return page;
+
+    const mod = Z.model, all = mod.things, things = all.filter(t => t.kind !== 'files');
+    const clash = things.filter(t => t.state === 'clash'), fresh = all.filter(t => t.state === 'new' || t.kind === 'files'), equal = things.filter(t => t.state === 'same');
+    const files = mod.files.filter(f => f.state !== 'same');
+    const parts = [fresh.length && count(fresh.length, 'ny', 'nye'), clash.length && count(clash.length, 'finnes fra før med forskjeller', 'finnes fra før med forskjeller'),
+      equal.length && count(equal.length, 'er helt lik og hoppes over', 'er helt like og hoppes over')].filter(Boolean);
+    page.append(h('p', { class: 'impsum' }, h('strong', {}, Z.name), ': ', parts.length ? parts.join(', ') + '.' : files.length ? count(files.length, 'fil', 'filer') + ', ingen notater.' : 'ingenting nytt å hente.'));
+    if (mod.unsafe) page.append(h('p', { class: 'soft', style: 'margin:0;font-size:13px' }, count(mod.unsafe, 'fil', 'filer') + ' med ugyldig plassering er utelatt.'));
+
+    const btn = h('button', { class: 'btn primary', onclick: () => runZip(Z) });
+    const sync = () => { const n = ZI.plan(mod, zipVault()).steps.length; btn.textContent = n ? 'Importer ' + n : 'Ingenting valgt'; btn.disabled = !n; };
+    page.append(h('div', { class: 'impbar' }, h('span', { style: 'flex:1' }), btn));
+
+    if (clash.length) {
+      page.append(h('h2', { class: 'sec' }, 'Finnes fra før'));
+      if (clash.length > 1) page.append(h('div', { class: 'zall' }, h('span', { class: 'soft' }, 'Samme valg for alle:'),
+        ZCHOICES.map(([k, label]) => h('button', { class: 'chip', onclick: () => { clash.forEach(t => { t.choice = k; }); render(); } }, label))));
+      for (const t of clash) page.append(clashCard(Z, t, sync));
+    }
+    if (fresh.length) {
+      page.append(h('h2', { class: 'sec' }, 'Nye'));
+      const list = h('div', { class: 'box implist' });
+      for (const t of fresh) {
+        const pic = (t.files || []).find(e => M.isImage(e.path));
+        list.append(h('div', { class: 'row improw znew' },
+          h('label', {}, h('input', { type: 'checkbox', checked: t.choice === 'add', disabled: t.kind === 'files', 'aria-label': 'Ta med ' + t.name, onchange: e => { t.choice = e.target.checked ? 'add' : 'skip'; sync(); } }),
+            h('span', { class: 'zpic' }, pic ? zipThumb(Z, pic) : icon(t.kind === 'book' ? 'book' : 'photo', 18)),
+            h('span', { class: 'imt' }, h('span', { class: 'imn' }, t.name), h('span', { class: 'imm' }, [t.guessed ? null : KIND_NAMES[t.kind], t.made ? 'laget av mappen' : null, t.files && t.files.length ? count(t.files.length, 'fil', 'filer') : null].filter(Boolean).join(', ')))),
+          t.guessed ? h('select', { class: 'input zkind', 'aria-label': 'Hva er ' + t.name + '?', onchange: e => rekind(Z, t, e.target.value) },
+            ['item', 'book', t.made ? 'files' : 'note'].map(k => h('option', { value: k, selected: t.kind === k }, KIND_NAMES[k]))) : null));
+      }
+      page.append(list);
+    }
+    if (files.length) {
+      page.append(h('h2', { class: 'sec' }, 'Andre filer'));
+      const list = h('div', { class: 'box implist' });
+      for (const f of files) {
+        const csv = mod.csv.includes(f.entry);
+        list.append(h('div', { class: 'row improw znew' },
+          h('label', {}, f.state === 'new' ? h('input', { type: 'checkbox', checked: f.choice === 'add', onchange: e => { f.choice = e.target.checked ? 'add' : 'skip'; sync(); } }) : null,
+            h('span', { class: 'imt' }, h('span', { class: 'imn' }, M.basename(f.entry.path)), h('span', { class: 'imm' }, f.state === 'clash' ? 'En annen fil har dette navnet' : M.dirname(f.entry.path) || 'Brukes ikke av noe notat'))),
+          f.state === 'clash' ? h('select', { class: 'input zkind', 'aria-label': 'Hva skal skje med ' + M.basename(f.entry.path) + '?', onchange: e => { f.choice = e.target.value; sync(); } },
+            [['mine', 'Behold min'], ['zip', 'Bruk den fra zip'], ['both', 'Behold begge']].map(([k, l]) => h('option', { value: k, selected: f.choice === k }, l))) : null,
+          csv ? h('button', { class: 'btn small', onclick: () => csvFromZip(f) }, 'Les som bokliste') : null));
+      }
+      page.append(list);
+    }
+    if (equal.length) page.append(h('details', { class: 'box zsame' }, h('summary', {}, 'Helt like, hoppes over (' + equal.length + ')'), h('p', { class: 'soft' }, equal.map(t => t.name).join(', '))));
+    sync();
+    return page;
+  }
+
+  const ZCHOICES = [['mine', 'Behold min'], ['zip', 'Bruk den fra zip'], ['merge', 'Slå sammen'], ['both', 'Behold begge']];
+
+  /** The user says what an untagged note is; it may then be something the vault has. Other choices are kept. */
+  async function rekind(Z, t, kind) {
+    Z.kinds[t.path] = kind;
+    const old = new Map(Z.model.things.map(x => [x.path, x]));
+    try { await compareZip(Z); } catch (e) { Z.error = e.message || String(e); }
+    for (const x of Z.model.things) { const o = old.get(x.path); if (o && o.kind === x.kind && o.state === x.state && o.choice) { x.choice = o.choice; x.picks = o.picks; } }
+    rerenderZip();
+  }
+
+  /** One thing that both have: what differs, side by side, and what to do with it. */
+  function clashCard(Z, t, sync) {
+    const card = h('section', { class: 'box zclash' }), entryOf = new Map(t.files.map(e => [e.name.toLowerCase(), e]));
+    const day = d => d ? M.dateShort(d.toISOString().slice(0, 10)) : '';
+    const say = { mine: 'Ingenting endres.', zip: 'Din versjon flyttes til papirkurven.', merge: 'Tomme felt fylles fra zip-filen, og bilder og historikk fra begge beholdes. Der begge har en verdi, gjelder den som er merket. Trykk for å bytte; notatteksten kan beholdes fra begge.', both: 'Den fra zip-filen legges ved siden av, med et tall i navnet.' };
+    const name = h('div', { class: 'zhead' }, h('h3', {}, t.match.name),
+      h('span', { class: 'soft' }, KIND_NAMES[t.kind] + ', ' + t.why + (t.name.toLowerCase() !== t.match.name.toLowerCase() ? '. I zip-filen: «' + t.name + '»' : '')));
+    const show = (d, side) => {
+      const v = side === 'mine' ? d.mine : d.theirs, list = M.asList(v);
+      if (v === undefined || v === null || !list.length || list.every(x => String(x).trim() === '')) return h('span', { class: 'soft' }, 'Tomt');
+      const names = list.map(x => M.linkTarget(x)), isLink = list.every(x => /^!?\[\[/.test(String(x)));
+      if (isLink && names.every(M.isImage)) return h('span', { class: 'zpics' }, names.map(n => {
+        const e = side === 'zip' && entryOf.get(M.basename(n).toLowerCase()), p = S.idx.resolve(n, t.match.path);
+        if (e) return zipThumb(Z, e);
+        if (!p) return h('span', { class: 'soft' }, n);
+        const im = h('img', { alt: '', loading: 'lazy' }); setSrc(im, p); return im;
+      }));
+      if (v === true || v === false) return v ? 'Ja' : 'Nei';
+      const s = isLink ? names.map(M.basename).join(', ') : d.key === M.K.value ? M.kr(Number(v)) : list.map(x => M.isoDate(x) === x ? M.dateShort(x) : String(x).replace(d.key === '@history' ? /^- / : /^$/, '')).join(d.key === '@history' ? '\n' : ', ');
+      return h('span', { class: 'ztext' }, s.length > 400 ? s.slice(0, 400) + ' …' : s);
+    };
+    const draw = () => {
+      card.replaceChildren(name, h('div', { class: 'zpick', role: 'group', 'aria-label': 'Hva skal skje med ' + t.match.name + '?' }, ZCHOICES.map(([k, label]) =>
+        h('button', { class: 'chip pick', 'aria-pressed': String(t.choice === k), onclick: () => { t.choice = k; draw(); sync(); const b = [...card.querySelectorAll('.zpick button')][ZCHOICES.findIndex(c => c[0] === k)]; if (b) b.focus({ preventScroll: true }); } }, label))),
+        h('p', { class: 'soft zsay' }, (t.choice === 'mine' && !t.gives && t.diff.every(d => d.kind === 'gone') ? 'Zip-filen har ikke noe du mangler. ' : '') + say[t.choice]));
+      const grid = h('div', { class: 'zgrid' }, h('div', { class: 'zh' }, 'Hos deg', h('span', {}, day(t.mineDate))), h('div', { class: 'zh' }, 'I zip-filen', h('span', {}, day(t.date))));
+      for (const d of t.diff) {
+        grid.append(h('div', { class: 'zk' }, d.label));
+        const pickable = t.choice === 'merge' && d.kind === 'conflict', chosen = t.picks[d.key] || 'mine';
+        const uses = side => t.choice === 'both' ? true : t.choice === 'mine' ? side === 'mine' : t.choice === 'zip' ? side === 'zip'
+          : d.kind === 'both' ? true : d.kind === 'add' ? side === 'zip' : d.kind === 'gone' ? side === 'mine' : chosen === side || chosen === 'both';
+        for (const side of ['mine', 'zip']) {
+          const cls = 'zv' + (uses(side) ? ' on' : '');
+          grid.append(pickable ? h('button', { class: cls, 'aria-pressed': String(uses(side)), 'aria-label': d.label + (side === 'mine' ? ', hos deg' : ', i zip-filen'), onclick: () => {
+            // the text can be kept from both: tapping the other one too adds it
+            if (d.key === '@notes') t.picks[d.key] = chosen === 'both' ? (side === 'mine' ? 'zip' : 'mine') : chosen === side ? side : 'both'; else t.picks[d.key] = side;
+            const at = [...grid.querySelectorAll('button')].findIndex(b => b === document.activeElement);
+            draw(); sync(); const b = card.querySelectorAll('.zgrid button')[at]; if (b) b.focus({ preventScroll: true });
+          } }, show(d, side)) : h('div', { class: cls }, show(d, side)));
+        }
+      }
+      card.append(grid);
+    };
+    draw();
+    return card;
+  }
+
+  async function csvFromZip(f) {
+    const parsed = BookCsv.books(new TextDecoder().decode(await f.entry.bytes()));
+    f.choice = 'skip';
+    S.imp = { name: M.basename(f.entry.path), parsed, rows: parsed.books.map(b => { const same = BookCsv.findSame(b, S.books); return { b, same, on: !same }; }), collection: '', covers: S.settings.lookup !== false && !!S.store.lookupBook, running: false, done: null, at: 0, of: 0, msg: '' };
+    go('importer');
+  }
+
+  async function runZip(Z) {
+    if (Z.running) return;
+    Z.running = true; Z.at = 0;
+    let r = { done: [], failed: [] };
+    try {
+      const steps = ZI.plan(Z.model, zipVault()).steps;
+      Z.of = steps.length; render();
+      r = await ZI.run(steps, S.store, (n, s) => { Z.at = n; Z.msg = s.label; rerenderZip(); });
+    } catch (e) { r.failed.push({ label: Z.name, error: e.message || String(e) }); }
+    dropZipUrls(Z);
+    await load();
+    S.zip = { done: r, name: Z.name };
+    render();
+  }
+
+  function zipDone(Z) {
+    const { done, failed } = Z.done, n = (...c) => done.filter(s => s.kind !== 'file' && c.includes(s.choice)).length, files = done.filter(s => s.kind === 'file').length;
+    const lines = [n('add') && count(n('add'), 'lagt til', 'lagt til'), n('merge') && count(n('merge'), 'slått sammen', 'slått sammen'), n('zip') && count(n('zip'), 'erstattet', 'erstattet'),
+      n('both') && count(n('both'), 'lagt ved siden av', 'lagt ved siden av'), files && count(files, 'annen fil', 'andre filer')].filter(Boolean);
+    const first = done.filter(s => s.kind === 'item' || s.kind === 'book');
+    return h('div', { class: 'box', role: 'status', style: 'padding:16px;display:flex;flex-direction:column;gap:10px' },
+      h('p', { style: 'margin:0;font:600 17px/1.3 var(--serif)' }, failed.length ? 'Importen er ferdig, men noe gikk galt' : 'Importen er ferdig'),
+      lines.length ? h('p', { class: 'soft', style: 'margin:0;font-size:14px' }, lines.join(', ') + '.') : null,
+      done.some(s => s.replace) ? h('p', { class: 'soft', style: 'margin:0;font-size:14px' }, 'De gamle versjonene ligger i papirkurven (.trash) i hvelvet.') : null,
+      failed.map(f => h('p', { style: 'margin:0;font-size:14px;color:var(--danger)' }, f.label + ': ' + f.error)),
+      first.length ? h('div', { class: 'zlinks' }, first.slice(0, 30).map(s => h('a', { href: s.kind === 'book' ? '#/b/' + s.path.split('/').map(encodeURIComponent).join('/') : itemHref(s.path) }, s.label))) : null,
+      h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, h('a', { class: 'btn primary', href: '#/', onclick: () => { S.zip = null; } }, 'Til oversikten'),
+        h('button', { class: 'btn', onclick: () => { S.zip = null; render(); } }, 'Importer en til')));
   }
 
   // ------------------------------------------------------------------ import books from CSV
