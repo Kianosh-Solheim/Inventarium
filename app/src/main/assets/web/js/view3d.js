@@ -2,7 +2,7 @@
  * unwrapped, the card that came with it, and 3D files (GLB, STL, OBJ) from a scanner app or a drawing program.
  *
  * View3D.open(thing): thing = { title, author, book, giver, lapp, load(slot) → Promise<Blob>, sides: {slot: true},
- *   photo: Promise-returning function or null, models: [{ name, load }] }. The slots are Model.SIDES.
+ *   bag: whether the wrapping is a gift bag, bow: the colour of the ribbon and bow or null, photo: Promise-returning function or null, models: [{ name, load }] }. The slots are Model.SIDES.
  *
  * Nothing is stored here; proportions come from the pictures, which Straighten has made flat and true to shape.
  * Three.js is loaded the first time, like in the shelf (shelf.js).
@@ -43,8 +43,10 @@
   function blank(w, h, draw) { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); return c; }
   /** The mean colour of a strip along the left edge of a picture: what the spine or paper beside it looks like. */
   function edgeColour(c) {
-    const s = blank(1, 1, x => x.drawImage(c, 0, 0, Math.max(1, c.width * 0.06), c.height, 0, 0, 1, 1));
-    return [...s.getContext('2d').getImageData(0, 0, 1, 1).data].slice(0, 3);
+    const mean = w => { const s = blank(1, 1, x => x.drawImage(c, 0, 0, Math.max(1, w), c.height, 0, 0, 1, 1)); return [...s.getContext('2d').getImageData(0, 0, 1, 1).data]; };
+    let col = mean(c.width * 0.06);
+    if (col[3] < 128) col = mean(c.width);   // a cut-out card has nothing by its edge
+    return col[3] < 128 ? [239, 233, 220] : col.slice(0, 3);
   }
   const css = c => 'rgb(' + c.join(',') + ')';
   const inkOn = c => (c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11) > 140 ? '#1d1b19' : '#f4efe2';
@@ -59,6 +61,22 @@
       put(title, '600 X "EB Garamond",Georgia,serif', w * 0.55, h * 0.06, h * (author ? 0.64 : 0.94), 'left');
       if (author) put(author, '500 X Inter,sans-serif', w * 0.3, h * 0.68, h * 0.94, 'right');
     });
+  }
+
+  /** The colour that stands out from the paper: the most of any strong colour far from the paper's own. For cords. */
+  function accent(c) {
+    const n = 48, d = blank(n, n, x => x.drawImage(c, 0, 0, n, n)).getContext('2d').getImageData(0, 0, n, n).data, bins = Array.from({ length: 12 }, () => [0, 0, 0, 0]);
+    const hue = (r, g, b) => { const hi = Math.max(r, g, b), lo = Math.min(r, g, b), k = hi - lo || 1; return (hi === r ? (g - b) / k + 6 : hi === g ? (b - r) / k + 2 : (r - g) / k + 4) % 6 * 2; };
+    const own = edgeColour(c), ownSat = Math.max(...own) - Math.min(...own), ownHue = hue(...own);
+    for (let k = 0; k < d.length; k += 4) {
+      const [r, g, b] = [d[k], d[k + 1], d[k + 2]], sat = Math.max(r, g, b) - Math.min(r, g, b);
+      if (sat < 90) continue;
+      const u = hue(r, g, b), far = Math.abs(u - ownHue);
+      if (ownSat > 30 && Math.min(far, 12 - far) < 2) continue;
+      const bin = bins[Math.round(u) % 12]; bin[0] += r * sat; bin[1] += g * sat; bin[2] += b * sat; bin[3] += sat;
+    }
+    const best = bins.reduce((a, b) => b[3] > a[3] ? b : a);
+    return best[3] > 1200 ? best.slice(0, 3).map(v => Math.round(v / best[3] * 0.85)) : [196, 164, 120];   // else plain paper twine
   }
 
   /** The back of a parcel nobody photographed: the paper by the left edge of the front, repeated and mirrored, so a
@@ -114,11 +132,11 @@
       return { node: shadows(g), w, h, t };
     }
 
-    /** A plain box with photos of its sides; the far side mirrors the near one. */
-    function block(front, spine, back) {
-      const h = 1, w = front.width / front.height, t = Math.max(0.01, Math.min(3, spine.width / spine.height));
-      const cap = plain(css(edgeColour(front)), 0.7), s = paint(spine, 0.6);
-      return { node: shadows(box(w, h, t, [s, s, cap, cap, paint(front, 0.6), paint(back, 0.6)], 0, 0, 0)), w, h, t };
+    /** A plain box with photos of its sides; the far side mirrors the near one. The depth comes from the side, else the top. */
+    function block(front, spine, back, top) {
+      const h = 1, w = front.width / front.height, t = Math.max(0.01, Math.min(3, spine ? spine.width / spine.height : top ? w * top.height / top.width : 0.12));
+      const cap = plain(css(edgeColour(front)), 0.7), s = spine ? paint(spine, 0.6) : cap;
+      return { node: shadows(box(w, h, t, [s, s, top ? paint(top, 0.6) : cap, cap, paint(front, 0.6), paint(back, 0.6)], 0, 0, 0)), w, h, t, tilt: top ? 0.55 : null };
     }
 
     /** A photo on card, for a gift with no pictures of its sides. */
@@ -132,14 +150,17 @@
     /**
      * A wrapped parcel round something of size [inner]. The paper is one sheet, hinged as paper is folded: the sides
      * on the back, half the front on each side. open(p) folds it out flat, p from 0 to 1.
+     *
+     * With a ribbon [bow] (a colour) it lies down with the bow on top, as such a parcel does, and stands up when it is
+     * unwrapped; lie(p) is how much it lies. [tag] is the card tied to the bow.
      */
-    function parcel(front, sideC, backC, inner) {
+    function parcel(front, sideC, backC, endC, inner, bow, tag) {
       const h = inner ? inner.h * 1.03 : 1, w = Math.max(h * front.width / front.height, inner ? inner.w * 1.02 : 0);
-      const t = Math.max(sideC ? h * sideC.width / sideC.height : inner ? inner.t * 1.12 : w * 0.3, inner ? inner.t + 0.012 : 0.02);
+      const t = Math.max(sideC ? h * sideC.width / sideC.height : endC ? w * endC.height / endC.width : inner ? inner.t * 1.12 : w * 0.3, inner ? inner.t + 0.012 : 0.02);
       const face = texture(front), out = { roughness: 0.38, side: T.FrontSide }, white = plain('#f1ede4', 0.95, { side: T.BackSide });
       const paper = new T.MeshStandardMaterial(Object.assign({ map: face }, out));
-      const sideM = sideC ? paint(sideC, 0.38) : paper, backM = paint(backC || paperBack(front), 0.38);
-      const mats = [paper, sideM, backM, white];
+      const sideM = sideC ? paint(sideC, 0.38) : paper, backM = paint(backC || paperBack(front), 0.38), endM = endC ? paint(endC, 0.38) : paper;
+      const mats = [paper, sideM, backM, endM, white];
       /** One panel of [pw] × [ph] with its corner at the hinge, showing the picture from (u0, v0) to (u1, v1). */
       const panel = (pw, ph, mat, u0, v0, u1, v1) => {
         const geo = new T.PlaneGeometry(pw, ph), uv = geo.attributes.uv;
@@ -151,7 +172,8 @@
       const doors = [-1, 1].map(s => {
         // the side, hinged on the back; seen from outside its picture runs on from the front, mirrored at the fold
         const side = hinge(s * w / 2, 0, -t / 2);
-        const sp = sideC ? panel(t, h, sideM, 0, 0, 1, 1) : s < 0 ? panel(t, h, paper, e, 0, 0, 1) : panel(t, h, paper, 1, 0, 1 - e, 1);
+        // (a lying parcel's sides are photographed with the front up, so the same picture is turned half round for the right one)
+        const sp = sideC ? (bow && s > 0 ? panel(t, h, sideM, 1, 1, 0, 0) : panel(t, h, sideM, 0, 0, 1, 1)) : s < 0 ? panel(t, h, paper, e, 0, 0, 1) : panel(t, h, paper, 1, 0, 1 - e, 1);
         sp.rotation.y = s * Math.PI / 2; sp.position.z = t / 2; side.add(sp);
         const door = hinge(0, 0, t);
         const dp = panel(w / 2, h, paper, s < 0 ? 0 : 0.5, 0, s < 0 ? 0.5 : 1, 1); dp.position.x = -s * w / 4; door.add(dp);
@@ -160,13 +182,17 @@
       });
       const flaps = [-1, 1].map(s => {
         const f = hinge(0, s * h / 2, -t / 2);
-        const p = s > 0 ? panel(w, t, paper, 0, 1, 1, 1 - ev) : panel(w, t, paper, 0, ev, 1, 0);
+        const p = endC ? (s < 0 ? panel(w, t, endM, 0, 0, 1, 1) : panel(w, t, endM, 1, 1, 0, 0)) : s > 0 ? panel(w, t, paper, 0, 1, 1, 1 - ev) : panel(w, t, paper, 0, ev, 1, 0);
         p.rotation.x = -s * Math.PI / 2; p.position.z = t / 2; f.add(p); g.add(f);
         return { f, s };
       });
       shadows(g);
+      const tie = bow ? ribbon(w, h, t, bow, tag) : null, node = tie ? new T.Group().add(g, tie.node) : g;
       const ease = x => { const c = Math.max(0, Math.min(1, x)); return c * c * (3 - 2 * c); };
-      function open(p) {
+      function open(whole) {
+        // the ribbon comes off first
+        const p = tie ? Math.max(0, (whole - 0.24) / 0.76) : whole;
+        if (tie) tie.loosen(ease(whole / 0.26));
         const a = ease(p / 0.45), b = ease((p - 0.3) / 0.4), gone = ease((p - 0.75) / 0.25);
         doors.forEach(({ side, door, s }) => { door.rotation.y = s * a * Math.PI / 2; side.rotation.y = s * b * Math.PI / 2; });
         flaps.forEach(({ f, s }) => { f.rotation.x = -s * b * Math.PI / 2; });
@@ -176,7 +202,144 @@
         g.traverse(n => { if (n.isMesh) n.castShadow = gone < 0.4; });
       }
       open(0);
-      return { node: g, w, h, t, open };
+      if (!tie) return { node, w, h, t, open };
+      return { node, w, h, t, open, lie: p => 1 - ease((p - 0.72) / 0.28), view: { w, h: t + tie.high, t: h }, travel: { w: w + t, h: t * 1.6, t: h + t }, tilt: 0.42 };
+    }
+
+    /** A strip of ribbon [wide] across along a path: at(q) gives the middle and the direction across, q from 0 to 1. */
+    function strip(at, wide, steps, mat) {
+      const pos = [], uv = [], index = [];
+      for (let k = 0; k <= steps; k++) {
+        const { p, a } = at(k / steps);
+        for (const s of [-0.5, 0.5]) { pos.push(p.x + a.x * wide * s, p.y + a.y * wide * s, p.z + a.z * wide * s); uv.push(s + 0.5, k / steps * 4); }
+        if (k) { const n = k * 2; index.push(n - 2, n - 1, n, n - 1, n + 1, n); }
+      }
+      const geo = new T.BufferGeometry();
+      geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); geo.setIndex(index); geo.computeVertexNormals();
+      return new T.Mesh(geo, mat);
+    }
+
+    /** Ribbon round a parcel of [w] × [h] × [t] both ways, tied in a curled bow on the front, with the card [tag] on it. */
+    function ribbon(w, h, t, colour, tag) {
+      const wide = Math.min(w, h) * 0.085, V = (x, y, z) => new T.Vector3(x, y, z), g = new T.Group(), z = t / 2;
+      let seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+      const spark = blank(128, 512, (x, W, H) => { x.fillStyle = colour; x.fillRect(0, 0, W, H); for (let k = 0; k < 420; k++) { x.fillStyle = 'rgba(255,255,255,' + (0.12 + rnd() * 0.5) + ')'; const r = 0.5 + rnd() * 1.1; x.fillRect(rnd() * W, rnd() * H, r, r); } });
+      const map = texture(spark); map.wrapS = map.wrapT = T.RepeatWrapping;
+      const satin = new T.MeshStandardMaterial({ map, roughness: 0.34, metalness: 0.12, side: T.DoubleSide }), mats = [satin];
+      const e = 0.004, band = (bw, bh, bd, x, y, zz) => g.add(box(bw, bh, bd, satin, x, y, zz));
+      for (const s of [-1, 1]) { band(wide, h + 2 * e, e, 0, 0, s * (z + e / 2)); band(w + 2 * e, wide, e, 0, 0, s * (z + e)); band(wide, e, t, 0, s * (h / 2 + e / 2), 0); band(e, wide, t, s * (w / 2 + e / 2), 0, 0); }
+      const knot = new T.Group(), size = Math.min(w, h); knot.position.z = z + e; g.add(knot);
+      // loops: out from the knot, over and back in, in two layers, each a little different
+      for (let k = 0; k < 13; k++) {
+        const low = k < 8, a = (low ? k / 8 : (k - 8) / 5 + 0.09) * Math.PI * 2 + rnd() * 0.3, long = size * (low ? 0.31 : 0.22) * (0.85 + rnd() * 0.3), up = low ? 0.5 : 1.05, fat = long * (0.34 + rnd() * 0.12);
+        const out = V(Math.cos(a) * Math.cos(up), Math.sin(a) * Math.cos(up), Math.sin(up)), over = V(-Math.cos(a) * Math.sin(up), -Math.sin(a) * Math.sin(up), Math.cos(up)), side = V(-Math.sin(a), Math.cos(a), 0), twist = (rnd() - 0.5) * 0.9;
+        knot.add(strip(q => {
+          const r = Math.pow(Math.sin(Math.PI * q), 0.75) * long, lift = -Math.sin(2 * Math.PI * q) * fat + fat * 0.3 * Math.sin(Math.PI * q);
+          return { p: out.clone().multiplyScalar(r).addScaledVector(over, lift).add(V(0, 0, wide * 0.3)), a: side.clone().addScaledVector(out, twist * Math.sin(Math.PI * q)).normalize() };
+        }, wide, 28, satin));
+      }
+      // the ends, curled with the scissors, hanging out over the edges
+      for (const [a, long, turns] of [[0.35, 0.62, 3.2], [2.5, 0.5, 2.6], [-0.75, 0.46, 2.4]]) {
+        const out = V(Math.cos(a), Math.sin(a), 0), side = V(-Math.sin(a), Math.cos(a), 0), r = size * 0.055;
+        knot.add(strip(q => {
+          const c = q * turns * Math.PI * 2, d = size * (0.1 + long * q);
+          return { p: out.clone().multiplyScalar(d).addScaledVector(side, Math.sin(c) * r).add(V(0, 0, r + wide * 0.35 + Math.cos(c) * r)), a: out.clone().addScaledVector(side, 0.25).normalize() };
+        }, wide * 0.8, 90, satin));
+      }
+      if (tag) {
+        const a = tag.width / tag.height, th = size * 0.66 / Math.max(1, a), label = flat(tag, null, th * a, th);
+        // tied on by its upper part, resting on the bow and out over the edge nearest the viewer
+        label.position.set(-w * 0.1, -h * 0.27, size * 0.17); label.rotation.set(0.2, 0.1, 0.04); knot.add(label); mats.push(...label.mats);
+      }
+      shadows(g);
+      function loosen(p) {
+        g.visible = p < 1; g.position.z = p * size * 0.5; g.scale.setScalar(1 + p * 0.12);
+        for (const m of mats) { m.transparent = p > 0; m.opacity = 1 - p; m.depthWrite = p < 0.5; }
+        g.traverse(n => { if (n.isMesh) n.castShadow = p < 0.4; });
+      }
+      return { node: g, loosen, high: size * 0.3 };
+    }
+
+    /** A card that is not folded, cut out along the picture's own outline when it has one (a heart, a star). */
+    function flat(front, back, w, h) {
+      const g = new T.Group(), k = 0.0022, cut = { alphaTest: 0.5 }, rest = css(edgeColour(back || front));
+      const shape = c => blank(c.width, c.height, x => { x.drawImage(c, 0, 0); x.globalCompositeOperation = 'source-in'; x.fillStyle = back ? rest : css(edgeColour(front)); x.fillRect(0, 0, c.width, c.height); });
+      const face = paint(front, 0.85, cut), core = paint(shape(front), 0.9, Object.assign({ side: T.DoubleSide }, cut)), rear = back ? paint(back, 0.9, cut) : null;
+      const layer = (m, z, turned) => { const n = new T.Mesh(new T.PlaneGeometry(w, h), m); n.position.z = z; if (turned) n.rotation.y = Math.PI; n.customDepthMaterial = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking, map: m.map, alphaTest: 0.5 }); g.add(n); };
+      layer(face, k * 2.5); for (let n = -2; n <= 2; n++) layer(core, k * n); if (rear) layer(rear, -k * 2.5, true);
+      g.mats = [face, core].concat(rear || []);
+      return g;
+    }
+
+    /** The same as something to hold: one side, and the other when it is turned round. */
+    function tag(front, back) {
+      const a = front.width / front.height, h = a > 1 ? 0.8 / a : 0.8, w = h * a, g = shadows(flat(front, back, w, h)), node = new T.Group().add(g);
+      const open = p => { g.rotation.y = p * p * (3 - 2 * p) * Math.PI; };
+      return { node, w, h, t: 0.02, closed: { w, h }, open, turns: true };
+    }
+
+    /**
+     * A paper gift bag with cord handles, round something of size [inner], with the card [tag] hung on it. Its mouth is
+     * pressed together and the sides fold inwards along a crease, as in a real one. open(p) lets the mouth out and takes
+     * the bag away; hold(p) is how high what was in it is by then: up through the mouth, then down where the bag stood.
+     */
+    function bag(front, sideC, backC, inner, tag) {
+      const rw = front.width / front.height, rt = sideC ? sideC.width / sideC.height : 0.36;
+      const h = inner ? Math.max(inner.h * 1.2, inner.w * 1.08 / rw, inner.t * 1.12 / rt) : 1, w = h * rw, t = h * rt;
+      const N = 14, col = css(edgeColour(front)), white = plain('#f1ede4', 0.95, { side: T.BackSide });
+      const paper = paint(front, 0.5), sideM = sideC ? paint(sideC, 0.5) : paper, backM = paint(backC || front, 0.5), base = plain(col, 0.7, { side: T.DoubleSide });
+      const cord = plain(css(accent(front)), 0.6), mats = [paper, sideM, backM, white, base, cord], g = new T.Group(), sheets = [];
+      /** A strip of paper from the floor to the mouth; at(u, v, mouth) places it, and it shows the picture from u0 to u1. */
+      const sheet = (mat, u0, u1, at) => {
+        const geo = new T.PlaneGeometry(1, 1, 1, N), uv = geo.attributes.uv, grid = [];
+        for (let k = 0; k < uv.count; k++) { grid.push([uv.getX(k), uv.getY(k)]); uv.setX(k, u0 + (u1 - u0) * uv.getX(k)); }
+        g.add(new T.Mesh(geo, mat), new T.Mesh(geo, white)); sheets.push({ geo, grid, at });
+      };
+      const swell = v => { const x = Math.max(0, (v - 0.42) / 0.58); return x * x * (3 - 2 * x) * 0.4 + x * 0.6; };
+      const depth = (v, mouth) => t * (1 - swell(v) * (1 - mouth));
+      const crease = d => Math.sqrt(Math.max(0, t * t - d * d)) / 2;
+      sheet(paper, 0, 1, (u, v, m) => [(u - 0.5) * w, (v - 0.5) * h, depth(v, m) / 2]);
+      sheet(backM, 0, 1, (u, v, m) => [(0.5 - u) * w, (v - 0.5) * h, -depth(v, m) / 2]);
+      for (const s of [-1, 1]) for (const k of [0, 1]) {
+        // each half runs from an edge to the crease or on from it; across is how far round from the left one is, 0 to 1
+        const from = k / 2, pic = sideC ? x => x : s < 0 ? x => rt / rw * (1 - x) : x => 1 - rt / rw * x;
+        sheet(sideM, pic(from), pic(from + 0.5), (u, v, m) => { const x = from + u / 2, d = depth(v, m); return [s * (w / 2 - crease(d) * (1 - Math.abs(2 * x - 1))), (v - 0.5) * h, s * (0.5 - x) * d]; });
+      }
+      const floor = new T.Mesh(new T.PlaneGeometry(w, t), base); floor.rotation.x = -Math.PI / 2; floor.position.y = -h / 2 + 0.002; g.add(floor);
+      // two strands twisted round each other, up from inside the mouth and over
+      class Strand extends T.Curve {
+        constructor(turn) { super(); this.turn = turn; }
+        getPoint(q) {
+          const r = h * 0.006, a = q * Math.PI * 34 + this.turn, x = 2 * q - 1, up = 1 - Math.pow(Math.abs(x), 3.2);
+          return new T.Vector3((x + 0.12 * Math.sin(Math.PI * x)) * w * 0.2 + Math.cos(a) * r, h * (up * 0.23 - 0.045), Math.sin(a) * r);
+        }
+      }
+      const handles = [1, -1].map(s => { const n = new T.Group(); for (const turn of [0, Math.PI]) n.add(new T.Mesh(new T.TubeGeometry(new Strand(turn), 160, h * 0.0066, 6), cord)); n.position.y = h / 2; g.add(n); return { n, s }; });
+      let label = null;
+      if (tag) {
+        const cw = w * 0.25, ch = Math.min(h * 0.5, cw * tag.height / tag.width), face = paint(tag, 0.6), rest = plain(css(edgeColour(tag)), 0.7);
+        const m = box(cw, ch, h * 0.004, [rest, rest, rest, rest, face, rest], cw * 0.36, -ch * 0.46, 0); m.rotation.z = -0.03;
+        label = new T.Group(); label.add(m); label.position.x = -w * 0.17; g.add(label); label.long = ch; mats.push(face, rest);
+      }
+      shadows(g);
+      const ease = x => { const c = Math.max(0, Math.min(1, x)); return c * c * (3 - 2 * c); };
+      let was = -1;
+      function open(p) {
+        const mouth = 0.24 + 0.76 * ease(p / 0.26), gone = ease((p - 0.6) / 0.2);
+        if (mouth !== was) {
+          was = mouth;
+          for (const { geo, grid, at } of sheets) { const pos = geo.attributes.position; grid.forEach(([u, v], k) => pos.setXYZ(k, ...at(u, v, mouth))); pos.needsUpdate = true; geo.computeVertexNormals(); geo.computeBoundingSphere(); }
+          for (const { n, s } of handles) n.position.z = s * (depth(1, mouth) / 2 - h * 0.012);
+          if (label) { const z = v => depth(v, mouth) / 2, low = 1 - label.long / h; label.position.y = h / 2 + h * 0.012; label.position.z = z(1) + h * 0.012; label.rotation.x = -Math.atan2(z(low) - z(1), label.long); }
+        }
+        g.position.z = -gone * t * 0.8;
+        for (const m of mats) { m.transparent = gone > 0; m.opacity = 1 - gone; m.depthWrite = gone < 0.5; }
+        g.visible = gone < 1;
+        g.traverse(n => { if (n.isMesh) n.castShadow = gone < 0.4; });
+      }
+      const hold = p => inner ? (inner.h - h) / 2 + h * 1.04 * (ease((p - 0.2) / 0.36) - ease((p - 0.7) / 0.3)) : 0;
+      open(0);
+      return { node: g, w, h, t, open, hold, view: { w, h: h * 1.18, t }, travel: { w, h: h * 1.04 + (inner ? inner.h : 0), t } };
     }
 
     /** A folded card. It opens like a book, or upwards when the inside is taller than two pages side by side. */
@@ -194,7 +357,7 @@
       // everything is placed from the fold
       g.add(box(w, h, k, white, cx, cy, -k));
       const right = half(false); right.position.set(cx, cy, -k / 2 + 0.0008); g.add(right);
-      const bm = new T.Mesh(new T.PlaneGeometry(w, h), back ? paint(back, 0.85) : white); bm.rotation.y = Math.PI; bm.position.set(cx, cy, -k * 1.5 - 0.0008); g.add(bm);
+      const bm = new T.Mesh(new T.PlaneGeometry(w, h), back ? paint(back, 0.85) : plain(css(edgeColour(front)), 0.85)); bm.rotation.y = Math.PI; bm.position.set(cx, cy, -k * 1.5 - 0.0008); g.add(bm);
       lid.add(box(w, h, k, white, cx, cy, k));
       const fm = new T.Mesh(new T.PlaneGeometry(w, h), paint(front, 0.85)); fm.position.set(cx, cy, k * 1.5 + 0.0008); lid.add(fm);
       const left = half(true); if (sideways) left.rotation.y = Math.PI; else left.rotation.x = Math.PI; left.position.set(cx, cy, k / 2 - 0.0008); lid.add(left);
@@ -216,7 +379,7 @@
       object.position.sub(mid); n.add(object); n.scale.setScalar(s); g.add(n);
       return { node: shadows(g), w: size.x * s, h: size.y * s, t: size.z * s };
     }
-    return { book, block, print, parcel, card, model };
+    return { book, block, print, parcel, bag, card, tag, model };
   }
 
   async function readModel(T, name, blob) {
@@ -286,24 +449,26 @@
     // ---- what there is to show
     const image = async (slot, upright) => thing.sides[slot] ? canvasOf(await Straighten.image(await thing.load(slot)), upright) : null;
     const optional = p => p.catch(() => null);
-    const S = { stage: '', wrapP: 0, wrapTo: 0, cardP: 0, cardTo: 0 };
+    const S = { stage: '', tilt: null, wrapP: 0, wrapTo: 0, cardP: 0, cardTo: 0 };
     let inner = null, parcel = null, card = null;
     const models = thing.models.map(m => ({ name: m.name, load: m.load, shape: null }));
     let innerModel = null;
     try {
-      const [front, spine, back, wrap, wrapSide, wrapBack, cf, ci, cb, photo] = await Promise.all([
-        optional(image('front')), optional(image('spine', true)), optional(image('back')), optional(image('wrap')), optional(image('wrapSide', true)), optional(image('wrapBack')),
+      const [front, spine, back, top, wrap, wrapSide, wrapBack, wrapEnd, cf, ci, cb, photo] = await Promise.all([
+        optional(image('front')), optional(image('spine', true)), optional(image('back')), optional(image('top')), optional(image('wrap')), optional(image('wrapSide', true)), optional(image('wrapBack')), optional(image('wrapEnd')),
         optional(image('card')), optional(image('cardIn')), optional(image('cardBack')),
         thing.photo ? optional(thing.photo().then(Straighten.image).then(i => canvasOf(i))) : null]);
       if (document.fonts) await Promise.race([Promise.all(['600 40px "EB Garamond"', 'italic 500 40px "EB Garamond"'].map(f => document.fonts.load(f))).catch(() => {}), new Promise(r => setTimeout(r, 1500))]);
       const cover = front || (thing.book ? photo || blank(700, 1000, (x, w, h) => { x.fillStyle = '#7E1820'; x.fillRect(0, 0, w, h); x.fillStyle = '#f4efe2'; x.textAlign = 'center'; x.font = '600 64px "EB Garamond",Georgia,serif'; thing.title.split(/\s+/).reduce((l, t) => { const c = l[l.length - 1]; if (c && (c + ' ' + t).length < 18) l[l.length - 1] = c + ' ' + t; else l.push(t); return l; }, []).slice(0, 8).forEach((t, k) => x.fillText(t, w / 2, 260 + k * 76, w - 80)); }) : null);
       const flat = c => blank(8, 8, x => { x.fillStyle = css(edgeColour(c)); x.fillRect(0, 0, 8, 8); });
       if (cover && thing.book) inner = make.book(cover, spine || plainSpine(cover, thing.title, thing.author, Math.max(0.05, Math.min(0.32, (thing.pages || 280) / 2400))), back || flat(cover));
-      else if (cover) inner = make.block(cover, spine || blank(120, 1000, (x, w, h) => { x.fillStyle = css(edgeColour(cover)); x.fillRect(0, 0, w, h); }), back || flat(cover));
+      else if (cover) inner = make.block(cover, spine, back || flat(cover), top);
       else if (wrap && models.length) { innerModel = models[0]; innerModel.shape = make.model(await readModel(T, innerModel.name, await innerModel.load())); inner = innerModel.shape; }
       else if (wrap && photo) inner = make.print(photo);
-      if (wrap) parcel = make.parcel(wrap, wrapSide, wrapBack, inner);
-      if (cf || ci) card = make.card(cf || blank(700, 1000, (x, w, h) => { x.fillStyle = '#f7f4ec'; x.fillRect(0, 0, w, h); }), ci, cb, thing);
+      if (wrap) parcel = thing.bag ? make.bag(wrap, wrapSide, wrapBack, inner, cf) : make.parcel(wrap, wrapSide, wrapBack, wrapEnd, inner, thing.bow, cf);
+      // both sides and no inside: a card that is not folded
+      if (cf && cb && !ci) card = make.tag(cf, cb);
+      else if (cf || ci) card = make.card(cf || blank(700, 1000, (x, w, h) => { x.fillStyle = '#f7f4ec'; x.fillRect(0, 0, w, h); }), ci, cb, thing);
     } catch (e) { if (!parcel && !card && !inner && !models.length) { fail(e); return end(); } }
 
     const stages = [];
@@ -316,16 +481,16 @@
 
     const gift = new T.Group(); if (inner) gift.add(inner.node); if (parcel) gift.add(parcel.node); scene.add(gift);
     if (card) scene.add(card.node);
-    const size = () => S.stage === 'card' ? (S.cardTo ? card : Object.assign({}, card, card.closed)) : S.stage.startsWith('model') ? rest[Number(S.stage.slice(5))].shape || { w: 1, h: 1, t: 1 } : S.stage === 'wrap' ? parcel : inner;
+    const size = () => S.stage === 'card' ? (S.cardTo ? card : Object.assign({}, card, card.closed)) : S.stage.startsWith('model') ? rest[Number(S.stage.slice(5))].shape || { w: 1, h: 1, t: 1 } : S.stage === 'wrap' ? parcel.view || parcel : inner;
 
     // ---- the camera keeps its angle and moves in or out so the thing fits
     let fitTo = 4;
     const midY = o => o.h / 2;
+    const away = o => { const tan = Math.tan(camera.fov * Math.PI / 360), across = Math.hypot(o.w, o.t); return Math.max(o.h * 1.22 / 2 / tan, across * 1.16 / 2 / tan / camera.aspect) + across * 0.3; };
     function fit() {
       const w = cv.clientWidth, h = cv.clientHeight; if (!w || !h) return;
       renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
-      const o = size(), tan = Math.tan(camera.fov * Math.PI / 360), across = Math.hypot(o.w, o.t);
-      fitTo = Math.max(o.h * 1.22 / 2 / tan, across * 1.16 / 2 / tan / camera.aspect) + across * 0.3;
+      fitTo = away(size());
       controls.minDistance = fitTo * 0.3; controls.maxDistance = fitTo * 2.2; moving = true;
     }
     let moving = true;
@@ -353,12 +518,14 @@
       const watch = !still && (id === 'wrap' || id === 'inner') && (was === 'wrap' || was === 'inner');
       if (!watch) S.wrapP = S.wrapTo;
       if (id !== 'card') S.cardTo = S.cardP = 0;
-      if (!watch) { controls.target.set(0, midY(size()), 0); look(id === 'card' ? 0.3 : -0.5, 0.2); }
+      // a box with a picture of its top is seen a little from above
+      const up = id === 'inner' && inner.tilt || id === 'wrap' && parcel.tilt || 0.2; S.tilt = watch ? up : null;
+      if (!watch) { controls.target.set(0, midY(size()), 0); look(id === 'card' ? 0.3 : -0.5, up); }
       fit(); label();
       if (!watch || first) { const d = camera.position.clone().sub(controls.target).setLength(fitTo * (first && !still ? 1.35 : 1)); camera.position.copy(controls.target).add(d); }
     }
     function label() {
-      const text = S.stage === 'wrap' && inner ? 'Pakk opp' : S.stage === 'inner' && parcel ? 'Pakk inn igjen' : S.stage === 'card' ? (S.cardTo ? 'Lukk kortet' : 'Åpne kortet') : '';
+      const text = S.stage === 'wrap' && inner ? 'Pakk opp' : S.stage === 'inner' && parcel ? 'Pakk inn igjen' : S.stage === 'card' ? (card.turns ? 'Snu kortet' : S.cardTo ? 'Lukk kortet' : 'Åpne kortet') : '';
       act.hidden = !text; act.textContent = text;
     }
     function press() {
@@ -390,13 +557,18 @@
     function frame(dt) {
       if (S.wrapP !== S.wrapTo) S.wrapP = toward(S.wrapP, S.wrapTo, dt / 2.6);
       if (S.cardP !== S.cardTo) S.cardP = toward(S.cardP, S.cardTo, dt / 1.3);
-      if (parcel) { parcel.open(S.wrapP); if (inner) inner.node.visible = S.wrapP > 0; }
+      if (parcel) { parcel.open(S.wrapP); if (inner) inner.node.visible = S.wrapP > 0; if (inner && parcel.hold) inner.node.position.y = S.wrapP < 1 ? parcel.hold(S.wrapP) : 0; }
       if (card) { card.open(S.cardP); card.node.position.y = card.closed.h / 2 + (card.h > card.closed.h ? S.cardP * card.closed.h / 2 : 0); }
-      gift.position.y = midY(parcel && S.wrapP < 1 ? parcel : inner || { h: 1 });
+      const lie = parcel && parcel.lie ? parcel.lie(S.wrapP) : 0, stood = midY(parcel && S.wrapP < 1 ? parcel : inner || { h: 1 });
+      gift.rotation.x = -lie * Math.PI / 2; gift.position.y = lie ? stood * Math.sin((1 - lie) * Math.PI / 2) + parcel.t / 2 * Math.cos((1 - lie) * Math.PI / 2) : stood;
       if (S.stage.startsWith('model')) { const s = rest[Number(S.stage.slice(5))].shape; if (s) s.node.position.y = midY(s); }
       const k = Math.min(1, dt * 4), v = camera.position.clone().sub(controls.target);
-      controls.target.y += (midY(size()) - controls.target.y) * k;
-      if (moving) { const d = v.length(), n = d + (fitTo * (S.wrapP > 0.02 && S.wrapP < 0.98 && S.wrapP !== S.wrapTo ? 1.35 : 1) - d) * k; v.setLength(n); }
+      const busy = S.wrapP > 0.02 && S.wrapP < 0.98 && S.wrapP !== S.wrapTo, far = busy && parcel.travel && S.wrapP < 0.8 ? parcel.travel : null;
+      controls.target.y += (midY(far || size()) - controls.target.y) * k;
+      if (moving) {
+        const d = v.length(), n = d + ((far ? away(far) : fitTo * (busy && !parcel.travel ? 1.35 : 1)) - d) * k; v.setLength(n);
+        if (S.tilt !== null) { const flat = Math.hypot(v.x, v.z), now = Math.atan2(v.y, flat), to = now + (S.tilt - now) * k * 0.6; v.set(v.x / flat * Math.cos(to) * n, Math.sin(to) * n, v.z / flat * Math.cos(to) * n); }
+      }
       camera.position.copy(controls.target).add(v);
       controls.update(); renderer.render(scene, camera);
     }

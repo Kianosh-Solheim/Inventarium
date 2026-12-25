@@ -148,8 +148,11 @@ bygget av `tools/make-ocr.js`). Tolkingen ligger i `js/receipt.js` og er den sam
 | Egenskap | Innhold |
 |---|---|
 | `3D forside`, `3D rygg`, `3D bakside` | Bilde av hver side av boken eller esken. En bok uten disse vises med omslaget og en rygg i samme farge |
-| `3D innpakning`, `3D innpakning side`, `3D innpakning bak` | Gaven slik den var pakket inn. Bare forsiden trengs. *Pakk opp* bretter ut papiret |
-| `3D kort`, `3D kort innside`, `3D kort bakside` | Kortet som fulgte med. Det kan åpnes. Uten bilde av innsiden står teksten fra `Lapp` der |
+| `3D topp` | Toppen av en eske, for eksempel med etiketten |
+| `3D innpakning`, `3D innpakning side`, `3D innpakning ende`, `3D innpakning bak` | Gaven slik den var pakket inn. Bare forsiden trengs. *Pakk opp* bretter ut papiret |
+| `3D innpakningstype` | `Pose` når gaven lå i en gavepose: innholdet løftes opp av den, og kortet henger på hanken |
+| `3D sløyfe` | Bånd og sløyfe rundt pakken: `Rød`, `Gull`, `Sølv`, `Grønn`, `Blå`, `Hvit`, `Svart` eller en fargekode som `"#a80f1e"`. Pakken ligger da med sløyfen opp, og bildene tas uten båndet |
+| `3D kort`, `3D kort innside`, `3D kort bakside` | Kortet som fulgte med. Det kan åpnes. Uten bilde av innsiden står teksten fra `Lapp` der. Med forside og bakside, men ingen innside, er det et kort uten brett som kan snus, og et bilde med gjennomsiktig bakgrunn (PNG, WebP) gir kortet sin egen form |
 | `3D-modell` | GLB-, STL- eller OBJ-filer, for eksempel fra en skanneapp (uten Draco-komprimering, høyst 60 MB) |
 
 Bildene kan tas på skrå: dra fire hjørner på plass, så rettes siden opp, og målene regnes ut fra perspektivet

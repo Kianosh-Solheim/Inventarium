@@ -396,3 +396,17 @@ test('folders: new things, new files, and Obsidian tables that must look inside'
   const base = 'and:\n    - file.folder == "I/T"\n    - file.folder == "I/T2"\n';
   assert.equal(M.baseWithFolders(base, 'I/T'), 'and:\n    - file.inFolder("I/T")\n    - file.folder == "I/T2"\n');
 });
+
+test('a gift bag and a ribbon are written on a wrapped gift only, and read back', () => {
+  const write = (three, how) => { const ch = {}; M.writeThree(ch, Object.assign({ models: [], sides: { wrap: 'p.jpg', top: 't.jpg' }, bag: false, bow: '' }, three), how); return ch; };
+  const bag = write({ bag: true, bow: 'Rød' }, 'gave');
+  assert.equal(bag['3D innpakningstype'], 'Pose');
+  assert.equal(bag['3D sløyfe'], undefined);   // a bag has handles, not a ribbon
+  assert.equal(bag['3D topp'], '[[t.jpg]]');
+  assert.equal(write({ bow: 'Rød' }, 'gave')['3D sløyfe'], 'Rød');
+  assert.equal(write({ bow: 'Rød' }, '')['3D sløyfe'], undefined);
+  assert.equal(write({ bag: true, sides: {} }, 'gave')['3D innpakningstype'], undefined);
+  const read = p => M.threeOf(p, 'a.md', null);
+  assert.deepEqual([read({ '3D innpakningstype': 'Pose' }).bag, read({}).bag, read({ '3D sløyfe': 'Rød' }).bow], [true, false, 'Rød']);
+  assert.deepEqual([M.bowColour('rød'), M.bowColour('#123abc'), M.bowColour('url(x)'), M.bowColour('')], [M.BOWS['Rød'], '#123abc', null, null]);
+});
