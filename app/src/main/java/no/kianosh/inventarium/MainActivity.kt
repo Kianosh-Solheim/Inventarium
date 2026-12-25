@@ -124,6 +124,10 @@ class MainActivity : ComponentActivity() {
     val loader = WebViewAssetLoader.Builder()
       .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
       .addPathHandler("/vault/") { path -> serveVaultFile(path) }
+      .addPathHandler("/assistant/") { name -> // pictures and receipts that came with an assistant's suggestion
+        AssistantAccess.suggestions(this).file(name)?.let { WebResourceResponse(Vault.mimeOf(it.name), null, 200, "OK", mapOf("Cache-Control" to "no-store"), it.inputStream()) }
+          ?: WebResourceResponse("text/plain", "utf-8", 404, "Not found", emptyMap(), null)
+      }
       .build()
 
     web.settings.apply {
@@ -521,6 +525,21 @@ class MainActivity : ComponentActivity() {
     /** Signs out every browser that was remembered. */
     @JavascriptInterface
     fun shareForget(): String { Sessions.clear(this@MainActivity); return Share.stateJson(this@MainActivity) }
+
+    /** The assistants' keys and the suggestions that wait. */
+    @JavascriptInterface
+    fun assistantState(): String = try { AssistantAccess.stateJson(this@MainActivity) } catch (e: Exception) { err(e) }
+
+    /** Makes an access key for an assistant. This is the only time the key itself is known. */
+    @JavascriptInterface
+    fun assistantAddKey(name: String): String = try { AssistantKeys.create(this@MainActivity, name).toString() } catch (e: Exception) { err(e) }
+
+    @JavascriptInterface
+    fun assistantForget(name: String): String = try { AssistantKeys.remove(this@MainActivity, name); ok() } catch (e: Exception) { err(e) }
+
+    /** Notes that a suggestion was approved (the page has then saved it, at [path]) or rejected. */
+    @JavascriptInterface
+    fun assistantDecide(id: String, status: String, path: String): String = try { AssistantAccess.decide(this@MainActivity, id, status, path) } catch (e: Exception) { err(e) }
 
     @JavascriptInterface
     fun updateConfig(): String = Updater.configJson(this@MainActivity)

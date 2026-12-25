@@ -97,6 +97,14 @@
         stop() { N.shareStop(); },
         forget() { return JSON.parse(N.shareForget()); },
       } : null,
+      // AI assistants: their access keys, and what they have suggested (AssistantAccess.kt).
+      assistant: N.assistantState ? {
+        async state() { return check(N.assistantState()); },
+        async addKey(name) { return check(N.assistantAddKey(name)); },
+        async forget(name) { check(N.assistantForget(name)); },
+        async decide(id, status, path) { check(N.assistantDecide(id, status, path || '')); },
+        async file(name) { const r = await fetch('https://appassets.androidplatform.net/assistant/' + encodeURIComponent(name)); if (!r.ok) throw new Error('Fant ikke filen som fulgte med forslaget'); return r.blob(); },
+      } : null,
     };
   }
 
@@ -276,6 +284,13 @@
       async rates(cur, date) { try { return await api('rates?cur=' + encodeURIComponent(cur) + '&date=' + encodeURIComponent(date)); } catch (e) { return { ok: false, error: e.message }; } },
       // the phone reads the picture, as in the app
       async ocr(blob) { try { return await api('ocr', { method: 'POST', body: blob }); } catch (e) { return { ok: false, error: e.message }; } },
+      assistant: {
+        state() { return api('assistant'); },
+        addKey(name) { return post('assistant/key', { name }); },
+        async forget(name) { await post('assistant/forget', { name }); },
+        async decide(id, status, path) { await post('assistant/decide', { id, status, path: path || '' }); },
+        async file(name) { const r = await fetch('api/assistant/file?name=' + encodeURIComponent(name), { credentials: 'same-origin' }); if (!r.ok) throw new Error('Fant ikke filen som fulgte med forslaget'); return r.blob(); },
+      },
       backup: { native: false },
     };
   }
@@ -339,7 +354,7 @@
     const urls = new Map();
     const saved = [];
     return {
-      kind: 'memory', files: F, saved,
+      kind: 'memory', files: F, saved, assistant: root.__invAssistant || null,
       ocr: (blob, say) => root.Receipt.browserOcr(blob, say),
       lookupBook: webBookLookup,
       info() { return { platform: 'memory', vault: 'Testhvelv' }; },

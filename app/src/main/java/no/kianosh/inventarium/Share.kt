@@ -115,6 +115,12 @@ object Share {
 
   private fun handle(c: Context, req: HttpRequest): HttpResponse {
     val p = req.path
+    // AI assistants have addresses and keys of their own, and never get further than these (AssistantAccess.kt).
+    if (Assistant.owns(p)) {
+      val who = AssistantKeys.nameOf(c, req)
+      if (who != null) lastActivity = System.currentTimeMillis()
+      return AssistantAccess.handle(c, req, who, vault(c))
+    }
     if (p.startsWith("/api/")) {
       val api = p.removePrefix("/api/")
       when (api) {
@@ -162,6 +168,18 @@ object Share {
           api == "prune" && req.method == "POST" -> {
             val gone = synchronized(lock) { v.prune(safePath(JSONObject(req.bodyText()).optString("path"))) }
             HttpResponse.json(JSONObject().put("ok", true).put("gone", gone).toString())
+          }
+          api == "assistant" && req.method == "GET" -> HttpResponse.json(AssistantAccess.stateJson(c))
+          api == "assistant/file" && req.method == "GET" -> AssistantAccess.suggestions(c).file(req.query["name"].orEmpty())
+            ?.let { HttpResponse.Bytes(200, Vault.mimeOf(it.name), it.readBytes()) } ?: HttpResponse.error(404, "Fant ikke filen")
+          api == "assistant/key" && req.method == "POST" -> HttpResponse.json(AssistantKeys.create(c, JSONObject(req.bodyText(4096)).optString("name")).toString()).also { listener?.invoke() }
+          api == "assistant/forget" && req.method == "POST" -> {
+            AssistantKeys.remove(c, JSONObject(req.bodyText(4096)).optString("name")); listener?.invoke()
+            HttpResponse.json("{\"ok\":true}")
+          }
+          api == "assistant/decide" && req.method == "POST" -> {
+            val b = JSONObject(req.bodyText(16 * 1024))
+            HttpResponse.json(AssistantAccess.decide(c, b.optString("id"), b.optString("status"), b.optString("path"))).also { listener?.invoke() }
           }
           else -> HttpResponse.error(404, "Ukjent adresse")
         }
