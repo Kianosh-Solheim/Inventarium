@@ -2,7 +2,7 @@
  * unwrapped, the card that came with it, and 3D files (GLB, STL, OBJ) from a scanner app or a drawing program.
  *
  * View3D.open(thing): thing = { title, author, book, giver, lapp, load(slot) → Promise<Blob>, sides: {slot: true},
- *   bag: whether the wrapping is a gift bag, bow: the colour of the ribbon and bow or null, photo: Promise-returning function or null, models: [{ name, load }] }. The slots are Model.SIDES.
+ *   bag: whether the wrapping is a gift bag, roll: whether it is a rounded parcel, bow: the colours of the ribbon and bow or null, photo: Promise-returning function or null, models: [{ name, load }] }. The slots are Model.SIDES.
  *
  * Nothing is stored here; proportions come from the pictures, which Straighten has made flat and true to shape.
  * Three.js is loaded the first time, like in the shelf (shelf.js).
@@ -187,7 +187,7 @@
         return { f, s };
       });
       shadows(g);
-      const tie = bow ? ribbon(w, h, t, bow, tag) : null, node = tie ? new T.Group().add(g, tie.node) : g;
+      const tie = bow ? ribbon(w, h, t, bow, tag, boxBands) : null, node = tie ? new T.Group().add(g, tie.node) : g;
       const ease = x => { const c = Math.max(0, Math.min(1, x)); return c * c * (3 - 2 * c); };
       function open(whole) {
         // the ribbon comes off first
@@ -219,15 +219,26 @@
       return new T.Mesh(geo, mat);
     }
 
-    /** Ribbon round a parcel of [w] × [h] × [t] both ways, tied in a curled bow on the front, with the card [tag] on it. */
-    function ribbon(w, h, t, colour, tag) {
-      const wide = Math.min(w, h) * 0.085, V = (x, y, z) => new T.Vector3(x, y, z), g = new T.Group(), z = t / 2;
-      let seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-      const spark = blank(128, 512, (x, W, H) => { x.fillStyle = colour; x.fillRect(0, 0, W, H); for (let k = 0; k < 420; k++) { x.fillStyle = 'rgba(255,255,255,' + (0.12 + rnd() * 0.5) + ')'; const r = 0.5 + rnd() * 1.1; x.fillRect(rnd() * W, rnd() * H, r, r); } });
-      const map = texture(spark); map.wrapS = map.wrapT = T.RepeatWrapping;
-      const satin = new T.MeshStandardMaterial({ map, roughness: 0.34, metalness: 0.12, side: T.DoubleSide }), mats = [satin];
-      const e = 0.004, band = (bw, bh, bd, x, y, zz) => g.add(box(bw, bh, bd, satin, x, y, zz));
+    /** Ribbon both ways round a box, for [ribbon]. */
+    function boxBands(w, h, t, wide, satins) {
+      const g = new T.Group(), z = t / 2, e = 0.004, band = (bw, bh, bd, x, y, zz) => g.add(box(bw, bh, bd, satins[0], x, y, zz));
       for (const s of [-1, 1]) { band(wide, h + 2 * e, e, 0, 0, s * (z + e / 2)); band(w + 2 * e, wide, e, 0, 0, s * (z + e)); band(wide, e, t, 0, s * (h / 2 + e / 2), 0); band(e, wide, t, s * (w / 2 + e / 2), 0, 0); }
+      return g;
+    }
+
+    /**
+     * Ribbon round a parcel of [w] × [h] × [t], tied in a curled bow on the front, with the card [tag] on it. [bands]
+     * makes the part that goes round. Several [colours] are as many ribbons tied together.
+     */
+    function ribbon(w, h, t, colours, tag, bands) {
+      const wide = Math.min(w, h) * 0.085, V = (x, y, z) => new T.Vector3(x, y, z), g = new T.Group(), z = t / 2, e = 0.004;
+      let seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+      const satins = [].concat(colours).map(colour => {
+        const map = texture(blank(128, 512, (x, W, H) => { x.fillStyle = colour; x.fillRect(0, 0, W, H); for (let k = 0; k < 420; k++) { x.fillStyle = 'rgba(255,255,255,' + (0.12 + rnd() * 0.5) + ')'; const r = 0.5 + rnd() * 1.1; x.fillRect(rnd() * W, rnd() * H, r, r); } }));
+        map.wrapS = map.wrapT = T.RepeatWrapping;
+        return new T.MeshStandardMaterial({ map, roughness: 0.34, metalness: 0.12, side: T.DoubleSide });
+      }), mats = [...satins], satin = k => satins[k % satins.length];
+      g.add(bands(w, h, t, wide, satins));
       const knot = new T.Group(), size = Math.min(w, h); knot.position.z = z + e; g.add(knot);
       // loops: out from the knot, over and back in, in two layers, each a little different
       for (let k = 0; k < 13; k++) {
@@ -236,16 +247,16 @@
         knot.add(strip(q => {
           const r = Math.pow(Math.sin(Math.PI * q), 0.75) * long, lift = -Math.sin(2 * Math.PI * q) * fat + fat * 0.3 * Math.sin(Math.PI * q);
           return { p: out.clone().multiplyScalar(r).addScaledVector(over, lift).add(V(0, 0, wide * 0.3)), a: side.clone().addScaledVector(out, twist * Math.sin(Math.PI * q)).normalize() };
-        }, wide, 28, satin));
+        }, wide, 28, satin(k)));
       }
       // the ends, curled with the scissors, hanging out over the edges
-      for (const [a, long, turns] of [[0.35, 0.62, 3.2], [2.5, 0.5, 2.6], [-0.75, 0.46, 2.4]]) {
+      [[0.35, 0.62, 3.2], [2.5, 0.5, 2.6], [-0.75, 0.46, 2.4]].forEach(([a, long, turns], k) => {
         const out = V(Math.cos(a), Math.sin(a), 0), side = V(-Math.sin(a), Math.cos(a), 0), r = size * 0.055;
         knot.add(strip(q => {
           const c = q * turns * Math.PI * 2, d = size * (0.1 + long * q);
           return { p: out.clone().multiplyScalar(d).addScaledVector(side, Math.sin(c) * r).add(V(0, 0, r + wide * 0.35 + Math.cos(c) * r)), a: out.clone().addScaledVector(side, 0.25).normalize() };
-        }, wide * 0.8, 90, satin));
-      }
+        }, wide * 0.8, 90, satin(k)));
+      });
       if (tag) {
         const a = tag.width / tag.height, th = size * 0.66 / Math.max(1, a), label = flat(tag, null, th * a, th);
         // tied on by its upper part, resting on the bow and out over the edge nearest the viewer
@@ -258,6 +269,68 @@
         g.traverse(n => { if (n.isMesh) n.castShadow = p < 0.4; });
       }
       return { node: g, loosen, high: size * 0.3 };
+    }
+
+    /**
+     * A long, rounded parcel, as soft or oval things make: one sheet of paper round something of size [inner], folded
+     * in at both ends, with a ribbon [bow] once round the middle. The pictures are of the parcel from above and from
+     * below. It lies down until it is unwrapped, and opens like a shell, from the front.
+     */
+    function roll(front, backC, inner, bow, tag) {
+      const a = front.width / front.height, h = inner ? Math.max(inner.h * 1.22, inner.w * 1.2 / a) : a > 1 ? 1.3 / a : 1, w = h * a;
+      const t = inner ? Math.max(h * 0.5, inner.t * 1.32) : h * 0.7, cap = Math.min(0.25, t / 2 / w), N = 48, M = 28, white = plain('#f1ede4', 0.95, { side: T.BackSide });
+      const paper = paint(front, 0.42), backM = paint(backC || paperBack(front), 0.42), mats = [paper, backM, white];
+      const ease = x => { const c = Math.max(0, Math.min(1, x)); return c * c * (3 - 2 * c); };
+      const pow = (v, n) => Math.sign(v) * Math.pow(Math.abs(v), n);
+      /** The paper at u along the parcel and the angle q from the front round over the top; [out] is a little outside it. */
+      const at = (u, q, out) => {
+        const end = 1 - ease(Math.min(u, 1 - u) / 0.13), dent = 1 + 0.012 * Math.sin(u * 23 + q * 3) * Math.sin(q * 5 + u * 9) * (1 - end);
+        return new T.Vector3((u - 0.5) * w, pow(Math.sin(q), 0.82) * (h / 2 + out) * (1 - end * 0.05) * dent, pow(Math.cos(q), 0.82) * (t / 2 + out) * (1 - end * 0.42) * dent);
+      };
+      const g = new T.Group(), halves = [1, -1].map(s => {
+        const n = new T.Group(); n.position.z = -t / 2;
+        const add = (mat, nu, nv, place, uvAt) => {
+          const pos = [], uv = [], index = [];
+          for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) { const p = place(i / nu, j / nv); pos.push(p.x, p.y, p.z + t / 2); uv.push(...uvAt(i / nu, j / nv, p)); }
+          for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const c = i * (nv + 1) + j, d = c + nv + 1; index.push(c, d, c + 1, d, d + 1, c + 1); }
+          const geo = new T.BufferGeometry();
+          geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); geo.setIndex(index); geo.computeVertexNormals();
+          n.add(new T.Mesh(geo, mat), new T.Mesh(geo, white));
+        };
+        const turn = Math.PI / 2;
+        // the picture shows the parcel straight on; near the edge, where that would smear it, it follows the paper instead
+        const across = (y, j) => 0.5 + (y / h * 0.6 + s * j / 2 * 0.4);
+        const way = (from, j) => s > 0 ? from + j * turn : -(from + (1 - j) * turn), far = j => s > 0 ? j : 1 - j;
+        add(paper, N, M, (i, j) => at(i, way(0, j), 0), (i, j, p) => [i, across(p.y, far(j))]);
+        add(backM, N, M, (i, j) => at(i, way(turn, j), 0), (i, j, p) => [1 - i, across(p.y, 1 - far(j))]);
+        // the folded ends, in the paper beside them
+        for (const u of [0, 1]) {
+          const turned = u ? 1 : -1;
+          add(paper, 5, M * 2, (i, j) => { const q = s * (turned * s > 0 ? j : 1 - j) * Math.PI, p = at(u, q, 0); p.y *= 1 - i; p.z *= 1 - i; return p; },
+            (i, j, p) => [u ? 1 - cap * (0.5 - p.z / t) : cap * (0.5 - p.z / t), 0.5 + p.y / h]);
+        }
+        g.add(n); return { n, s };
+      });
+      const round = (ww, hh, tt, wide, satins) => {
+        const n = new T.Group(), many = satins.length, step = wide * 1.02;
+        satins.forEach((m, k) => { const x = (k - (many - 1) / 2) * step; n.add(strip(q => ({ p: at(0.5 + x / w, q * Math.PI * 2, 0.01), a: new T.Vector3(1, 0, 0) }), wide, 96, m)); });
+        return n;
+      };
+      shadows(g);
+      const tie = bow ? ribbon(w, h * 1.1, t * 1.02, bow, tag, round) : null, node = tie ? new T.Group().add(g, tie.node) : g;
+      function open(whole) {
+        const p = tie ? Math.max(0, (whole - 0.24) / 0.76) : whole;
+        if (tie) tie.loosen(ease(whole / 0.26));
+        const wide = ease(p / 0.6), gone = ease((p - 0.6) / 0.4);
+        halves.forEach(({ n, s }) => { n.rotation.x = -s * wide * 1.75; });
+        g.position.z = -gone * 0.35;
+        for (const m of mats) { m.transparent = gone > 0; m.opacity = 1 - gone; m.depthWrite = gone < 0.5; }
+        g.visible = gone < 1;
+        g.traverse(n => { if (n.isMesh) n.castShadow = gone < 0.4; });
+      }
+      open(0);
+      // [from]: what is in it shows when the paper has begun to part, so a corner never pokes through a rounded side
+      return { node, w, h, t, open, from: tie ? 0.3 : 0.08, lie: p => 1 - ease((p - 0.72) / 0.28), view: { w, h: t + (tie ? tie.high : 0), t: h }, travel: { w, h: t * 1.6, t: h + t }, tilt: 0.42 };
     }
 
     /** A card that is not folded, cut out along the picture's own outline when it has one (a heart, a star). */
@@ -379,7 +452,7 @@
       object.position.sub(mid); n.add(object); n.scale.setScalar(s); g.add(n);
       return { node: shadows(g), w: size.x * s, h: size.y * s, t: size.z * s };
     }
-    return { book, block, print, parcel, bag, card, tag, model };
+    return { book, block, print, parcel, roll, bag, card, tag, model };
   }
 
   async function readModel(T, name, blob) {
@@ -465,7 +538,7 @@
       else if (cover) inner = make.block(cover, spine, back || flat(cover), top);
       else if (wrap && models.length) { innerModel = models[0]; innerModel.shape = make.model(await readModel(T, innerModel.name, await innerModel.load())); inner = innerModel.shape; }
       else if (wrap && photo) inner = make.print(photo);
-      if (wrap) parcel = thing.bag ? make.bag(wrap, wrapSide, wrapBack, inner, cf) : make.parcel(wrap, wrapSide, wrapBack, wrapEnd, inner, thing.bow, cf);
+      if (wrap) parcel = thing.bag ? make.bag(wrap, wrapSide, wrapBack, inner, cf) : thing.roll ? make.roll(wrap, wrapBack, inner, thing.bow, cf) : make.parcel(wrap, wrapSide, wrapBack, wrapEnd, inner, thing.bow, cf);
       // both sides and no inside: a card that is not folded
       if (cf && cb && !ci) card = make.tag(cf, cb);
       else if (cf || ci) card = make.card(cf || blank(700, 1000, (x, w, h) => { x.fillStyle = '#f7f4ec'; x.fillRect(0, 0, w, h); }), ci, cb, thing);
@@ -557,7 +630,7 @@
     function frame(dt) {
       if (S.wrapP !== S.wrapTo) S.wrapP = toward(S.wrapP, S.wrapTo, dt / 2.6);
       if (S.cardP !== S.cardTo) S.cardP = toward(S.cardP, S.cardTo, dt / 1.3);
-      if (parcel) { parcel.open(S.wrapP); if (inner) inner.node.visible = S.wrapP > 0; if (inner && parcel.hold) inner.node.position.y = S.wrapP < 1 ? parcel.hold(S.wrapP) : 0; }
+      if (parcel) { parcel.open(S.wrapP); if (inner) inner.node.visible = S.wrapP > (parcel.from || 0); if (inner && parcel.hold) inner.node.position.y = S.wrapP < 1 ? parcel.hold(S.wrapP) : 0; }
       if (card) { card.open(S.cardP); card.node.position.y = card.closed.h / 2 + (card.h > card.closed.h ? S.cardP * card.closed.h / 2 : 0); }
       const lie = parcel && parcel.lie ? parcel.lie(S.wrapP) : 0, stood = midY(parcel && S.wrapP < 1 ? parcel : inner || { h: 1 });
       gift.rotation.x = -lie * Math.PI / 2; gift.position.y = lie ? stood * Math.sin((1 - lie) * Math.PI / 2) + parcel.t / 2 * Math.cos((1 - lie) * Math.PI / 2) : stood;
