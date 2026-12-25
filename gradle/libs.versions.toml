@@ -8,6 +8,8 @@ documentfile = "1.0.1"
 codeScanner = "16.1.0"
 fragment = "1.8.5"
 textRecognition = "16.0.1"
+junit = "4.13.2"
+json = "20250517"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -21,6 +23,9 @@ androidx-fragment = { group = "androidx.fragment", name = "fragment-ktx", versio
 # Text in pictures of receipts, with the Latin model inside the app so it works offline.
 mlkit-text-recognition = { group = "com.google.mlkit", name = "text-recognition", version.ref = "textRecognition" }
 gms-code-scanner = { group = "com.google.android.gms", name = "play-services-code-scanner", version.ref = "codeScanner" }
+# Tests on the build machine; Android's own org.json is only a shell there.
+junit = { group = "junit", name = "junit", version.ref = "junit" }
+json = { group = "org.json", name = "json", version.ref = "json" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

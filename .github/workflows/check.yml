@@ -25,8 +25,8 @@ jobs:
       - name: Build
         run: |
           set -o pipefail
-          gradle --no-configuration-cache :app:assembleDebug 2>&1 | tee build.log || {
-            grep -E '^e: |error:|What went wrong' -A2 build.log | head -40 | while IFS= read -r line; do echo "::error::${line}"; done
+          gradle --no-configuration-cache :app:testDebugUnitTest :app:assembleDebug 2>&1 | tee build.log || {
+            grep -E '^e: |error:|FAILED|What went wrong' -A2 build.log | head -40 | while IFS= read -r line; do echo "::error::${line}"; done
             exit 1
           }
       - uses: actions/upload-artifact@v5

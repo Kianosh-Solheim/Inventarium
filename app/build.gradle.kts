@@ -45,6 +45,8 @@ android {
 
   buildFeatures { buildConfig = true }
 
+  testOptions { unitTests.isReturnDefaultValues = true }
+
   dependenciesInfo {
     includeInApk = false
     includeInBundle = false
@@ -60,4 +62,6 @@ dependencies {
   implementation(libs.gms.code.scanner)
   implementation(libs.mlkit.text.recognition)
   implementation(libs.androidx.fragment)
+  testImplementation(libs.junit)
+  testImplementation(libs.json)
 }
