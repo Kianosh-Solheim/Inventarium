@@ -16,6 +16,7 @@
     bookGroup: localStorage.getItem('inv.bookGroup') || 'collection', bookSort: localStorage.getItem('inv.bookSort') || 'author', bookView: localStorage.getItem('inv.bookView') || 'grid', bq: '',
     settings: { name: 'Inventarium', owner: 'Kianosh F. Solheim', logo: null, rates: {}, warnDays: 60, lookup: true }, itemsDir: 'Inventarium', filesDir: 'Filer',
     view: localStorage.getItem('inv.view') || 'list', sort: localStorage.getItem('inv.sort') || 'value-desc',
+    suggestions: [], assistantKeys: null, newKey: null,
     place: null, q: '', onlyMissing: false, loading: false, error: null, draft: null,
   };
   const wide = window.matchMedia('(min-width: 1000px)');
@@ -224,6 +225,7 @@
       if (S.fileMap.has(SETTINGS)) {
         try { S.settings = Object.assign({ name: 'Inventarium', owner: 'Kianosh F. Solheim', logo: null, rates: {}, warnDays: 60, lookup: true }, JSON.parse(await S.store.readText(SETTINGS))); } catch (_) {}
       }
+      await loadSuggestions();
       S.error = null;
     } catch (e) {
       S.error = e.message || String(e);
@@ -267,7 +269,9 @@
     onNative(name, data) {
       if (name === 'update') onUpdate(data);
       if (name === 'shared') receiveShared();
-      if (name === 'share' && route().kind === 'innstillinger') render();
+      if (name === 'share' && route().kind === 'innstillinger') loadSuggestions().then(render);
+      // an assistant suggested something, or a browser answered it
+      if (name === 'share' && ['home', 'forslag'].includes(route().kind) && !S.draft) { const n = S.suggestions.length; loadSuggestions().then(() => { if (S.suggestions.length !== n) return load().then(render); }); }
     },
     /** The phone no longer knows this browser (signed out there, or the session ran out). */
     signedOut() { if (!S.signedOutShown) { S.signedOutShown = true; render(); } },
@@ -335,6 +339,7 @@
     else if (r.kind === 'innstillinger') { main.classList.add('full'); main.append(settingsPage()); }
     else if (r.kind === 'statistikk') { main.classList.add('full'); main.append(statsPage()); }
     else if (r.kind === 'kvittering') { main.classList.add('full'); main.append(receiptPage()); }
+    else if (r.kind === 'forslag') { main.classList.add('full'); main.append(suggestionsPage()); }
     else if (r.kind === 'mangler') { main.classList.add('full'); main.append(gapsPage()); }
     else if (r.kind === 'importer') { main.classList.add('full'); main.append(importPage()); }
     else if (['boker', 'b', 'be', 'nybok'].includes(r.kind)) {
@@ -356,7 +361,7 @@
     }
     shell.append(main, panel);
     app.append(shell);
-    const full = !isWide && ['i', 'e', 'ny', 'b', 'be', 'nybok', 'kvittering', 'mangler', 'importer'].includes(r.kind);
+    const full = !isWide && ['i', 'e', 'ny', 'b', 'be', 'nybok', 'kvittering', 'mangler', 'forslag', 'importer'].includes(r.kind);
     if (!isWide && !full) app.append(bottomNav(r));
   }
 
@@ -422,10 +427,10 @@
   function side(r) {
     const pl = M.places(S.items);
     const nav = h('nav', { 'aria-label': 'Plasseringer' },
-      h('button', { 'aria-current': !S.place && !['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering', 'mangler', 'importer'].includes(r.kind) ? 'true' : null, onclick: () => { S.place = null; if (['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering', 'mangler', 'importer'].includes(r.kind)) go(''); else render(); } }, h('span', {}, 'Alle'), h('span', { class: 'n' }, String(S.items.length))));
-    for (const p of pl) nav.append(h('button', { 'aria-current': S.place === p.name ? 'true' : null, onclick: () => { S.place = p.name; if (['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering', 'mangler', 'importer'].includes(r.kind)) go(''); else render(); } }, h('span', {}, p.name), h('span', { class: 'n' }, M.kr(p.value))));
+      h('button', { 'aria-current': !S.place && !['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering', 'mangler', 'forslag', 'importer'].includes(r.kind) ? 'true' : null, onclick: () => { S.place = null; if (['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering', 'mangler', 'forslag', 'importer'].includes(r.kind)) go(''); else render(); } }, h('span', {}, 'Alle'), h('span', { class: 'n' }, String(S.items.length))));
+    for (const p of pl) nav.append(h('button', { 'aria-current': S.place === p.name ? 'true' : null, onclick: () => { S.place = p.name; if (['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering', 'mangler', 'forslag', 'importer'].includes(r.kind)) go(''); else render(); } }, h('span', {}, p.name), h('span', { class: 'n' }, M.kr(p.value))));
     const carried = S.items.filter(i => i.carry);
-    if (carried.length) nav.append(h('button', { 'aria-current': S.place === CARRY ? 'true' : null, onclick: () => { S.place = CARRY; if (['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering', 'mangler', 'importer'].includes(r.kind)) go(''); else render(); } }, h('span', {}, 'Følger med meg'), h('span', { class: 'n' }, M.kr(M.total(carried)))));
+    if (carried.length) nav.append(h('button', { 'aria-current': S.place === CARRY ? 'true' : null, onclick: () => { S.place = CARRY; if (['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering', 'mangler', 'forslag', 'importer'].includes(r.kind)) go(''); else render(); } }, h('span', {}, 'Følger med meg'), h('span', { class: 'n' }, M.kr(M.total(carried)))));
     return h('aside', { class: 'side' },
       h('div', { style: 'display:flex;flex-direction:column;gap:12px' }, h('div', { class: 'brand' }, crest(48), h('div', { style: 'min-width:0' }, ownerLine(), h('h1', {}, S.settings.name || 'Inventarium'))),
         h('div', {}, h('div', { class: 'soft', style: 'font-size:13px' }, 'Samlet verdi, ' + S.items.length + ' eiendeler'), h('div', { class: 'big' }, M.kr(M.total(M.counted(S.items, S.books)))),
@@ -438,6 +443,7 @@
         h('a', { href: '#/boker', 'aria-current': ['boker', 'b', 'be', 'nybok', 'importer'].includes(r.kind) ? 'page' : null }, 'Bøker', h('span', { class: 'soft', style: 'margin-left:6px' }, String(S.books.length))),
         h('a', { href: '#/statistikk', 'aria-current': r.kind === 'statistikk' ? 'page' : null }, 'Statistikk'),
         h('a', { href: '#/mangler', 'aria-current': r.kind === 'mangler' ? 'page' : null }, 'Mangler noe', h('span', { class: 'soft', style: 'margin-left:6px' }, String(lacking().length))),
+        S.suggestions.length || r.kind === 'forslag' ? h('a', { href: '#/forslag', 'aria-current': r.kind === 'forslag' ? 'page' : null }, 'Forslag', h('span', { class: 'soft', style: 'margin-left:6px' }, String(S.suggestions.length))) : null,
         h('a', { href: '#/eksport', 'aria-current': r.kind === 'eksport' ? 'page' : null }, 'Eksport'),
         h('a', { href: '#/innstillinger', 'aria-current': r.kind === 'innstillinger' ? 'page' : null }, 'Innstillinger og backup')),
       h('p', { class: 'soft', style: 'font-size:12px;margin:0' }, 'Hvelv: ' + (S.store.info().vault || '')));
@@ -491,6 +497,7 @@
       h('option', { value: 'alle', selected: S.how === null || S.how === undefined }, 'Alle måter'),
       ['', 'brukt', 'gave'].map(k => h('option', { value: k, selected: S.how === k }, M.HOW_NAMES[k] + ' (' + S.items.filter(i => i.how === k).length + ')'))) : null;
     frag.append(h('div', { class: 'subbar' }, h('span', { id: 'count' }, countText(list)), h('span', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end' }, colSeg, howSel, sortSel)));
+    if (S.suggestions.length) frag.append(h('p', { class: 'notice' }, suggestionCount() + ' fra KI-assistenter venter på deg. ', h('a', { href: '#/forslag' }, 'Se gjennom')));
     const miss = S.items.filter(missingReceipt).length;
     if (miss) frag.append(h('p', { class: 'notice' }, miss + (miss === 1 ? ' eiendel lenker' : ' eiendeler lenker') + ' til en kvittering som ikke finnes i hvelvet. ',
       h('button', { onclick: () => { S.onlyMissing = !S.onlyMissing; render(); } }, S.onlyMissing ? 'Vis alle' : 'Vis bare disse')));
@@ -800,17 +807,23 @@
     const im = h('img', { alt: title }); setSrc(im, paths[start]); pages.append(im);
   }
 
-  async function openFile(path) {
+  /** Shows a file of the vault, or [blob], one that is not in it yet. */
+  async function openFile(path, blob) {
+    if (blob && M.isImage(path)) {
+      const im = h('img', { alt: path }); im.src = URL.createObjectURL(blob); im.onload = () => URL.revokeObjectURL(im.src);
+      const pages = overlay(path); pages.append(im); pages.parentNode.querySelector('.ob .btn').remove(); return;
+    }
     if (M.isImage(path)) return openImages([path], 0, M.basename(path));
     if (!M.isPdf(path)) return S.store.openExternally(path);
     S.overlayPath = path;
     const pages = overlay(M.basename(path));
+    if (blob) pages.parentNode.querySelector('.ob .btn').remove();
     pages.append(h('p', { style: 'color:#fff' }, 'Åpner …'));
     try {
       const lib = window.pdfjsLib;
       if (!lib) throw new Error('Ingen PDF-leser');
       lib.GlobalWorkerOptions.workerSrc = 'lib/pdf.worker.min.js';
-      const data = new Uint8Array(await (await S.store.readBlob(path)).arrayBuffer());
+      const data = new Uint8Array(await (blob || await S.store.readBlob(path)).arrayBuffer());
       const doc = await lib.getDocument({ data }).promise;
       pages.innerHTML = '';
       const width = Math.min(pages.clientWidth - 16, 900);
@@ -825,7 +838,7 @@
       }
     } catch (e) {
       pages.innerHTML = '';
-      pages.append(h('p', { style: 'color:#fff' }, 'Kunne ikke vise PDF-en her.'), h('button', { class: 'btn', onclick: () => S.store.openExternally(path) }, 'Åpne i annen app'));
+      pages.append(h('p', { style: 'color:#fff' }, 'Kunne ikke vise PDF-en her.'), blob ? '' : h('button', { class: 'btn', onclick: () => S.store.openExternally(path) }, 'Åpne i annen app'));
     }
   }
 
@@ -1205,6 +1218,47 @@
     };
   }
 
+  /** What is wrong with an item's draft, or null when it can be saved. */
+  function itemError(D) {
+    if (!D.name.trim()) return 'Gi eiendelen et navn.';
+    if (D.value.trim() !== '' && M.num(D.value) === null) return 'Verdien må være et tall, for eksempel 1499 eller 1341,88.';
+    return acqError(D) || historyError(D);
+  }
+
+  /** Writes a draft to the vault, as the item [it] or a new one, and returns the path of its note. The vault is not read again here. */
+  async function storeItem(it, D) {
+    const name = M.safeName(D.name), value = D.value.trim() === '' ? null : M.num(D.value);
+    const taken = new Set(S.files.map(f => f.p));
+    // Its own folder, inside the collection's when it is a part; leaving the collection, it moves back beside it.
+    const col = D.collection ? S.byPath.get(D.collection) : null;
+    const home = col ? M.partsFolder(col.path) : it ? M.container(it.parent ? it.parent.path : it.path) : S.itemsDir;
+    const plan = it ? M.relocation(it, home, name, [...taken], S.use) : { path: M.newNote(home, name, taken), moves: [] };
+    const path = plan.path, dir = M.dirname(path);
+    const images = [];
+    let n = 0;
+    for (const im of D.images) {
+      if (!im.blob) { images.push(im.path ? M.basename(im.path) : im.link); continue; }
+      n++;
+      const data = await X.shrink(im.blob, 2000);
+      const blob = await (await fetch(data)).blob();
+      const p = M.newFile(dir, name + (D.images.length > 1 ? ' ' + n : '') + '.jpg', taken);
+      await S.store.writeBlob(p, blob); taken.add(p); images.push(M.basename(p));
+    }
+    const receipts = await storeFiles(D.receipts, dir, taken);
+    const acq = await acqForm(D, dir, taken), three = await storeThree(D, name, dir, taken);
+    if (!images.length && three.sides.front) images.push(three.sides.front);   // the straightened front serves as the picture too
+    const warranty = D.warranty || M.autoWarranty({ date: D.date, how: D.how, category: D.category }, longCats()) || null;
+    const text = M.noteText(it, { places: D.places, images, value, date: D.date || null, receipts, body: M.joinHistory(D.body, D.history), category: D.category, warranty, barcode: D.barcode, carry: D.carry, home: D.carry ? D.home : '', collection: col ? col.name : '',
+      serials: M.splitCodes(D.serials), imeis: M.splitCodes(D.imeis).map(x => /^[\d ]+$/.test(x) ? x.replace(/ /g, '') : x), ...acq, three, ...(D.loan || {}) });
+    if (warranty && S.store.askNotifications) S.store.askNotifications();
+    S.newBarcode = null;
+    if (it) await relocate(plan); else await openBases(home);
+    await S.store.writeText(path, text);
+    if (it && name !== it.name && (it.parts || S.booksOf.has(it.path))) await relinkParts(it.path, name, plan.moves);
+    await suggestionDone(D, path);
+    return path;
+  }
+
   function editView(it, inPanel, colArg) {
     const key = it ? it.path : '__new' + (colArg || '');
     if (!S.draft || S.draft.key !== key) S.draft = Object.assign(startDraft(it, colArg), { key });
@@ -1359,41 +1413,11 @@
 
     async function save() {
       if (D.saving) return;
-      const name = M.safeName(D.name);
-      if (!D.name.trim()) { D.error = 'Gi eiendelen et navn.'; return rerender(); }
-      const value = D.value.trim() === '' ? null : M.num(D.value);
-      if (D.value.trim() !== '' && value === null) { D.error = 'Verdien må være et tall, for eksempel 1499 eller 1341,88.'; return rerender(); }
-      if (acqError(D)) { D.error = acqError(D); return rerender(); }
-      if (historyError(D)) { D.error = historyError(D); return rerender(); }
+      const bad = itemError(D);
+      if (bad) { D.error = bad; return rerender(); }
       D.saving = true; D.error = null; saveBtn.disabled = true; saveBtn.textContent = 'Lagrer …';
       try {
-        const taken = new Set(S.files.map(f => f.p));
-        // Its own folder, inside the collection's when it is a part; leaving the collection, it moves back beside it.
-        const col = D.collection ? S.byPath.get(D.collection) : null;
-        const home = col ? M.partsFolder(col.path) : it ? M.container(it.parent ? it.parent.path : it.path) : S.itemsDir;
-        const plan = it ? M.relocation(it, home, name, [...taken], S.use) : { path: M.newNote(home, name, taken), moves: [] };
-        const path = plan.path, dir = M.dirname(path);
-        const images = [];
-        let n = 0;
-        for (const im of D.images) {
-          if (!im.blob) { images.push(im.path ? M.basename(im.path) : im.link); continue; }
-          n++;
-          const data = await X.shrink(im.blob, 2000);
-          const blob = await (await fetch(data)).blob();
-          const p = M.newFile(dir, name + (D.images.length > 1 ? ' ' + n : '') + '.jpg', taken);
-          await S.store.writeBlob(p, blob); taken.add(p); images.push(M.basename(p));
-        }
-        const receipts = await storeFiles(D.receipts, dir, taken);
-        const acq = await acqForm(D, dir, taken), three = await storeThree(D, name, dir, taken);
-        if (!images.length && three.sides.front) images.push(three.sides.front);   // the straightened front serves as the picture too
-        const warranty = D.warranty || M.autoWarranty({ date: D.date, how: D.how, category: D.category }, longCats()) || null;
-        const text = M.noteText(it, { places: D.places, images, value, date: D.date || null, receipts, body: M.joinHistory(D.body, D.history), category: D.category, warranty, barcode: D.barcode, carry: D.carry, home: D.carry ? D.home : '', collection: col ? col.name : '',
-          serials: M.splitCodes(D.serials), imeis: M.splitCodes(D.imeis).map(x => /^[\d ]+$/.test(x) ? x.replace(/ /g, '') : x), ...acq, three });
-        if (warranty && S.store.askNotifications) S.store.askNotifications();
-        S.newBarcode = null;
-        if (it) await relocate(plan); else await openBases(home);
-        await S.store.writeText(path, text);
-        if (it && name !== it.name && (it.parts || S.booksOf.has(it.path))) await relinkParts(it.path, name, plan.moves);
+        const path = await storeItem(it, D);
         S.draft = null;
         await load();
         go('i', path);
@@ -1418,6 +1442,178 @@
       h('span', { style: 'justify-self:end' }, saveBtn)));
     frag.append(form());
     return frag;
+  }
+
+  // ------------------------------------------------------------------ AI assistants
+
+  const G = window.Suggest;
+  /** What the assistants have suggested and that waits for an answer. */
+  async function loadSuggestions() {
+    if (!S.store.assistant) return;
+    try { const st = await S.store.assistant.state(); S.suggestions = st.suggestions; S.assistantKeys = st.keys; } catch (_) { /* a phone with an older version */ }
+  }
+  /** After a suggestion has been saved to the vault, as it was or changed in the form first. */
+  async function suggestionDone(D, path) {
+    if (!D.suggestion) return;
+    const id = D.suggestion;
+    S.suggestions = S.suggestions.filter(s => s.id !== id);
+    // the note is written; a failure here must not make it look unsaved
+    try { await S.store.assistant.decide(id, 'approved', path); } catch (e) { toast('Lagret, men forslaget kunne ikke krysses av: ' + (e.message || e)); }
+  }
+  const suggestionCount = () => S.suggestions.length === 1 ? '1 forslag' : S.suggestions.length + ' forslag';
+
+  /** A suggestion with what it is about, the draft with its changes in, and the list of them; or { gone } when it cannot be done. */
+  function readSuggestion(s) {
+    const it = s.action === 'new' ? null : G.find(s.book ? S.bookByPath : S.byPath, s.path);
+    if (s.action !== 'new' && !it) return { s, gone: '«' + s.name + '» finnes ikke lenger, eller har fått nytt navn.' };
+    const D = s.book ? startBookDraft(it) : startDraft(it);
+    // a new thing starts empty, not with the filter or code that happens to be on
+    if (!it && !s.book) Object.assign(D, { places: [], carry: false, barcode: '' });
+    if (!it && s.book) D.isbn = '';
+    try {
+      const rows = G.apply(D, s, { it, book: s.book, find: id => { const c = G.find(S.byPath, id); if (!c) throw new Error('Samlingen «' + M.stem(id) + '» finnes ikke lenger.'); return c.path; } });
+      return { s, it, D, rows };
+    } catch (e) { return { s, gone: e.message }; }
+  }
+  /** The draft with the suggestion's pictures and receipts fetched too, ready to save or to open in the form. */
+  async function suggestionDraft(p) {
+    const { s, it, D } = p;
+    const title = s.book ? D.title : D.name;
+    for (const n of s.photos || []) D.images.push({ blob: await S.store.assistant.file(n), name: title + '.' + M.ext(n) });
+    for (const n of s.receipts || []) D.receipts.push({ blob: await S.store.assistant.file(n), name: title + ' (kvittering).' + M.ext(n) });
+    D.suggestion = s.id;
+    D.key = s.book ? (it ? 'book:' + it.path : 'book:new:') : it ? it.path : '__new';
+    return D;
+  }
+  /** Saves one suggestion, with the inventory as it is right now. */
+  async function approve(id) {
+    // it may have been answered in another window
+    await loadSuggestions();
+    const s = S.suggestions.find(x => x.id === id);
+    if (!s) throw new Error('Forslaget er allerede besvart.');
+    const p = readSuggestion(s);
+    if (p.gone) throw new Error(p.gone);
+    const bad = s.book ? bookError(p.D) : itemError(p.D);
+    if (bad) throw new Error(bad);
+    const D = await suggestionDraft(p);
+    const path = await (s.book ? storeBook : storeItem)(p.it, D);
+    await load();
+    return path;
+  }
+
+  function suggestionsPage() {
+    const page = h('div', { class: 'page wide' });
+    if (!wide.matches) page.append(h('div', { class: 'rchead' }, h('a', { class: 'btn small ghost', href: '#/' }, icon('back', 16), 'Tilbake')));
+    page.append(h('h1', { class: 't' }, 'Forslag fra KI-assistenter'));
+    if (!S.store.assistant || !S.suggestions.length) {
+      page.append(h('p', { class: 'soft', style: 'margin:0' }, 'Ingen forslag venter. Når en KI-assistent foreslår noe nytt eller en endring, dukker det opp her, og ingenting lagres før du godkjenner det.'),
+        h('div', {}, h('a', { class: 'btn small', href: '#/innstillinger' }, 'Koble til en assistent')));
+      return page;
+    }
+    const msg = h('p', { class: 'progress sugmsg', role: 'status' });
+    let busy = false;
+    const lock = on => { busy = on; for (const b of page.querySelectorAll('button')) b.disabled = on; };
+    const act = async fn => { if (busy) return; lock(true); try { await fn(); render(); } catch (e) { lock(false); msg.textContent = ''; toast(e.message || String(e)); } };
+    page.append(h('p', { class: 'soft', style: 'margin:0' }, 'Ingenting lagres før du godkjenner det.'));
+
+    const list = S.suggestions.map(readSuggestion), able = list.filter(p => !p.gone);
+    if (list.length > 1) page.append(h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' },
+      able.length > 1 ? h('button', { class: 'btn small', onclick: async () => {
+        if (!await ask('Godkjenne og lagre alle ' + able.length + ' forslagene?', 'Godkjenn alle')) return;
+        act(async () => {
+          let done = 0; const failed = [];
+          for (const p of able) {
+            msg.textContent = 'Lagrer ' + (done + failed.length + 1) + ' av ' + able.length + ' …';
+            try { await approve(p.s.id); done++; } catch (e) { failed.push('«' + p.s.name + '»: ' + (e.message || e)); }
+          }
+          toast(done + ' lagret' + (failed.length ? '. Ikke lagret: ' + failed.join(' ') : ''));
+        });
+      } }, 'Godkjenn alle ' + able.length) : null,
+      h('button', { class: 'btn small ghost', onclick: async () => {
+        if (!await ask('Avvise alle ' + list.length + ' forslagene? Ingenting i inventaret endres.', 'Avvis alle')) return;
+        act(async () => { for (const p of list) await S.store.assistant.decide(p.s.id, 'rejected'); await loadSuggestions(); });
+      } }, 'Avvis alle')));
+    page.append(msg);
+
+    for (const p of list) {
+      const { s, it } = p;
+      const twin = s.action === 'new' && (s.book ? S.books : S.items).find(i => i.name.toLowerCase() === M.safeName(s.fields.name).toLowerCase());
+      const card = h('article', { class: 'box sug', 'aria-label': s.name },
+        h('div', { class: 'sughead' }, it ? thumb(it, 'thumb small') : null,
+          h('div', { style: 'min-width:0;flex:1' },
+            h('h2', {}, it ? h('a', { href: s.book ? bookHref(it.path) : itemHref(it.path) }, it.name) : s.name),
+            h('div', { class: 'soft', style: 'font-size:13px' }, 'Fra ' + s.by + ', ' + M.stamp(new Date(s.created)))),
+          h('span', { class: 'badge ' + (s.action === 'new' ? 'pdf' : 'how') }, s.action === 'new' ? (s.book ? 'Ny bok' : 'Ny eiendel') : 'Endring')),
+        s.reason ? h('p', { class: 'sugwhy' }, s.reason) : null);
+      if (twin) card.append(h('p', { class: 'warnText', style: 'margin:0;font-size:14px' }, 'Du har allerede ', h('a', { href: s.book ? bookHref(twin.path) : itemHref(twin.path) }, twin.name), '. Godkjenner du, får du en til.'));
+      if (p.gone) card.append(h('p', { class: 'warnText', style: 'margin:0;font-size:14px' }, p.gone + ' Forslaget kan bare avvises.'));
+      else {
+        const rows = it ? p.rows : p.rows.filter(r => r.label !== 'Navn');
+        if (rows.length) card.append(h('dl', { class: 'sugrows' }, rows.map(r => [h('dt', {}, r.label), h('dd', {}, r.from ? [h('del', {}, r.from), ' '] : null, r.to ? h('ins', {}, r.to) : h('span', { class: 'soft' }, 'Tømmes'))])));
+        else if (it && !(s.photos || s.receipts)) card.append(h('p', { class: 'soft', style: 'margin:0;font-size:14px' }, 'Alt dette står der allerede.'));
+        const files = [...(s.photos || []).map(n => [n, 'Bilde']), ...(s.receipts || []).map(n => [n, 'Kvittering'])];
+        if (files.length) card.append(h('div', { class: 'sugfiles' }, files.map(([n, label]) => {
+          const b = h('button', { class: 'btn small', onclick: async () => { try { await openFile(label + '.' + M.ext(n), await S.store.assistant.file(n)); } catch (e) { toast(e.message || String(e)); } } }, icon(label === 'Bilde' ? 'photo' : 'receipt', 16), label);
+          if (label === 'Bilde') S.store.assistant.file(n).then(blob => { const im = h('img', { alt: '' }); im.onload = () => URL.revokeObjectURL(im.src); im.src = URL.createObjectURL(blob); b.querySelector('svg').replaceWith(im); }).catch(() => {});
+          return b;
+        })));
+      }
+      card.append(h('div', { class: 'sugacts' },
+        p.gone ? null : h('button', { class: 'btn small primary', onclick: () => act(async () => { msg.textContent = 'Lagrer «' + s.name + '» …'; await approve(s.id); toast('Lagret'); }) }, icon('check', 16), 'Godkjenn'),
+        p.gone ? null : h('button', { class: 'btn small', onclick: () => act(async () => { S.draft = await suggestionDraft(readSuggestion(s)); go(s.book ? (it ? 'be' : 'nybok') : (it ? 'e' : 'ny'), it ? it.path : ''); }) }, 'Endre først'),
+        h('button', { class: 'btn small ghost', onclick: () => act(async () => { await S.store.assistant.decide(s.id, 'rejected'); await loadSuggestions(); toast('Avvist'); }) }, 'Avvis')));
+      page.append(card);
+    }
+    return page;
+  }
+
+  /** Copies text. A page from the phone's own address is not "secure" to a browser, so there it goes the old way. */
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); }
+    catch (_) {
+      const t = h('textarea', { style: 'position:fixed;opacity:0' }); t.value = text; document.body.append(t); t.select();
+      const ok = document.execCommand('copy'); t.remove();
+      if (!ok) return toast('Kunne ikke kopiere. Merk teksten og kopier den selv.');
+    }
+    toast('Kopiert');
+  }
+
+  /** Settings: the assistants' access keys, and how to connect one. The key is shown only here, right after it is made. */
+  function assistantSection() {
+    const A = S.store.assistant;
+    if (!A || !S.assistantKeys) return null;
+    const share = S.store.share && S.store.share.state();
+    const base = S.store.kind === 'remote' ? location.origin : (share && share.addresses[0]) || 'http://inventarium.local:8080';
+    const again = async () => { await loadSuggestions(); render(); };
+    const name = h('input', { class: 'input', maxlength: '40', placeholder: 'Navn, for eksempel Claude', 'aria-label': 'Navn på assistenten' });
+    const add = h('form', { class: 'row', style: 'padding:10px 14px', onsubmit: async e => {
+      e.preventDefault();
+      try { S.newKey = await A.addKey(name.value.trim()); await again(); } catch (err) { toast(err.message || String(err)); }
+    } }, name, h('button', { class: 'btn small', type: 'submit', style: 'flex:none' }, 'Lag nøkkel'));
+    const sec = h('section', { style: 'display:flex;flex-direction:column;gap:10px' }, h('h2', { class: 'sec', style: 'margin:0' }, 'KI-assistenter'), h('div', { class: 'box' },
+      S.assistantKeys.map(k => h('div', { class: 'row' }, h('span', { style: 'min-width:0;display:flex;flex-direction:column' }, k.name, h('span', { class: 'soft', style: 'font-size:13px' }, k.used ? 'Sist brukt ' + M.stamp(new Date(k.used)) : 'Ikke brukt ennå')),
+        h('button', { class: 'btn small ghost', onclick: async () => {
+          if (!await ask('Fjerne tilgangen til «' + k.name + '»? Den kommer ikke inn igjen med nøkkelen sin.', 'Fjern')) return;
+          try { await A.forget(k.name); if (S.newKey && S.newKey.name === k.name) S.newKey = null; await again(); } catch (err) { toast(err.message || String(err)); }
+        } }, 'Fjern'))),
+      add,
+      h('a', { class: 'row', href: '#/forslag', style: 'text-decoration:none;color:inherit' }, h('span', {}, 'Forslag som venter'), h('span', { class: 'v' }, String(S.suggestions.length), ' ', icon('next', 16)))));
+    if (S.newKey) {
+      const key = S.newKey.key, bearer = 'Bearer ' + key;
+      const ways = [
+        ['Claude Code', 'claude mcp add --transport http inventarium ' + base + '/mcp --header "Authorization: ' + bearer + '"'],
+        ['Claude Desktop og andre med en JSON-fil (krever Node.js)', JSON.stringify({ mcpServers: { inventarium: { command: 'npx', args: ['-y', 'mcp-remote', base + '/mcp', '--allow-http', '--header', 'Authorization:${AUTH}'], env: { AUTH: bearer } } } }, null, 2)],
+        ['Programmer som støtter MCP over HTTP', 'Adresse: ' + base + '/mcp\nHeader: Authorization: ' + bearer],
+        ['Andre assistenter som kan hente nettsider eller kjøre kommandoer: lim inn dette i samtalen', 'Du kan bruke hjemmeinventaret mitt, Inventarium. Les først veiledningen på ' + base + '/ai og bruk denne nøkkelen: ' + key],
+      ];
+      sec.append(h('div', { class: 'box newkey' }, h('b', {}, 'Nøkkel for ' + S.newKey.name),
+        h('p', { class: 'hint', style: 'margin:0' }, 'Kopier det som passer, nå. Nøkkelen vises ikke igjen, men du kan alltid lage en ny.'),
+        ways.map(([t, v]) => h('div', { class: 'way' }, h('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:8px' }, h('span', {}, t), h('button', { class: 'btn small', style: 'flex:none', onclick: () => copyText(v) }, 'Kopier')), h('pre', {}, v))),
+        h('div', {}, h('button', { class: 'btn small ghost', onclick: () => { S.newKey = null; render(); } }, 'Ferdig'))));
+    }
+    sec.append(h('p', { class: 'hint', style: 'margin:0' }, 'En assistent på en datamaskin på samme Wi-Fi kan lese inventaret med bilder og kvitteringer, og foreslå nye ting og endringer. Den kan ikke lagre noe selv: du godkjenner hvert forslag. Den kommer til bare når «Åpne i nettleser» er på. ',
+      'Det assistenten leser, sendes til den som driver den.', S.store.kind === 'android' ? ' Lettest er det å lage nøkkelen i nettleseren på datamaskinen, så du kan kopiere den rett inn.' : ''));
+    return sec;
   }
 
   // ------------------------------------------------------------------ what is missing, and category suggestions
@@ -2580,16 +2776,57 @@
     go('nybok', collection || '');
   }
 
+  function startBookDraft(b, collectionArg) {
+    return {
+      title: b ? b.name : '', authors: b ? b.authors.join(', ') : '', year: b ? b.year : '', isbn: b ? b.isbn : (S.newIsbn || ''),
+      read: b ? b.read : false, readDate: b ? (b.readDate || '') : '', collection: b ? (b.collection || '') : (collectionArg && S.byPath.has(collectionArg) ? collectionArg : ''),
+      images: b ? b.images.map(i => ({ link: i.link, path: i.path })) : [], value: b && b.value !== null ? String(b.value).replace('.', ',') : '', date: b ? (b.date || '') : '',
+      receipts: b ? b.receipts.map(r => ({ link: r.link, path: r.path })) : [], ...acqDraft(b), three: threeDraft(b),
+      body: b ? b.notes : '', history: b ? b.history.map(e => Object.assign({}, e)) : [], msg: '', error: null, saving: false,
+    };
+  }
+
+  /** What is wrong with a book's draft, or null when it can be saved. */
+  function bookError(D) {
+    if (!D.title.trim()) return 'Gi boken en tittel.';
+    if (!D.collection && D.value.trim() !== '' && M.num(D.value) === null) return 'Verdien må være et tall.';
+    return acqError(D) || historyError(D);
+  }
+
+  /** As storeItem, for a book. */
+  async function storeBook(b, D) {
+    const title = M.safeName(D.title), value = D.collection || D.value.trim() === '' ? null : M.num(D.value);
+    const taken = new Set(S.files.map(f => f.p));
+    const col = D.collection ? S.byPath.get(D.collection) : null;
+    const home = M.booksIn(S.booksDir, col ? col.name : null);
+    // New title or collection: the book's folder moves along with everything in it.
+    const plan = b ? M.relocation(b, home, title, [...taken], S.use) : { path: M.newNote(home, title, taken), moves: [] };
+    const path = plan.path, dir = M.dirname(path);
+    const images = [];
+    let n = 0;
+    for (const im of D.images) {
+      if (!im.blob && !im.dataUrl) { images.push(im.path ? M.basename(im.path) : im.link); continue; }
+      n++;
+      const data = await X.shrink(im.blob || await (await fetch(im.dataUrl)).blob(), 1600);
+      const blob = await (await fetch(data)).blob();
+      const p = M.newFile(dir, title + (n > 1 ? ' ' + n : '') + ' (omslag).jpg', taken);
+      await S.store.writeBlob(p, blob); taken.add(p); images.push(M.basename(p));
+    }
+    const three = await storeThree(D, title, dir, taken);
+    if (!images.length && three.sides.front) images.push(three.sides.front);   // the straightened front serves as the cover too
+    const text = M.bookText(b, { authors: D.authors.split(',').map(x => x.trim()).filter(Boolean), year: D.year, isbn: D.isbn ? (M.isbn13(D.isbn) || D.isbn) : '',
+      read: D.read, readDate: D.readDate, collection: col ? col.name : '', images, value, date: col ? '' : D.date, places: b ? b.places : [], body: M.joinHistory(D.body, D.history),
+      receipts: col ? (b ? b.receipts.map(r => r.path ? M.basename(r.path) : r.link) : []) : await storeFiles(D.receipts, dir, taken), ...await acqForm(D, dir, taken), three });
+    if (b) await relocate(plan); else await openBases(home);
+    await S.store.writeText(path, text);
+    await suggestionDone(D, path);
+    return path;
+  }
+
   function bookEdit(b, inPanel, collectionArg) {
     const key = b ? 'book:' + b.path : 'book:new:' + (collectionArg || '');
     if (!S.draft || S.draft.key !== key) {
-      S.draft = {
-        key, title: b ? b.name : '', authors: b ? b.authors.join(', ') : '', year: b ? b.year : '', isbn: b ? b.isbn : (S.newIsbn || ''),
-        read: b ? b.read : false, readDate: b ? (b.readDate || '') : '', collection: b ? (b.collection || '') : (collectionArg && S.byPath.has(collectionArg) ? collectionArg : ''),
-        images: b ? b.images.map(i => ({ link: i.link, path: i.path })) : [], value: b && b.value !== null ? String(b.value).replace('.', ',') : '', date: b ? (b.date || '') : '',
-        receipts: b ? b.receipts.map(r => ({ link: r.link, path: r.path })) : [], ...acqDraft(b), three: threeDraft(b),
-        body: b ? b.notes : '', history: b ? b.history.map(e => Object.assign({}, e)) : [], msg: '', error: null, saving: false,
-      };
+      S.draft = Object.assign(startBookDraft(b, collectionArg), { key });
       S.newIsbn = null;
     }
     const D = S.draft;
@@ -2680,37 +2917,11 @@
 
     async function save() {
       if (D.saving) return;
-      const title = M.safeName(D.title);
-      if (!D.title.trim()) { D.error = 'Gi boken en tittel.'; return rerender(); }
-      const value = D.collection || D.value.trim() === '' ? null : M.num(D.value);
-      if (!D.collection && D.value.trim() !== '' && value === null) { D.error = 'Verdien må være et tall.'; return rerender(); }
-      if (acqError(D)) { D.error = acqError(D); return rerender(); }
-      if (historyError(D)) { D.error = historyError(D); return rerender(); }
+      const bad = bookError(D);
+      if (bad) { D.error = bad; return rerender(); }
       D.saving = true; D.error = null; saveBtn.disabled = true; saveBtn.textContent = 'Lagrer …';
       try {
-        const taken = new Set(S.files.map(f => f.p));
-        const col = D.collection ? S.byPath.get(D.collection) : null;
-        const home = M.booksIn(S.booksDir, col ? col.name : null);
-        // New title or collection: the book's folder moves along with everything in it.
-        const plan = b ? M.relocation(b, home, title, [...taken], S.use) : { path: M.newNote(home, title, taken), moves: [] };
-        const path = plan.path, dir = M.dirname(path);
-        const images = [];
-        let n = 0;
-        for (const im of D.images) {
-          if (!im.blob && !im.dataUrl) { images.push(im.path ? M.basename(im.path) : im.link); continue; }
-          n++;
-          const data = await X.shrink(im.blob || await (await fetch(im.dataUrl)).blob(), 1600);
-          const blob = await (await fetch(data)).blob();
-          const p = M.newFile(dir, title + (n > 1 ? ' ' + n : '') + ' (omslag).jpg', taken);
-          await S.store.writeBlob(p, blob); taken.add(p); images.push(M.basename(p));
-        }
-        const three = await storeThree(D, title, dir, taken);
-        if (!images.length && three.sides.front) images.push(three.sides.front);   // the straightened front serves as the cover too
-        const text = M.bookText(b, { authors: D.authors.split(',').map(x => x.trim()).filter(Boolean), year: D.year, isbn: D.isbn ? (M.isbn13(D.isbn) || D.isbn) : '',
-          read: D.read, readDate: D.readDate, collection: col ? col.name : '', images, value, date: col ? '' : D.date, places: b ? b.places : [], body: M.joinHistory(D.body, D.history),
-          receipts: col ? (b ? b.receipts.map(r => r.path ? M.basename(r.path) : r.link) : []) : await storeFiles(D.receipts, dir, taken), ...await acqForm(D, dir, taken), three });
-        if (b) await relocate(plan); else await openBases(home);
-        await S.store.writeText(path, text);
+        const path = await storeBook(b, D);
         S.draft = null;
         await load();
         go('b', path);
@@ -2923,6 +3134,7 @@
           ? 'Åpne adressen i en nettleser på samme Wi-Fi, og skriv inn PIN-koden. Nettleseren husker innloggingen i 30 dager. Slås av etter en time uten bruk.'
           : 'Gjør inventaret tilgjengelig for en nettleser på samme Wi-Fi, for eksempel på datamaskinen, med PIN-kode. Ingenting går ut på internett.'));
     }
+    const as = assistantSection(); if (as) page.append(as);
     if (S.store.kind === 'remote') {
       page.append(h('h2', { class: 'sec' }, 'Tilkobling'), h('div', { class: 'box' },
         h('div', { class: 'row' }, h('span', {}, 'Koblet til telefonen'), h('span', { class: 'v' }, S.store.info().vault || '')),

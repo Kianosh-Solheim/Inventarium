@@ -310,6 +310,8 @@ class MiniHttpServer(private val handler: (HttpRequest) -> HttpResponse) {
             "jpg", "jpeg" -> "image/jpeg"
             "webp" -> "image/webp"
             "gif" -> "image/gif"
+            "avif" -> "image/avif"
+            "heic" -> "image/heic"
             "ico" -> "image/x-icon"
             "pdf" -> "application/pdf"
             "epub" -> "application/epub+zip"

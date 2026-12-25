@@ -82,6 +82,7 @@ Nye felt (valgfrie, vises som vanlige egenskaper i Obsidian):
 - `app/src/main/java/no/kianosh/inventarium/` – Android-skallet: én WebView, mappetilgang (SAF),
   filvelger og kamera, lagring av eksporter og backup.
 - `web-tests/` – tester av notatlesingen: `node --test web-tests/*.test.js`.
+- `app/src/test/` – tester av tilgangen for KI-assistenter: `gradle :app:testDebugUnitTest`.
 
 ## Bygg og installasjon
 
@@ -172,6 +173,24 @@ samme Wi-Fi, som i Marginalia Lectoris. Telefonen viser en adresse (`http://inve
 en IP-adresse) og en sekskifret PIN-kode, også i varselet. Nettleseren husker innloggingen i 30 dager.
 Alt går over det lokale nettet; serveren slås av etter en time uten bruk, eller fra varselet.
 Fem feil PIN-koder på rad låser i ett minutt.
+
+## KI-assistenter
+
+En KI-assistent på samme Wi-Fi kan lese inventaret og foreslå nye ting og endringer mens *Åpne i nettleser* er på. Den kan
+ikke lagre noe: forslagene legger seg under *Forslag* i appen, der hvert av dem godkjennes, endres først eller avvises.
+
+1. Åpne inventaret i nettleseren på datamaskinen, gå til *Innstillinger → KI-assistenter* og lag en nøkkel.
+2. Kopier det som passer assistenten. Nøkkelen vises bare da, og kan fjernes igjen når som helst.
+
+| Adresse | Til |
+|---|---|
+| `/mcp` | Assistenter som snakker MCP (Streamable HTTP, både 2026-07-28 og de tidligere utgavene), for eksempel Claude Code |
+| `/ai` | Alle andre: en veiledning i klartekst, og de samme verktøyene som vanlige nettkall med JSON (`/ai/openapi.json`) |
+
+Nøkkelen sendes som `Authorization: Bearer <nøkkel>`. Assistenten ser bare notater med taggene `Inventarium` og `Bok` og filene de
+lenker til, ikke resten av hvelvet, og den kan ikke foreslå sletting. Forslag og filer som følger med, ligger i appens eget lager til de er besvart.
+Trafikken på Wi-Fi-et er ikke kryptert, akkurat som når nettleseren brukes, så bruk det bare på et nett du stoler på.
+Koden ligger i `Assistant.kt`, `Suggestions.kt`, `Notes.kt`, `AssistantAccess.kt` og `js/suggest.js`.
 
 ## På datamaskinen
 
