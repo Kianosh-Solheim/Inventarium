@@ -405,8 +405,13 @@ test('a gift bag and a ribbon are written on a wrapped gift only, and read back'
   assert.equal(bag['3D topp'], '[[t.jpg]]');
   assert.equal(write({ bow: 'Rød' }, 'gave')['3D sløyfe'], 'Rød');
   assert.equal(write({ bow: 'Rød' }, '')['3D sløyfe'], undefined);
+  const roll = write({ roll: true, bow: 'Rød, hvit' }, 'gave');
+  assert.deepEqual([roll['3D innpakningstype'], roll['3D sløyfe']], ['Rull', 'Rød, hvit']);
+  assert.equal(write({ roll: true }, '')['3D innpakningstype'], undefined);
   assert.equal(write({ bag: true, sides: {} }, 'gave')['3D innpakningstype'], undefined);
   const read = p => M.threeOf(p, 'a.md', null);
   assert.deepEqual([read({ '3D innpakningstype': 'Pose' }).bag, read({}).bag, read({ '3D sløyfe': 'Rød' }).bow], [true, false, 'Rød']);
+  assert.deepEqual([read({ '3D innpakningstype': 'Rull' }).roll, read({ '3D innpakningstype': 'Pose' }).roll, read({}).roll], [true, false, false]);
+  assert.deepEqual([M.bowColours('Rød, hvit og grønn'), M.bowColours('Rød'), M.bowColours('')], [[M.BOWS['Rød'], M.BOWS['Hvit'], M.BOWS['Grønn']], [M.BOWS['Rød']], null]);
   assert.deepEqual([M.bowColour('rød'), M.bowColour('#123abc'), M.bowColour('url(x)'), M.bowColour('')], [M.BOWS['Rød'], '#123abc', null, null]);
 });

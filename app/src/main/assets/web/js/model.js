@@ -38,25 +38,30 @@
   };
   /** The slots that only a gift has. */
   const GIFT_SIDES = ['wrap', 'wrapSide', 'wrapBack', 'wrapEnd', 'card', 'cardIn', 'cardBack'];
-  /** The ribbons the form offers, as written in the note. A colour code (#b3141f) works there too. */
+  /** The ribbons the form offers, as written in the note. A colour code (#b3141f) works there too, and several: «Rød, hvit og grønn». */
   const BOWS = { 'Rød': '#a80f1e', 'Gull': '#c39a3b', 'Sølv': '#b4b8bd', 'Grønn': '#1f6b3a', 'Blå': '#23508f', 'Hvit': '#efece4', 'Svart': '#22211f' };
   function bowColour(name) {
     const s = String(name || '').trim(), key = Object.keys(BOWS).find(k => k.toLowerCase() === s.toLowerCase());
     return key ? BOWS[key] : /^#[0-9a-f]{6}$/i.test(s) ? s : null;
   }
+  /** The colours of a ribbon, or null when none is known. */
+  function bowColours(names) {
+    const list = String(names || '').split(/\s*(?:,|\+|\/|\bog\b)\s*/i).map(bowColour).filter(Boolean);
+    return list.length ? list : null;
+  }
   const MODEL_FILE = /\.(glb|stl|obj)$/i;
-  /** The 3D files and pictures of a note: { models: [{link, path}], sides: { front: {link, path}, … }, bag: a gift bag, bow: the ribbon's colour }. */
+  /** The 3D files and pictures of a note: { models: [{link, path}], sides: { front: {link, path}, … }, bag: a gift bag, roll: a rounded parcel, bow: the ribbon's colours }. */
   function threeOf(props, path, idx) {
     const sides = {};
     for (const [k, key] of Object.entries(SIDES)) { const f = fileLinks(props[key], path, idx)[0]; if (f) sides[k] = f; }
-    return { models: fileLinks(props[K.models], path, idx), sides, bag: /^(gave)?pose$/i.test(plainText(props[K.wrapKind])), bow: plainText(props[K.bow]) };
+    return { models: fileLinks(props[K.models], path, idx), sides, bag: /^(gave)?pose$/i.test(plainText(props[K.wrapKind])), roll: /^rull$/i.test(plainText(props[K.wrapKind])), bow: plainText(props[K.bow]) };
   }
-  /** Writes them: [three] = { models: [names], sides: { slot: name }, bag, bow }. The wrapping and card stay only on a gift. */
+  /** Writes them: [three] = { models: [names], sides: { slot: name }, bag, roll, bow }. The wrapping and card stay only on a gift. */
   function writeThree(ch, three, how) {
     const m = three.models || [];
     ch[K.models] = !m.length ? undefined : m.length === 1 ? wikilink(m[0]) : m.map(wikilink);
     const wrapped = how === 'gave' && (three.sides || {}).wrap;
-    ch[K.wrapKind] = wrapped && three.bag ? 'Pose' : undefined;
+    ch[K.wrapKind] = !wrapped ? undefined : three.bag ? 'Pose' : three.roll ? 'Rull' : undefined;
     ch[K.bow] = wrapped && !three.bag && three.bow ? three.bow : undefined;
     for (const [k, key] of Object.entries(SIDES)) {
       const name = (three.sides || {})[k];
@@ -779,7 +784,7 @@
   const qrPath = text => String(text || '').startsWith(QR_PREFIX) ? String(text).slice(QR_PREFIX.length) : null;
 
   const api = {
-    SIDES, GIFT_SIDES, BOWS, bowColour, writeThree, MODEL_FILE, threeOf, threeFiles,
+    SIDES, GIFT_SIDES, BOWS, bowColour, bowColours, writeThree, MODEL_FILE, threeOf, threeFiles,
     HOW, HOW_NAMES, howOf, acquisition, saved,
     HISTORY, NOW, splitHistory, joinHistory, sortHistory, historyLine, historyWhen, histDate,
     BOOK_TAG, book, bookText, counted, groupValue, folderName, ownFolder, container, partsFolder, notePath, booksIn, linksIn, fileUse, relocation, baseWithFolders, newFile, newNote, BOOK_SORTS, bookMatches, isbn13, lastName,
