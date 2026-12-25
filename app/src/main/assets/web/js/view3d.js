@@ -31,8 +31,8 @@
   // ------------------------------------------------------------------ pictures
 
   /** A canvas with [im] on it, turned a quarter clockwise when [upright] and it lies down (a spine photographed flat). */
-  function canvasOf(im, upright) {
-    const W = im.naturalWidth || im.width, H = im.naturalHeight || im.height, s = Math.min(1, 2048 / Math.max(W, H));
+  function canvasOf(im, upright, max = 2048) {
+    const W = im.naturalWidth || im.width, H = im.naturalHeight || im.height, s = Math.min(1, max / Math.max(W, H));
     const lying = upright && W > H, w = Math.round(W * s), h = Math.round(H * s);
     const c = document.createElement('canvas'); c.width = lying ? h : w; c.height = lying ? w : h;
     const x = c.getContext('2d');
@@ -659,5 +659,6 @@
     })(last);
   }
 
-  window.View3D = { open };
+  // [load], [shapes] and the rest are for the gifts laid out together (gifts3d.js).
+  window.View3D = { open, load, shapes, canvasOf, blank, el };
 })();

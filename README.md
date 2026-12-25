@@ -62,7 +62,18 @@ Nye felt (valgfrie, vises som vanlige egenskaper i Obsidian):
 | `Kjøpt fra` | `"Finn.no: Ola N."` | Hvem du kjøpte den brukte tingen av |
 | `Original kvittering` | `"[[original.pdf]]"` | Første eiers kvittering. Kvitteringen for ditt kjøp (Finn, Vipps, bankutskrift) står i `Kvittering/Bankutskrift` |
 | `Gave fra` | `Mormor` | Hvem gaven er fra |
+| `Anledning` | `Jul`, `Bursdag`, `Jul 2026` | Hva gaven var til. Året trengs bare når `Anskaffelse` ikke sier det; en julegave med dato i januar regnes til året før |
 | `Lapp` | `"God jul!\nKlem, mormor"` | En liten lapp, vist som en papirlapp på tingen |
+
+## Gaver
+
+**Gaver** i oversikten viser alt du har fått, ting og bøker sammen, og kan snevres inn etter anledning, år og hvem gaven
+er fra. En gave fra flere (`Gave fra: Filip, Emilie og Teddy`) finnes under hver av dem. Mangler anledningen, men lappen
+eller datoen røper den («God jul», 24. desember), foreslår appen den, og den settes først når du trykker.
+
+**Se gavene i 3D** legger gavene fra filteret under juletreet (`Jul`), ved siden av bursdagskaken (`Bursdag`), eller bare
+sammen med noen ballonger. Gaver med bilder av innpakningen ser ut som de gjorde, de andre får papir fra appen. Trykk på en
+gave for å se hva den er, pakke den opp eller åpne siden dens. Scenen ligger i `js/gifts3d.js`.
 
 ## Statistikk, verdifall, garantier og rapport
 

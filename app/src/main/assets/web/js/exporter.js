@@ -56,7 +56,7 @@
         name: it.name, value: it.value, valueText: M.kr(it.value), date: it.date || '', dateText: M.dateLong(it.date),
         places: it.places, placeText: M.placeText(it), images: [], receipts: [], originals: [], body: ctx.renderBody(it.notes !== undefined ? it.notes : it.body), history: histData(it),
         how: it.how ? M.HOW_NAMES[it.how] : '', newPriceText: it.newPrice !== null && it.newPrice !== undefined ? M.kr(it.newPrice) : '',
-        seller: it.seller || '', giver: it.giver || '', lapp: it.lapp || '', used: it.how === 'brukt',
+        seller: it.seller || '', giver: it.giver || '', occasion: it.how === 'gave' && it.occasion ? M.occasionText(it.occasion, M.giftYear(it)) : '', lapp: it.lapp || '', used: it.how === 'brukt',
         paidText: it.paid !== null && it.paid !== undefined && it.paid !== it.value ? M.kr(it.paid) : '', origPrice: it.origPrice || '',
         serials: (it.serials || []).join(', '), imeis: (it.imeis || []).join(', '),
       };
@@ -441,6 +441,7 @@ function open(i) {
   if (i.newPriceText) acq.push(el('dt', {}, 'Nypris'), el('dd', {}, i.newPriceText));
   if (i.seller) acq.push(el('dt', {}, 'Kjøpt fra'), el('dd', {}, i.seller));
   if (i.giver) acq.push(el('dt', {}, 'Gave fra'), el('dd', {}, i.giver));
+  if (i.occasion) acq.push(el('dt', {}, 'Anledning'), el('dd', {}, i.occasion));
   if (i.paidText) acq.push(el('dt', {}, 'Betalt'), el('dd', {}, i.paidText));
   if (i.origPrice) acq.push(el('dt', {}, 'Pris på kvitteringen'), el('dd', {}, i.origPrice));
   const body = el('div', { class: 'body' }); body.innerHTML = i.body;
