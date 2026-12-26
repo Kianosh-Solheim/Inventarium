@@ -472,3 +472,10 @@ test('the occasion is written on a gift only, and left alone by forms without it
   assert.doesNotMatch(M.noteText(it, Object.assign({ how: '', occasion: 'jul' }, form)), /Anledning/);
   assert.ok(M.matches(it, 'jul 2026'));
 });
+
+test('glitter on the front of a card is written with the card of a gift only, and read back', () => {
+  const write = (three, how) => { const ch = {}; M.writeThree(ch, Object.assign({ models: [], sides: { card: 'k.png' }, cardFace: 'Rød glitter' }, three), how); return ch['3D kort overflate']; };
+  assert.deepEqual([write({}, 'gave'), write({}, ''), write({ sides: {} }, 'gave'), write({ cardFace: '' }, 'gave')], ['Rød glitter', undefined, undefined, undefined]);
+  assert.equal(M.threeOf({ '3D kort overflate': 'Rød glitter' }, 'a.md', null).cardFace, 'Rød glitter');
+  assert.deepEqual([M.glitterColour('Rød glitter'), M.glitterColour('#123abc glitter'), M.glitterColour('Rød'), M.glitterColour('')], [M.BOWS['Rød'], '#123abc', null, null]);
+});

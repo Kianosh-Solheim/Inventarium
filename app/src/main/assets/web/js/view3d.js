@@ -333,12 +333,54 @@
       return { node, w, h, t, open, from: tie ? 0.3 : 0.08, lie: p => 1 - ease((p - 0.72) / 0.28), view: { w, h: t + (tie ? tie.high : 0), t: h }, travel: { w, h: t * 1.6, t: h + t }, tilt: 0.42 };
     }
 
-    /** A card that is not folded, cut out along the picture's own outline when it has one (a heart, a star). */
+    /**
+     * Glitter in the colour [hex] over a picture's outline: thousands of small flakes, each lying at its own angle and
+     * flashing when it throws a light at the eye. Turning the thing or walking round it makes it sparkle.
+     */
+    function glitter(m, hex, w, h) {
+      const col = new T.Color(hex).convertSRGBToLinear();
+      m.roughness = 1;
+      m.onBeforeCompile = s => {
+        s.uniforms.glCol = { value: col }; s.uniforms.glSize = { value: new T.Vector2(w, h) };
+        s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vGl;varying vec3 vGlX;varying vec3 vGlY;')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGl=uv;vGlX=normalMatrix*vec3(1.,0.,0.);vGlY=normalMatrix*vec3(0.,1.,0.);');
+        s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+          varying vec2 vGl; varying vec3 vGlX; varying vec3 vGlY; uniform vec3 glCol; uniform vec2 glSize; vec3 glShine;
+          vec4 glHash(vec2 p) { vec4 q = fract(vec4(p.xyxy) * vec4(.1031, .1030, .0973, .1099)); q += dot(q, q.wzxy + 33.33); return fract((q.xxyz + q.yzzw) * q.zywx); }
+          // one layer of flakes, [n] to the unit: x is how much light it throws back, y its own shade
+          vec2 glFlakes(vec2 at, float n, float seed, vec3 X, vec3 Y, vec3 N, vec3 eye) {
+            vec2 p = at * n, c = floor(p), best = c; float near = 9.;
+            for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { vec2 o = c + vec2(float(i), float(j)); vec2 d = o + glHash(o + seed).xy - p; float l = dot(d, d); if (l < near) { near = l; best = o; } }
+            vec4 r = glHash(best + seed + 71.7); float a = r.x * 6.2832, tilt = r.y * .85;
+            vec3 f = normalize(N + (X * cos(a) + Y * sin(a)) * tilt), back = reflect(-eye, f); float s = 0.;
+            // the lamps of a room, standing still in it
+            s += pow(max(dot(back, normalize((viewMatrix * vec4(-.25, .92, .55, 0.)).xyz)), 0.), 90.) * 1.5;
+            s += pow(max(dot(back, normalize((viewMatrix * vec4(.7, .35, .75, 0.)).xyz)), 0.), 60.);
+            s += pow(max(dot(back, normalize((viewMatrix * vec4(-.75, .1, .7, 0.)).xyz)), 0.), 60.);
+            s += pow(max(dot(back, normalize((viewMatrix * vec4(1., .2, -.1, 0.)).xyz)), 0.), 60.);
+            s += pow(max(dot(back, normalize((viewMatrix * vec4(-1., .3, -.2, 0.)).xyz)), 0.), 60.);
+            s += pow(max(dot(back, normalize((viewMatrix * vec4(.1, .45, -.9, 0.)).xyz)), 0.), 90.);
+            s += pow(max(dot(back, normalize((viewMatrix * vec4(.1, -.25, .95, 0.)).xyz)), 0.), 160.) * .7;
+            return vec2(s, r.z);
+          }`)
+          .replace('#include <map_fragment>', `#include <map_fragment>
+          { vec3 N = normalize(cross(vGlX, vGlY)), X = normalize(vGlX), Y = normalize(vGlY), eye = normalize(vViewPosition); vec2 at = vGl * glSize;
+            vec2 a = glFlakes(at, 230., 3., X, Y, N, eye), b = glFlakes(at, 150., 57., X, Y, N, eye);
+            diffuseColor.rgb = glCol * (.3 + .8 * a.y * a.y + .3 * b.y);
+            vec3 pale = mix(glCol, vec3(1.), .55);
+            glShine = glCol * a.x * 1.5 + pale * smoothstep(.45, 1., a.x) * .9 + mix(pale, vec3(1.), .5) * smoothstep(.5, 1., b.x) * step(.6, b.y) * 1.3; }`)
+          .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += glShine;');
+      };
+      return m;
+    }
+
+    /** A card that is not folded, cut out along the picture's own outline when it has one (a heart, a star), with glitter on its front when the picture says so. */
     function flat(front, back, w, h) {
       const g = new T.Group(), k = 0.0022, cut = { alphaTest: 0.5 }, rest = css(edgeColour(back || front));
       const shape = c => blank(c.width, c.height, x => { x.drawImage(c, 0, 0); x.globalCompositeOperation = 'source-in'; x.fillStyle = back ? rest : css(edgeColour(front)); x.fillRect(0, 0, c.width, c.height); });
       const face = paint(front, 0.85, cut), core = paint(shape(front), 0.9, Object.assign({ side: T.DoubleSide }, cut)), rear = back ? paint(back, 0.9, cut) : null;
       const layer = (m, z, turned) => { const n = new T.Mesh(new T.PlaneGeometry(w, h), m); n.position.z = z; if (turned) n.rotation.y = Math.PI; n.customDepthMaterial = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking, map: m.map, alphaTest: 0.5 }); g.add(n); };
+      if (front.glitter) glitter(face, front.glitter, w, h);
       layer(face, k * 2.5); for (let n = -2; n <= 2; n++) layer(core, k * n); if (rear) layer(rear, -k * 2.5, true);
       g.mats = [face, core].concat(rear || []);
       return g;
@@ -531,6 +573,7 @@
         optional(image('front')), optional(image('spine', true)), optional(image('back')), optional(image('top')), optional(image('wrap')), optional(image('wrapSide', true)), optional(image('wrapBack')), optional(image('wrapEnd')),
         optional(image('card')), optional(image('cardIn')), optional(image('cardBack')),
         thing.photo ? optional(thing.photo().then(Straighten.image).then(i => canvasOf(i))) : null]);
+      if (cf) cf.glitter = thing.glitter;
       if (document.fonts) await Promise.race([Promise.all(['600 40px "EB Garamond"', 'italic 500 40px "EB Garamond"'].map(f => document.fonts.load(f))).catch(() => {}), new Promise(r => setTimeout(r, 1500))]);
       const cover = front || (thing.book ? photo || blank(700, 1000, (x, w, h) => { x.fillStyle = '#7E1820'; x.fillRect(0, 0, w, h); x.fillStyle = '#f4efe2'; x.textAlign = 'center'; x.font = '600 64px "EB Garamond",Georgia,serif'; thing.title.split(/\s+/).reduce((l, t) => { const c = l[l.length - 1]; if (c && (c + ' ' + t).length < 18) l[l.length - 1] = c + ' ' + t; else l.push(t); return l; }, []).slice(0, 8).forEach((t, k) => x.fillText(t, w / 2, 260 + k * 76, w - 80)); }) : null);
       const flat = c => blank(8, 8, x => { x.fillStyle = css(edgeColour(c)); x.fillRect(0, 0, 8, 8); });

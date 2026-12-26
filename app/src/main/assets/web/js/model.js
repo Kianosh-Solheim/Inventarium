@@ -12,7 +12,7 @@
     author: 'Forfatter', year: 'Utgitt', isbn: 'ISBN', read: 'Lest', readDate: 'Lest dato', collection: 'Samling',
     how: 'Anskaffet som', newPrice: 'Nypris (kr)', seller: 'Kjøpt fra', originals: 'Original kvittering', giver: 'Gave fra', occasion: 'Anledning', lapp: 'Lapp',
     paid: 'Betalt (kr)', origPrice: 'Originalpris',
-    models: '3D-modell', wrapKind: '3D innpakningstype', bow: '3D sløyfe',
+    models: '3D-modell', wrapKind: '3D innpakningstype', bow: '3D sløyfe', cardFace: '3D kort overflate',
     serial: 'Serienummer', imei: 'IMEI', lentTo: 'Utlånt til', lentDate: 'Utlånt dato', lentDue: 'Tilbake innen',
   };
   /**
@@ -126,19 +126,25 @@
     const list = String(names || '').split(/\s*(?:,|\+|\/|\bog\b)\s*/i).map(bowColour).filter(Boolean);
     return list.length ? list : null;
   }
+  /** The colour of a card's glitter («Rød glitter»), or null when its front is only the picture. */
+  function glitterColour(text) {
+    const m = /^(.+?)\s*glitter$/i.exec(String(text || '').trim());
+    return m ? bowColour(m[1]) : null;
+  }
   const MODEL_FILE = /\.(glb|stl|obj)$/i;
-  /** The 3D files and pictures of a note: { models: [{link, path}], sides: { front: {link, path}, … }, bag: a gift bag, roll: a rounded parcel, bow: the ribbon's colours }. */
+  /** The 3D files and pictures of a note: { models: [{link, path}], sides: { front: {link, path}, … }, bag: a gift bag, roll: a rounded parcel, bow: the ribbon's colours, cardFace: what the card's front is made of }. */
   function threeOf(props, path, idx) {
     const sides = {};
     for (const [k, key] of Object.entries(SIDES)) { const f = fileLinks(props[key], path, idx)[0]; if (f) sides[k] = f; }
-    return { models: fileLinks(props[K.models], path, idx), sides, bag: /^(gave)?pose$/i.test(plainText(props[K.wrapKind])), roll: /^rull$/i.test(plainText(props[K.wrapKind])), bow: plainText(props[K.bow]) };
+    return { models: fileLinks(props[K.models], path, idx), sides, bag: /^(gave)?pose$/i.test(plainText(props[K.wrapKind])), roll: /^rull$/i.test(plainText(props[K.wrapKind])), bow: plainText(props[K.bow]), cardFace: plainText(props[K.cardFace]) };
   }
-  /** Writes them: [three] = { models: [names], sides: { slot: name }, bag, roll, bow }. The wrapping and card stay only on a gift. */
+  /** Writes them: [three] = { models: [names], sides: { slot: name }, bag, roll, bow, cardFace }. The wrapping and card stay only on a gift. */
   function writeThree(ch, three, how) {
     const m = three.models || [];
     ch[K.models] = !m.length ? undefined : m.length === 1 ? wikilink(m[0]) : m.map(wikilink);
     const wrapped = how === 'gave' && (three.sides || {}).wrap;
     ch[K.wrapKind] = !wrapped ? undefined : three.bag ? 'Pose' : three.roll ? 'Rull' : undefined;
+    ch[K.cardFace] = how === 'gave' && (three.sides || {}).card && three.cardFace ? three.cardFace : undefined;
     ch[K.bow] = wrapped && !three.bag && three.bow ? three.bow : undefined;
     for (const [k, key] of Object.entries(SIDES)) {
       const name = (three.sides || {})[k];
@@ -863,7 +869,7 @@
   const qrPath = text => String(text || '').startsWith(QR_PREFIX) ? String(text).slice(QR_PREFIX.length) : null;
 
   const api = {
-    SIDES, GIFT_SIDES, BOWS, bowColour, bowColours, writeThree, MODEL_FILE, threeOf, threeFiles,
+    SIDES, GIFT_SIDES, BOWS, bowColour, bowColours, glitterColour, writeThree, MODEL_FILE, threeOf, threeFiles,
     HOW, HOW_NAMES, howOf, acquisition, saved,
     OCCASIONS, parseOccasion, occasionText, giftYear, givers, isGift, NONE, giftFits, giftChoices, giftEvents, guessOccasion,
     HISTORY, NOW, splitHistory, joinHistory, sortHistory, historyLine, historyWhen, histDate,
