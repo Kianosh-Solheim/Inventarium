@@ -179,6 +179,7 @@ bygget av `tools/make-ocr.js`). Tolkingen ligger i `js/receipt.js` og er den sam
 | `3D innpakningstype` | `Pose` når gaven lå i en gavepose: innholdet løftes opp av den, og kortet henger på hanken. `Rull` når pakken er lang og avrundet: ett bånd går rundt midten, og bare over- og underside trengs |
 | `3D sløyfe` | Bånd og sløyfe rundt pakken: `Rød`, `Gull`, `Sølv`, `Grønn`, `Blå`, `Hvit`, `Svart` eller en fargekode som `"#a80f1e"`, eller flere bånd sammen, som `Rød, hvit og grønn`. Pakken ligger da med sløyfen opp, og bildene tas uten båndet |
 | `3D kort`, `3D kort innside`, `3D kort bakside` | Kortet som fulgte med. Det kan åpnes. Uten bilde av innsiden står teksten fra `Lapp` der. Med forside og bakside, men ingen innside, er det et kort uten brett som kan snus, og et bilde med gjennomsiktig bakgrunn (PNG, WebP) gir kortet sin egen form |
+| `3D kort overflate` | `Rød glitter` (eller en annen farge fra listen over) dekker forsiden av et kort uten brett med glitter som glimter når kortet snus. Omrisset hentes fra bildet i `3D kort` |
 | `3D-modell` | GLB-, STL- eller OBJ-filer, for eksempel fra en skanneapp (uten Draco-komprimering, høyst 60 MB) |
 
 Bildene kan tas på skrå: dra fire hjørner på plass, så rettes siden opp, og målene regnes ut fra perspektivet
