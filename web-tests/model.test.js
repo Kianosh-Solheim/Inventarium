@@ -480,6 +480,18 @@ test('glitter on the front of a card is written with the card of a gift only, an
   assert.deepEqual([M.glitterColour('Rød glitter'), M.glitterColour('#123abc glitter'), M.glitterColour('Rød'), M.glitterColour('')], [M.BOWS['Rød'], '#123abc', null, null]);
 });
 
+test('twine with an envelope, gold foil and a folded sheet are written where they belong, and read back', () => {
+  const three = { models: [], sides: { front: 'a.jpg', wrap: 'p.jpg', wrapTop: 't.jpg', envelope: 'e.jpg', card: 'k.jpg', cardFoil: 'f.jpg' }, bow: 'Naturbrun', paper: 'Matt', twine: true, folds: '2 x 4' };
+  const write = (more, how) => { const ch = {}; M.writeThree(ch, Object.assign({}, three, more), how); return ch; };
+  const keys = ['3D sløyfetype', '3D innpakning topp', '3D konvolutt', '3D kort folie', '3D brett'], all = write({}, 'gave');
+  assert.deepEqual(keys.map(k => all[k]), ['Hyssing', '[[t.jpg]]', '[[e.jpg]]', '[[f.jpg]]', '2 x 4']);
+  const own = write({}, ''); assert.deepEqual(keys.map(k => own[k]), [undefined, undefined, undefined, undefined, '2 x 4']);
+  assert.equal(write({ sides: { wrap: 'p.jpg' } }, 'gave')['3D brett'], undefined);
+  const t = M.threeOf(all, 'a.md', null);
+  assert.deepEqual([t.twine, t.simpleBow, t.longBow, t.folds, M.bowColours(t.bow)], [true, false, false, '2 x 4', [M.BOWS.Naturbrun]]);
+  assert.deepEqual(['2 x 4', '1×3', '1 x 1', '0 x 2', 'to', ''].map(M.foldsOf), [[2, 4], [1, 3], null, null, null, null]);
+});
+
 test('the kind of paper is written on a wrapped gift, a simple bow on a square parcel only, and read back', () => {
   const write = (three, how) => { const ch = {}; M.writeThree(ch, Object.assign({ models: [], sides: { wrap: 'p.jpg' }, bow: 'Vinrød', paper: 'Blankt og slitt', simpleBow: true }, three), how); return [ch['3D papir'], ch['3D sløyfetype']]; };
   assert.deepEqual(write({}, 'gave'), ['Blankt og slitt', 'Enkel']);

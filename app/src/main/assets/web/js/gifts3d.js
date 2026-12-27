@@ -55,11 +55,11 @@
     const wrap = await pic('wrap');
     let shape, lies = true;
     if (wrap) {
-      const [side, right, back, end, card] = await Promise.all([pic('wrapSide', true), t.paper ? pic('wrapRight', true) : null, t.roll || t.bag ? pic('wrapBack') : null, pic('wrapEnd'), pic('card')]);
+      const [side, right, back, end, top, envelope, card] = await Promise.all([pic('wrapSide', true), t.paper ? pic('wrapRight', true) : null, t.roll || t.bag ? pic('wrapBack') : null, pic('wrapEnd'), t.paper ? pic('wrapTop') : null, t.twine ? pic('envelope') : null, pic('card')]);
       if (card) card.glitter = t.glitter;
       if (t.bag) { shape = make.bag(wrap, side, back, null, card, t.paper); lies = false; }
       else if (t.roll) shape = make.roll(wrap, back, null, t.bow, card, t.paper);
-      else shape = make.parcel(wrap, side, back || wrap, end, null, t.bow, t.simpleBow && t.sides.cardIn ? null : card, { paper: t.paper, right, simple: t.simpleBow, long: t.longBow });
+      else shape = make.parcel(wrap, side, back || wrap, end, null, t.bow, (t.simpleBow || t.twine) && t.sides.cardIn ? null : card, { paper: t.paper, right, top, twine: t.twine, envelope, simple: t.simpleBow, long: t.longBow });
     } else {
       const set = PAPERS[kind] || PAPERS.bursdag, p = set[nr % set.length];
       const ratio = gift.book ? 0.68 : 0.72 + rnd() * 0.5, deep = gift.book ? 0.14 : 0.3 + rnd() * 0.35;
