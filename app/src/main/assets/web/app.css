@@ -672,3 +672,11 @@ fieldset{min-width:0}
 .catname{min-width:0}
 .catname span{min-width:0;overflow-wrap:anywhere}
 .side .brand h1{overflow-wrap:normal}
+
+/* changing several at once */
+.picklist button{display:flex;align-items:center;gap:12px;width:100%;padding:8px;border:0;border-radius:12px;background:none;color:var(--ink);text-align:left}
+.picklist button[aria-pressed=true]{background:var(--paper)}
+.pickbox{flex:none;width:24px;height:24px;border:1.5px solid var(--field);border-radius:7px;display:grid;place-items:center;background:var(--paper);color:transparent}
+.picklist button[aria-pressed=true] .pickbox{background:var(--gules);border-color:var(--gules);color:#fff}
+.pickbar{margin:0 20px 10px;padding:12px 14px;display:flex;flex-direction:column;gap:10px;position:sticky;top:0;z-index:3}
+@media (min-width:1000px){.pickbar{margin:0 0 10px}}

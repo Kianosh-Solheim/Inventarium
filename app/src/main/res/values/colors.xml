@@ -4,4 +4,5 @@
   <color name="gules">#A8202B</color>
   <!-- Behind the coat of arms in the launcher icon -->
   <color name="icon_bg">#FFFFFF</color>
+  <color name="widget_text">#15191E</color>
 </resources>

@@ -215,6 +215,8 @@ ${!C && M.byPlace(counts, rates).length > 1 ? `<table style="max-width:120mm;mar
         ...(i.bestBefore ? [['Best før', M.dateLong(i.bestBefore)]] : []),
         ['Garanti til', i.warranty ? M.dateLong(i.warranty) + (wd !== null && wd < 0 ? ' (utløpt)' : '') : '–'],
         ['Strekkode', i.barcode || '–'],
+        ...(i.insured ? [['Egen forsikring', i.insured]] : []),
+        ...((i.docs || []).length ? [['Dokumenter', i.docs.map(d => M.basename(d.path || d.link)).join(', ')]] : []),
         ...((i.serials || []).length ? [['Serienummer', i.serials.join(', ')]] : []),
         ...((i.imeis || []).length ? [[i.imeis.length > 1 ? 'IMEI-numre' : 'IMEI', i.imeis.join(', ')]] : []),
         !i.receipts.length && parentOf(i) && parentOf(i).receipts.length ? ['Kvittering', 'Felles for samlingen, se ' + parentOf(i).name] : null,

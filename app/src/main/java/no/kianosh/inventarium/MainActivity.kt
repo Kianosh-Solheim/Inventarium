@@ -274,6 +274,7 @@ class MainActivity : ComponentActivity() {
 
   override fun onResume() { super.onResume(); Updater.foreground = true }
   override fun onPause() { super.onPause(); Updater.foreground = false }
+  override fun onStop() { super.onStop(); Widget.look(this) }
 
   override fun onDestroy() {
     Updater.listener = null

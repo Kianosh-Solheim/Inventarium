@@ -2,4 +2,5 @@
 <resources>
   <color name="ground">#0A171C</color>
   <color name="gules">#E0646C</color>
+  <color name="widget_text">#F1F2F0</color>
 </resources>

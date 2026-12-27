@@ -4,6 +4,7 @@
  */
 (function () {
   'use strict';
+  const P = window.Plan;
   const M = window.Model;
   const FM = window.Frontmatter;
   const X = window.Exporter;
@@ -11,7 +12,7 @@
 
   const SETTINGS = '.inventarium/innstillinger.json';
   const S = {
-    store: null, files: [], fileMap: new Map(), idx: null, items: [], used: [], byPath: new Map(), books: [], bookByPath: new Map(), booksOf: new Map(), partsOf: new Map(), booksDir: 'Inventarium/Bøker',
+    store: null, files: [], fileMap: new Map(), idx: null, items: [], out: [], used: [], gone: [], shop: { path: null, text: '', entries: [] }, pick: null, byPath: new Map(), books: [], bookByPath: new Map(), booksOf: new Map(), partsOf: new Map(), booksDir: 'Inventarium/Bøker',
     colMode: localStorage.getItem('inv.colMode') || 'samlet',
     bookGroup: localStorage.getItem('inv.bookGroup') || 'collection', bookSort: localStorage.getItem('inv.bookSort') || 'author', bookView: localStorage.getItem('inv.bookView') || 'grid', bq: '',
     settings: { name: 'Inventarium', owner: 'Kianosh F. Solheim', logo: null, rates: {}, warnDays: 60, lookup: true }, itemsDir: 'Inventarium', filesDir: 'Filer',
@@ -108,7 +109,7 @@
     const n = partsOf(i).length, b = (S.booksOf.get(i.path) || []).length;
     const sum = n && S.colMode !== 'samlet' && i.value === null && shownValue(i) !== null ? ', ' + M.kr(shownValue(i)) + ' til sammen' : '';
     return [n ? n + (n === 1 ? ' del' : ' deler') + sum : null, b ? bookCount(b) : null, i.parent ? 'Del av ' + i.parent.name : null, i.lentTo ? 'Utlånt til ' + i.lentTo : null,
-      i.usedUp ? 'Brukt opp ' + M.dateLong(i.usedUp) : [i.count !== null && i.count !== undefined ? amountText(i.count) + ' stk.' : null, i.bestBefore ? 'Best før ' + M.dateShort(i.bestBefore) : M.drinkState(i) ? drinkText(i) : null].filter(Boolean).join(', ')].filter(Boolean).join(', ');
+      i.goneHow ? M.goneText(i) : i.usedUp ? 'Brukt opp ' + M.dateLong(i.usedUp) : [i.count !== null && i.count !== undefined ? amountText(i.count) + ' stk.' : null, P.isLow(i) ? 'snart tomt' : null, i.bestBefore ? 'Best før ' + M.dateShort(i.bestBefore) : M.drinkState(i) ? drinkText(i) : null].filter(Boolean).join(', ')].filter(Boolean).join(', ');
   }
   const amountText = n => String(n).replace('.', ',');
   /** How long before best before the app says so. */
@@ -213,9 +214,11 @@
         try { const text = await S.store.readText(f.p); others.push(text); if (/\.base$/i.test(f.p)) S.bases.push({ path: f.p, text }); } catch (_) {}
       }
       S.use = M.fileUse(texts, S.idx, others);
-      // What is used up stays in the vault and can be found, but is no longer part of what is owned.
-      S.items = items.filter(x => !x.usedUp);
-      S.used = items.filter(x => x.usedUp);
+      // What is used up, sold or lost stays in the vault and can be found, but is no longer part of what is owned.
+      S.items = items.filter(x => !M.isGone(x));
+      S.out = items.filter(M.isGone);
+      S.used = S.out.filter(x => !x.goneHow);
+      S.gone = S.out.filter(x => x.goneHow);
       S.byPath = new Map(items.map(x => [x.path, x]));
       // Collections of things: a part links to its collection with Samling. One level only, so a collection
       // that is itself a part does not take parts.
@@ -224,8 +227,10 @@
       for (const x of items) {
         const c = x.collection ? S.byPath.get(x.collection) : null;
         if (!c || c.collection) { x.collection = null; continue; }
+        // what is left of a collection that is sold stands on its own
+        if (M.isGone(c) && !M.isGone(x)) { x.collection = null; continue; }
         x.parent = c;
-        if (x.usedUp) continue;
+        if (M.isGone(x)) continue;
         if (!S.partsOf.has(c.path)) S.partsOf.set(c.path, []);
         S.partsOf.get(c.path).push(x);
       }
@@ -242,6 +247,7 @@
       if (S.fileMap.has(SETTINGS)) {
         try { S.settings = Object.assign({ name: 'Inventarium', owner: 'Kianosh F. Solheim', logo: null, rates: {}, warnDays: 60, lookup: true }, JSON.parse(await S.store.readText(SETTINGS))); } catch (_) {}
       }
+      await loadShop();
       await loadSuggestions();
       S.error = null;
     } catch (e) {
@@ -363,6 +369,8 @@
     else if (r.kind === 'forslag') { main.classList.add('full'); main.append(suggestionsPage()); }
     else if (r.kind === 'mangler') { main.classList.add('full'); main.append(gapsPage()); }
     else if (r.kind === 'importer') { main.classList.add('full'); main.append(importPage()); }
+    else if (r.kind === 'handleliste') { main.classList.add('full'); main.append(shopPage()); }
+    else if (r.kind === 'forsikring') { main.classList.add('full'); main.append(insurancePage()); }
     else if (r.kind === 'zip') { main.classList.add('full'); main.append(zipPage()); }
     else if (['boker', 'b', 'be', 'nybok'].includes(r.kind)) {
       const b = S.bookByPath.get(r.arg);
@@ -383,7 +391,7 @@
     }
     shell.append(main, panel);
     app.append(shell);
-    const full = !isWide && ['i', 'e', 'ny', 'b', 'be', 'nybok', 'kvittering', 'mangler', 'forslag', 'importer', 'zip'].includes(r.kind);
+    const full = !isWide && ['i', 'e', 'ny', 'b', 'be', 'nybok', 'kvittering', 'mangler', 'forslag', 'importer', 'zip', 'handleliste', 'forsikring'].includes(r.kind);
     if (!isWide && !full) app.append(bottomNav(r));
   }
 
@@ -446,24 +454,26 @@
   /** The filter for gifts, things and books alike, which can be narrowed by occasion, year and who gave them. */
   const GIFTS = '\u0001gaver';
   /** The filters for things that are used up as they are used, and for those that are gone. */
-  const STOCK = '\u0001forbruk', USED = '\u0001bruktopp';
-  const inPlace = (i, p) => !p || (p === CARRY ? !!i.carry : p === GIFTS ? M.isGift(i) : p === STOCK ? M.isConsumable(i) : p === USED ? !!i.usedUp : i.places.includes(p));
-  const placeLabel = p => p === CARRY ? 'Følger med meg' : p === GIFTS ? 'Gaver' : p === STOCK ? 'Forbruk' : p === USED ? 'Brukt opp' : p;
+  const STOCK = '\u0001forbruk', USED = '\u0001bruktopp', GONE = '\u0001avhendet';
+  const inPlace = (i, p) => !p || (p === CARRY ? !!i.carry : p === GIFTS ? M.isGift(i) : p === STOCK ? M.isConsumable(i) : p === USED ? S.used.includes(i) : p === GONE ? !!i.goneHow : i.places.includes(p));
+  const placeLabel = p => p === CARRY ? 'Følger med meg' : p === GIFTS ? 'Gaver' : p === STOCK ? 'Forbruk' : p === USED ? 'Brukt opp' : p === GONE ? 'Solgt eller borte' : p;
   /** The chosen place when it is a real one, not one of the filters above. */
-  const realPlace = () => S.place && ![CARRY, GIFTS, STOCK, USED].includes(S.place) ? S.place : null;
+  const realPlace = () => S.place && ![CARRY, GIFTS, STOCK, USED, GONE].includes(S.place) ? S.place : null;
   /** A gift stays one after it has been eaten or drunk. */
-  const allGifts = () => S.items.concat(S.used, S.books).filter(M.isGift);
+  const allGifts = () => S.items.concat(S.out, S.books).filter(M.isGift);
 
+  /** The pages that are not the list of things. */
+  const PAGES = ['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering', 'mangler', 'forslag', 'importer', 'zip', 'handleliste', 'forsikring'];
   function side(r) {
     const pl = M.places(S.items);
     const nav = h('nav', { 'aria-label': 'Plasseringer' },
-      h('button', { 'aria-current': !S.place && !['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering', 'mangler', 'forslag', 'importer', 'zip'].includes(r.kind) ? 'true' : null, onclick: () => { S.place = null; if (['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering', 'mangler', 'forslag', 'importer', 'zip'].includes(r.kind)) go(''); else render(); } }, h('span', {}, 'Alle'), h('span', { class: 'n' }, String(S.items.length))));
-    for (const p of pl) nav.append(h('button', { 'aria-current': S.place === p.name ? 'true' : null, onclick: () => { S.place = p.name; if (['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering', 'mangler', 'forslag', 'importer', 'zip'].includes(r.kind)) go(''); else render(); } }, h('span', {}, p.name), h('span', { class: 'n' }, M.kr(p.value))));
+      h('button', { 'aria-current': !S.place && !PAGES.includes(r.kind) ? 'true' : null, onclick: () => { S.place = null; if (PAGES.includes(r.kind)) go(''); else render(); } }, h('span', {}, 'Alle'), h('span', { class: 'n' }, String(S.items.length))));
+    for (const p of pl) nav.append(h('button', { 'aria-current': S.place === p.name ? 'true' : null, onclick: () => { S.place = p.name; if (PAGES.includes(r.kind)) go(''); else render(); } }, h('span', {}, p.name), h('span', { class: 'n' }, M.kr(p.value))));
     const carried = S.items.filter(i => i.carry);
-    if (carried.length) nav.append(h('button', { 'aria-current': S.place === CARRY ? 'true' : null, onclick: () => { S.place = CARRY; if (['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering', 'mangler', 'forslag', 'importer', 'zip'].includes(r.kind)) go(''); else render(); } }, h('span', {}, 'Følger med meg'), h('span', { class: 'n' }, M.kr(M.total(carried)))));
+    if (carried.length) nav.append(h('button', { 'aria-current': S.place === CARRY ? 'true' : null, onclick: () => { S.place = CARRY; if (PAGES.includes(r.kind)) go(''); else render(); } }, h('span', {}, 'Følger med meg'), h('span', { class: 'n' }, M.kr(M.total(carried)))));
     const gifts = allGifts().length;
     if (gifts) nav.append(h('button', { 'aria-current': S.place === GIFTS && (S.giftBook || ['home', 'i', 'e', 'ny'].includes(r.kind)) ? 'true' : null, onclick: () => { S.place = GIFTS; S.gift = {}; if (r.kind !== 'home') go(''); else render(); } }, h('span', {}, 'Gaver'), h('span', { class: 'n' }, String(gifts))));
-    for (const [place, name, n] of [[STOCK, 'Forbruk', S.items.filter(M.isConsumable).length], [USED, 'Brukt opp', S.used.length]]) {
+    for (const [place, name, n] of [[STOCK, 'Forbruk', S.items.filter(M.isConsumable).length], [USED, 'Brukt opp', S.used.length], [GONE, 'Solgt eller borte', S.gone.length]]) {
       if (n) nav.append(h('button', { 'aria-current': S.place === place && ['home', 'i', 'e', 'ny'].includes(r.kind) ? 'true' : null, onclick: () => { S.place = place; if (r.kind !== 'home') go(''); else render(); } }, h('span', {}, name), h('span', { class: 'n' }, String(n))));
     }
     return h('aside', { class: 'side' },
@@ -478,6 +488,8 @@
         h('a', { href: '#/boker', 'aria-current': ['boker', 'b', 'be', 'nybok', 'importer'].includes(r.kind) && !S.giftBook ? 'page' : null }, 'Bøker', h('span', { class: 'soft', style: 'margin-left:6px' }, String(S.books.length))),
         h('a', { href: '#/statistikk', 'aria-current': r.kind === 'statistikk' ? 'page' : null }, 'Statistikk'),
         h('a', { href: '#/mangler', 'aria-current': r.kind === 'mangler' ? 'page' : null }, 'Mangler noe', h('span', { class: 'soft', style: 'margin-left:6px' }, String(lacking().length))),
+        h('a', { href: '#/handleliste', 'aria-current': r.kind === 'handleliste' ? 'page' : null }, 'Handleliste', h('span', { class: 'soft', style: 'margin-left:6px' }, String(shopOpen().length))),
+        h('a', { href: '#/forsikring', 'aria-current': r.kind === 'forsikring' ? 'page' : null }, 'Forsikring'),
         S.suggestions.length || r.kind === 'forslag' ? h('a', { href: '#/forslag', 'aria-current': r.kind === 'forslag' ? 'page' : null }, 'Forslag', h('span', { class: 'soft', style: 'margin-left:6px' }, String(S.suggestions.length))) : null,
         h('a', { href: '#/eksport', 'aria-current': r.kind === 'eksport' ? 'page' : null }, 'Eksport'),
         h('a', { href: '#/innstillinger', 'aria-current': r.kind === 'innstillinger' ? 'page' : null }, 'Innstillinger og backup')),
@@ -488,10 +500,11 @@
     if (S.place === GIFTS) return allGifts().filter(i => M.giftFits(i, S.gift) && (i.kind === 'book' ? M.bookMatches : M.matches)(i, S.q))
       .sort(S.sort.startsWith('value-') ? byListValue(S.sort === 'value-asc') : (M.SORTS[S.sort] || M.SORTS['value-desc']));
     const soon = S.onlyWarranty ? new Set(M.warrantySoon(S.items, S.settings.warnDays || 60).map(x => x.item)) : null;
-    const how = S.how === undefined || S.how === null || S.place === USED ? null : S.how;
+    const how = S.how === undefined || S.how === null || S.place === USED || S.place === GONE ? null : S.how;
+    const care = S.onlyCare ? new Set(P.careDue(S.items, CARE_DAYS).map(x => x.item)) : null;
     const use = S.onlyUse ? new Set(M.useSoon(S.items, bestDays()).map(x => x.item)) : null;
     // gifts are things and books alike, also when they are chosen among the ways things were acquired
-    return (S.place === USED ? S.used : how === 'gave' ? allGifts() : S.items).filter(i => (S.colMode !== 'samlet' || S.q || !i.parent || how === 'gave' || S.place === USED) && inPlace(i, S.place) && (i.kind === 'book' ? M.bookMatches : M.matches)(i, S.q) && (!S.onlyMissing || missingReceipt(i)) && (!soon || soon.has(i)) && (!use || use.has(i)) && (!S.onlyLent || i.lentTo) && (how === null || i.how === how))
+    return (S.place === USED ? S.used : S.place === GONE ? S.gone : how === 'gave' ? allGifts() : S.items).filter(i => (S.colMode !== 'samlet' || S.q || !i.parent || how === 'gave' || S.place === USED || S.place === GONE) && inPlace(i, S.place) && (i.kind === 'book' ? M.bookMatches : M.matches)(i, S.q) && (!S.onlyMissing || missingReceipt(i)) && (!soon || soon.has(i)) && (!use || use.has(i)) && (!care || care.has(i)) && (!S.onlyLent || i.lentTo) && (how === null || i.how === how))
       .sort(S.sort.startsWith('value-') ? byListValue(S.sort === 'value-asc') : (M.SORTS[S.sort] || M.SORTS['value-desc']));
   }
   /** Sorting by value goes by the value shown in the list, so a collection sorts by what it is worth. */
@@ -505,7 +518,7 @@
 
     frag.append(h('header', { class: 'head' },
       h('div', { class: 'brand' }, crest(), h('div', { class: 'brandtext' }, ownerLine(), h('h1', {}, S.settings.name || 'Inventarium'))),
-      h('div', { class: 'total' }, h('div', { style: 'min-width:0' }, h('div', { class: 'soft', style: 'font-size:13px' }, S.place === CARRY ? 'Verdi av det du ofte har med deg' : S.place === GIFTS ? 'Verdi av gavene' : S.place === STOCK ? 'Verdi av mat, drikke og forbruk' : S.place === USED ? 'Verdi av det som er brukt opp' : S.place ? 'Verdi i ' + S.place : 'Samlet verdi, ' + S.items.length + ' eiendeler'), h('div', { class: 'big' }, M.kr(S.place === GIFTS ? listTotal(allGifts()) : S.place === USED ? M.total(S.used) : M.total(M.counted(S.items, S.books).filter(i => inPlace(i, S.place)))))),
+      h('div', { class: 'total' }, h('div', { style: 'min-width:0' }, h('div', { class: 'soft', style: 'font-size:13px' }, S.place === CARRY ? 'Verdi av det du ofte har med deg' : S.place === GIFTS ? 'Verdi av gavene' : S.place === STOCK ? 'Verdi av mat, drikke og forbruk' : S.place === USED ? 'Verdi av det som er brukt opp' : S.place === GONE ? 'Fikk igjen for det som er solgt eller borte' : S.place ? 'Verdi i ' + S.place : 'Samlet verdi, ' + S.items.length + ' eiendeler'), h('div', { class: 'big' }, M.kr(S.place === GIFTS ? listTotal(allGifts()) : S.place === USED ? M.total(S.used) : S.place === GONE ? S.gone.reduce((x, i) => x + (i.goneSum || 0), 0) : M.total(M.counted(S.items, S.books).filter(i => inPlace(i, S.place)))))),
 ),
       h('div', { class: 'actions' },
         h('button', { class: 'btn small primary', 'aria-haspopup': 'dialog', onclick: plusMenu }, icon('plus', 16), 'Ny'),
@@ -522,7 +535,9 @@
       S.items.some(i => i.carry) ? h('button', { class: 'chip', 'aria-pressed': String(S.place === CARRY), onclick: () => { S.place = CARRY; render(); } }, 'Følger med meg ' + S.items.filter(i => i.carry).length) : null,
       allGifts().length ? h('button', { class: 'chip', 'aria-pressed': String(S.place === GIFTS), onclick: () => { S.place = S.place === GIFTS ? null : GIFTS; S.gift = {}; render(); } }, 'Gaver ' + allGifts().length) : null,
       stock ? h('button', { class: 'chip', 'aria-pressed': String(S.place === STOCK), onclick: () => { S.place = S.place === STOCK ? null : STOCK; render(); } }, 'Forbruk ' + stock) : null,
-      S.used.length || S.place === USED ? h('button', { class: 'chip', 'aria-pressed': String(S.place === USED), onclick: () => { S.place = S.place === USED ? null : USED; render(); } }, 'Brukt opp ' + S.used.length) : null);
+      S.used.length || S.place === USED ? h('button', { class: 'chip', 'aria-pressed': String(S.place === USED), onclick: () => { S.place = S.place === USED ? null : USED; render(); } }, 'Brukt opp ' + S.used.length) : null,
+      S.gone.length || S.place === GONE ? h('button', { class: 'chip', 'aria-pressed': String(S.place === GONE), onclick: () => { S.place = S.place === GONE ? null : GONE; render(); } }, 'Solgt eller borte ' + S.gone.length) : null,
+      stock || shopOpen().length ? h('a', { class: 'chip', style: 'text-decoration:none;color:inherit', href: '#/handleliste' }, 'Handleliste ' + shopOpen().length) : null);
     const gifts = S.place === GIFTS;
     const viewToggle = wide.matches
       ? h('div', { class: 'seg', role: 'group', 'aria-label': 'Visning' },
@@ -545,7 +560,9 @@
     } },
       h('option', { value: 'alle', selected: S.how === null || S.how === undefined }, 'Alle måter'),
       ['', 'brukt', 'gave'].map(k => h('option', { value: k, selected: S.how === k }, M.HOW_NAMES[k] + ' (' + (k === 'gave' ? allGifts() : S.items.filter(i => i.how === k)).length + ')'))) : null;
-    frag.append(h('div', { class: 'subbar' }, h('span', { id: 'count' }, countText(list)), h('span', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end' }, colSeg, howSel, sortSel)));
+    frag.append(h('div', { class: 'subbar' }, h('span', { id: 'count' }, countText(list)), h('span', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end' }, colSeg, howSel, sortSel,
+      gifts || !list.length && !S.pick ? null : h('button', { class: 'linkbtn', 'aria-pressed': String(!!S.pick), onclick: () => { S.pick = S.pick ? null : new Set(); S.bulk = null; render(); } }, S.pick ? 'Avslutt valg' : 'Velg flere'))));
+    if (S.pick && !gifts) frag.append(pickBar());
     if (gifts) {
       const guess = giftGuesses(); if (guess) frag.append(guess);
       else if (S.gift.occasion === M.NONE && list.length) frag.append(giftSetter(list));
@@ -568,6 +585,11 @@
     const use = M.useSoon(S.items, bestDays());
     if (use.length) frag.append(h('p', { class: 'notice' }, use.length === 1 ? '«' + use[0].item.name + '» ' + useText(use[0]) + '. ' : use.length + ' ting bør brukes snart. ',
       use.length === 1 ? h('a', { href: itemHref(use[0].item.path) }, 'Vis') : h('button', { onclick: () => { S.onlyUse = !S.onlyUse; render(); } }, S.onlyUse ? 'Vis alle' : 'Vis bare disse')));
+    const care = P.careDue(S.items, CARE_DAYS);
+    if (care.length) frag.append(h('p', { class: 'notice' }, care.length === 1 ? '«' + care[0].item.name + '»: ' + careText(care[0]) + '. ' : care.length + ' ting trenger vedlikehold. ',
+      care.length === 1 ? h('a', { href: itemHref(care[0].item.path) }, 'Vis') : h('button', { onclick: () => { S.onlyCare = !S.onlyCare; render(); } }, S.onlyCare ? 'Vis alle' : 'Vis bare disse')));
+    const low = lowNotListed();
+    if (low.length) frag.append(h('p', { class: 'notice' }, (low.length === 1 ? '«' + low[0].name + '» er snart tomt. ' : low.length + ' ting er snart tomme. '), h('a', { href: '#/handleliste' }, 'Se handlelisten')));
     const lent = S.items.filter(i => i.lentTo), late = lent.filter(i => (M.loanDays(i) ?? 0) < 0);
     if (lent.length) frag.append(h('p', { class: 'notice' }, (lent.length === 1 ? '«' + lent[0].name + '» er utlånt til ' + lent[0].lentTo : lent.length + ' ting er utlånt') + (late.length ? ', ' + (late.length === 1 && lent.length > 1 ? '1 er' : lent.length === 1 ? 'og skulle vært' : late.length + ' er') + ' over tiden' + (lent.length === 1 ? ' levert tilbake' : '') : '') + '. ',
       lent.length === 1 ? h('a', { href: itemHref(lent[0].path) }, 'Vis') : h('button', { onclick: () => { S.onlyLent = !S.onlyLent; render(); } }, S.onlyLent ? 'Vis alle' : 'Vis bare disse')));
@@ -588,6 +610,7 @@
         row('plus', 'Ny eiendel', 'Skriv inn selv, med bilder', 'ny'),
         row('book', 'Ny bok', 'Skriv inn eller skann ISBN', 'nybok'),
         row('receipt', 'Les kvittering', 'Fyll ut fra PDF eller bilde', 'kvittering', () => { S.rc = null; }),
+        row('list', 'Handleliste', 'Det som er tomt, og annet du må kjøpe', 'handleliste'),
         row('import', 'Importer zip', 'Legg til, erstatt eller slå sammen', 'zip', () => { if (S.zip && S.zip.done) S.zip = null; }),
         h('button', { class: 'btn ghost', onclick: close }, 'Avbryt')));
     document.body.append(ov);
@@ -674,6 +697,7 @@
   const countText = list => {
     if (S.place === GIFTS) { const all = allGifts().length; return (list.length === all ? all : list.length + ' av ' + all) + (all === 1 ? ' gave, ' : ' gaver, ') + M.kr(listTotal(list)); }
     if (S.place === USED) return (list.length === S.used.length ? '' : list.length + ' av ') + S.used.length + ' brukt opp';
+    if (S.place === GONE) return (list.length === S.gone.length ? '' : list.length + ' av ') + S.gone.length + ' ting' + ', kjøpt for ' + M.kr(M.total(list));
     if (S.how === 'gave') return list.length + (list.length === 1 ? ' gave, ' : ' gaver, ') + M.kr(listTotal(list));
     const all = S.colMode === 'samlet' ? S.items.filter(i => !i.parent).length : S.items.length;
     return (list.length === all ? list.length + ' eiendeler' : list.length + ' av ' + all) + ', ' + M.kr(listTotal(list));
@@ -691,6 +715,7 @@
 
   function listBody(list, r) {
     const cur = r.arg;
+    if (S.pick && S.place !== GIFTS) return pickList(list);
     if (S.view === 'cards') return h('div', { class: 'cards' }, list.map(i => itemCard(i, cur, false, S.place === GIFTS)));
     const frag = document.createDocumentFragment();
     frag.append(h('ul', { class: 'list mob' }, list.map(i => h('li', {}, h('a', { href: thingHref(i), onclick: () => { if (i.kind === 'book') S.giftBook = true; }, 'aria-current': cur === i.path ? 'true' : null }, thumb(i),
@@ -774,7 +799,8 @@
       it.parent ? h('a', { class: 'partof', href: itemHref(it.parent.path) }, h('span', { class: 'soft' }, 'Del av samlingen'), h('b', {}, it.parent.name), icon('next', 16)) : null));
     const tb = threeButton(it); if (tb) d.append(tb);
     const lp = lappCard(it); if (lp) d.append(lp);
-    if (M.isConsumable(it)) d.append(useSection(it));
+    if (it.goneHow) d.append(goneSection(it));
+    else if (M.isConsumable(it)) d.append(useSection(it));
     if (M.isWine(it)) d.append(wineSection(it));
     const today = M.valueAt(it, S.settings.rates);
     const wd = M.warrantyDays(it);
@@ -791,6 +817,7 @@
       it.wineType ? [h('dt', {}, 'Vintype'), h('dd', {}, it.wineType)] : null,
       it.value !== null && !it.parts && !M.isConsumable(it) ? [h('dt', {}, 'Anslått verdi i dag'), h('dd', {}, M.kr(Math.round(today)), h('span', { class: 'soft' }, it.date ? ' (' + M.rateOf(it, S.settings.rates) + ' % i året)' : ' (uten dato)'))] : null,
       it.warranty ? [h('dt', {}, 'Garanti til'), h('dd', { class: wd !== null && wd >= 0 && wd <= (S.settings.warnDays || 60) ? 'warnText' : null }, M.dateLong(it.warranty), h('span', { class: 'soft' }, wd < 0 ? ' (utløpt)' : ' (' + whenText(wd) + ')'))] : null,
+      it.insured ? [h('dt', {}, 'Egen forsikring'), h('dd', {}, it.insured)] : null,
       it.barcode ? [h('dt', {}, 'Strekkode'), h('dd', { class: 'num' }, it.barcode)] : null,
       it.serials.length ? [h('dt', {}, 'Serienummer'), h('dd', { class: 'num' }, it.serials.join(', '))] : null,
       it.imeis.length ? [h('dt', {}, it.imeis.length > 1 ? 'IMEI-numre' : 'IMEI'), h('dd', { class: 'num' }, it.imeis.join(', '))] : null,
@@ -806,7 +833,7 @@
         box));
     }
     const og = originalsSection(it); if (og) d.append(og);
-    if (parts.length || (!it.parent && it.category !== 'Bøker' && !M.isConsumable(it))) d.append(partsSection(it, parts));
+    if (parts.length || (!it.parent && it.category !== 'Bøker' && !M.isConsumable(it) && !M.isGone(it))) d.append(partsSection(it, parts));
     const inside = S.booksOf.get(it.path) || [];
     if (inside.length || it.category === 'Bøker') {
       const read = inside.filter(b => b.read).length;
@@ -819,7 +846,11 @@
           S.store.scan ? h('button', { class: 'btn small', onclick: () => scanBook(it.path) }, icon('scan', 16), 'Skann ISBN') : null,
           inside.length ? h('a', { class: 'btn small ghost', href: '#/boker', onclick: () => { S.bookFilter = it.path; } }, 'Vis på Bøker-siden') : null)));
     }
-    if (it.lentTo || !M.isConsumable(it)) d.append(loanSection(it));
+    const dc = docsSection(it); if (dc) d.append(dc);
+    if (!M.isGone(it)) {
+      if (it.lentTo || !M.isConsumable(it)) d.append(loanSection(it));
+      if (it.care.length || !M.isConsumable(it)) d.append(careSection(it));
+    }
     d.append(historySection(it));
     const body = bodyHtml(it);
     d.append(h('section', { style: 'display:flex;flex-direction:column;gap:8px' }, h('h2', { class: 'sec', style: 'margin:0' }, 'Notater'),
@@ -827,31 +858,263 @@
     d.append(h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, h('button', { class: 'btn small ghost', onclick: () => {
       const C = claimState(); if (!C.picked.includes(it.path)) C.picked.push(it.path);
       (S.exportOpts || (S.exportOpts = { format: 'html', scope: 'all', files: true })).format = 'claim'; go('eksport');
-    } }, 'Lag skademelding')));
+    } }, 'Lag skademelding'),
+      M.isGone(it) || S.leave === it.path ? null : h('button', { class: 'btn small ghost', onclick: () => { S.leave = it.path; render(); document.getElementById('leave')?.scrollIntoView({ block: 'center' }); } }, 'Solgt, gitt bort eller tapt')));
+    if (S.leave === it.path && !M.isGone(it)) d.append(leaveForm(it));
     frag.append(d);
     fillImages(d);
     return frag;
   }
 
-  /** How many are left and best before, with one press for each one used and one for when it is all gone. */
-  function useSection(it) {
-    const wine = M.isWine(it), days = M.bestDays(it), n = it.count, U = S.useUndo && S.useUndo.path === it.path ? S.useUndo : null;
-    const write = async (form, event, msg) => {
-      try {
+  /**
+   * Writes changes to one or several notes, [[item, form, event]], where event is a line for the history or null. The
+   * change can be undone on [home]'s page (or in the bar for several) until something else is changed there.
+   */
+  async function writeItems(list, msg, home) {
+    const notes = [];
+    try {
+      for (const [it, form, event] of list) {
         const before = await S.store.readText(it.path);
         const text = M.noteText(it, Object.assign(baseForm(it), form, event ? { body: M.joinHistory(it.notes, [...it.history, { from: todayIso(), to: '', text: event }]) } : {}));
         await S.store.writeText(it.path, text);
-        S.useUndo = { path: it.path, before, after: text };
-        await load(); render(); toast(msg);
-      } catch (e) { toast(e.message || String(e)); }
-    };
-    const undo = U ? h('button', { class: 'btn small ghost', onclick: async () => {
+        notes.push({ path: it.path, before, after: text });
+      }
+    } catch (e) { msg = (notes.length ? notes.length + ' av ' + list.length + ' er endret. ' : '') + (e.message || e); }
+    if (notes.length) { S.useUndo = { path: home, notes }; await load(); render(); }
+    toast(msg);
+    return notes.length === list.length;
+  }
+  function undoButton(it) {
+    const U = S.useUndo && S.useUndo.path === (it ? it.path : null) ? S.useUndo : null;
+    return U ? h('button', { class: 'btn small ghost', onclick: async () => {
+      S.useUndo = null;
+      let kept = 0;
       try {
-        S.useUndo = null;
-        if (await S.store.readText(it.path) !== U.after) { render(); return toast('Notatet er endret siden, så det kan ikke angres her.'); }
-        await S.store.writeText(it.path, U.before); await load(); render(); toast('Angret');
+        for (const n of U.notes) if (await S.store.readText(n.path) === n.after) await S.store.writeText(n.path, n.before); else kept++;
+        await load(); render(); toast(kept ? (U.notes.length === 1 ? 'Notatet er endret siden, så det kan ikke angres her.' : kept + ' notater er endret siden og ble ikke angret.') : 'Angret');
       } catch (e) { toast(e.message || String(e)); }
     } }, 'Angre') : null;
+  }
+
+  // ------------------------------------------------------------------ sold, given away, lost
+
+  function goneSection(it) {
+    const parts = S.out.filter(x => x.parent === it);
+    return h('section', { class: 'box', style: 'padding:12px 14px;display:flex;flex-direction:column;gap:8px' }, h('b', {}, M.goneText(it)),
+      it.goneSum !== null && it.value !== null ? h('span', { class: 'soft' }, 'Du betalte ' + M.kr(it.value) + '.') : null,
+      parts.length ? h('span', { class: 'soft' }, 'Sammen med ' + parts.map(x => x.name).join(', ') + '.') : null,
+      h('span', { class: 'hint' }, 'Regnes ikke med lenger, men ligger her og under «Solgt eller borte».'),
+      h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, undoButton(it) || h('button', { class: 'btn small', onclick: () => {
+        const back = { goneHow: null, goneDate: null, goneTo: null, goneSum: null };
+        writeItems([it, ...parts].map(x => [x, back, 'Tilbake i inventaret']), 'Tilbake i inventaret', it.path);
+      } }, 'Jeg har den igjen')));
+  }
+
+  /** How it went, when, to whom and what came back for it. A collection takes its parts along unless told not to. */
+  function leaveForm(it) {
+    const L = S.leaveDraft && S.leaveDraft.path === it.path ? S.leaveDraft : (S.leaveDraft = { path: it.path, how: 'Solgt', date: todayIso(), to: '', sum: '', parts: true, err: '' });
+    const parts = partsOf(it), books = (S.booksOf.get(it.path) || []).length, person = L.how === 'Solgt' || L.how === 'Gitt bort', again = () => { document.getElementById('leave').replaceWith(leaveForm(it)); };
+    return h('section', { id: 'leave', class: 'box', style: 'padding:12px 14px;display:flex;flex-direction:column;gap:10px' },
+      h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, M.GONE.map(g => h('button', { type: 'button', class: 'chip pick', 'aria-pressed': String(L.how === g), onclick: () => { L.how = g; again(); } }, L.how === g ? icon('check', 14) : null, g))),
+      h('div', { class: 'two' }, h('label', { class: 'f' }, 'Dato', h('input', { class: 'input', type: 'date', value: L.date, oninput: e => { L.date = e.target.value; } })),
+        L.how === 'Gitt bort' ? null : h('label', { class: 'f' }, L.how === 'Solgt' ? 'Solgt for (kr)' : 'Erstatning (kr)', h('input', { class: 'input num', inputmode: 'decimal', value: L.sum, oninput: e => { L.sum = e.target.value; } }))),
+      person ? h('label', { class: 'f' }, 'Til', h('input', { class: 'input', value: L.to, placeholder: 'Navn, eller Finn.no', oninput: e => { L.to = e.target.value; } })) : null,
+      parts.length ? h('label', { class: 'checkrow' }, h('input', { type: 'checkbox', checked: L.parts, onchange: e => { L.parts = e.target.checked; } }), 'Gjelder også ' + (parts.length === 1 ? 'delen' : 'de ' + parts.length + ' delene') + ' i samlingen') : null,
+      books ? h('span', { class: 'hint' }, 'Bøkene i samlingen blir liggende under Bøker.') : null,
+      h('p', { class: 'err', role: 'alert', hidden: !L.err }, L.err),
+      h('div', { style: 'display:flex;gap:8px' }, h('button', { class: 'btn small primary', onclick: async () => {
+        const sum = L.how === 'Gitt bort' || !L.sum.trim() ? null : M.num(L.sum);
+        if (L.how !== 'Gitt bort' && L.sum.trim() && !(sum >= 0)) { L.err = 'Beløpet må være et tall, for eksempel 500.'; return again(); }
+        const form = { goneHow: L.how, goneDate: L.date || null, goneTo: person ? L.to.trim() : null, goneSum: sum }, says = M.goneText(Object.assign({}, form, { goneDate: null, goneTo: form.goneTo || '' }));
+        S.leave = S.leaveDraft = null;
+        await writeItems([[it, form, says], ...(L.parts ? parts : []).map(x => [x, Object.assign({}, form, { goneSum: null }), L.how + ' sammen med ' + it.name])], says, it.path);
+      } }, 'Lagre'), h('button', { class: 'btn small ghost', onclick: () => { S.leave = S.leaveDraft = null; render(); } }, 'Avbryt')));
+  }
+
+  // ------------------------------------------------------------------ documents and maintenance
+
+  function docsSection(it) {
+    if (!it.docs.length) return null;
+    return h('section', { style: 'display:flex;flex-direction:column;gap:8px' }, h('h2', { class: 'sec', style: 'margin:0' }, 'Dokumenter'), h('div', { class: 'box' }, it.docs.map(fileRow)));
+  }
+
+  /** How long before maintenance is due the overview says so. */
+  const CARE_DAYS = 7;
+  const lower = t => /^\p{Lu}\p{Ll}/u.test(t) ? t[0].toLowerCase() + t.slice(1) : t;
+  const careWhen = d => d.days < 0 ? -d.days + (d.days === -1 ? ' dag' : ' dager') + ' på overtid' : whenText(d.days);
+  const careText = d => lower(d.care.what) + ' ' + (d.days < 0 ? 'er ' : '') + careWhen(d);
+
+  /** What has to be done again and again: when next, one press when it is done, and a small form to add or change one. */
+  function careSection(it) {
+    const E = S.careDraft && S.careDraft.path === it.path ? S.careDraft : null;
+    const write = (care, event, msg) => { S.careDraft = null; return writeItems([[it, { care }, event]], msg, it.path); };
+    const rows = it.care.map((line, k) => {
+      const c = P.parseCare(line);
+      if (!c) return h('div', { class: 'row' }, h('span', {}, line), h('span', { class: 'hint' }, 'Uten «hver …»'));
+      const d = P.careDue([it], Infinity).find(x => x.index === k);
+      return h('div', { class: 'row', style: 'flex-wrap:wrap;height:auto;padding-top:10px;padding-bottom:10px;gap:8px' },
+        h('span', { style: 'display:flex;flex-direction:column;gap:2px;flex:1;min-width:160px' }, h('b', { style: 'font-weight:600' }, c.what), h('span', { class: d && d.days <= CARE_DAYS ? 'warnText' : 'soft', style: 'font-size:13px' }, P.often(c)[0].toUpperCase() + P.often(c).slice(1) + (d ? ', neste ' + M.dateLong(d.next) + ' (' + careWhen(d) + ')' : ', ikke gjort ennå'))),
+        h('span', { style: 'display:flex;gap:4px' }, h('button', { class: 'btn small', onclick: () => write(it.care.map((l, n) => n === k ? P.careLine(Object.assign({}, c, { last: todayIso() })) : l), c.what, 'Ført som gjort i dag') }, 'Gjort i dag'),
+          h('button', { class: 'btn small ghost', onclick: () => { S.careDraft = { path: it.path, at: k, what: c.what, every: String(c.every), unit: c.unit, last: c.last || '' }; render(); } }, 'Endre')));
+    });
+    const sec = h('section', { style: 'display:flex;flex-direction:column;gap:8px' }, h('h2', { class: 'sec', style: 'margin:0' }, 'Vedlikehold'), rows.length ? h('div', { class: 'box' }, rows) : null);
+    if (!E) {
+      sec.append(h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, h('button', { class: 'btn small', onclick: () => { S.careDraft = { path: it.path, at: null, what: '', every: '1', unit: 'år', last: todayIso() }; render(); } }, icon('plus', 16), 'Legg til påminnelse'), undoButton(it)));
+      return sec;
+    }
+    const err = h('p', { class: 'err', role: 'alert', hidden: true });
+    sec.append(h('div', { class: 'box', style: 'padding:12px 14px;display:flex;flex-direction:column;gap:10px' },
+      h('label', { class: 'f' }, 'Hva skal gjøres', h('input', { class: 'input', value: E.what, placeholder: 'Avkalke, bytte filter, service …', oninput: e => { E.what = e.target.value; } })),
+      h('div', { class: 'two' }, h('label', { class: 'f' }, 'Hver', h('input', { class: 'input num', inputmode: 'numeric', value: E.every, oninput: e => { E.every = e.target.value; } })),
+        h('label', { class: 'f' }, 'Dag, uke, måned eller år', h('select', { class: 'input', onchange: e => { E.unit = e.target.value; } }, P.UNITS.map(u => h('option', { value: u, selected: E.unit === u }, u))))),
+      h('label', { class: 'f' }, 'Sist gjort', h('input', { class: 'input', type: 'date', value: E.last, oninput: e => { E.last = e.target.value; } })), h('p', { class: 'hint', style: 'margin:0' }, 'Første påminnelse regnes fra denne datoen.'), err,
+      h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, h('button', { class: 'btn small primary', onclick: async () => {
+        const line = P.careLine({ what: E.what, every: Number(E.every), unit: E.unit, last: E.last || todayIso() });
+        const bad = !E.what.trim() ? 'Skriv hva som skal gjøres.' : !/^\d{1,3}$/.test(E.every.trim()) || !P.parseCare(line) ? 'Skriv et helt tall fra 1 til 999.' : '';
+        if (bad) { err.hidden = false; err.textContent = bad; return; }
+        if (S.store.askNotifications) S.store.askNotifications();
+        await write(E.at === null ? [...it.care, line] : it.care.map((l, n) => n === E.at ? line : l), null, 'Påminnelsen er lagret');
+      } }, 'Lagre'), h('button', { class: 'btn small ghost', onclick: () => { S.careDraft = null; render(); } }, 'Avbryt'),
+        E.at === null ? null : h('button', { class: 'btn small ghost', onclick: () => write(it.care.filter((l, n) => n !== E.at), null, 'Påminnelsen er fjernet') }, 'Fjern'))));
+    return sec;
+  }
+
+  // ------------------------------------------------------------------ the shopping list
+
+  const SHOP = 'Handleliste.md';
+  /** The list is a note anywhere in the vault called Handleliste; a new one is put beside the folder of the things. */
+  async function loadShop() {
+    const path = (S.files.find(f => M.basename(f.p).toLowerCase() === SHOP.toLowerCase()) || {}).p || null;
+    let text = '';
+    if (path) try { text = await S.store.readText(path); } catch (_) {}
+    S.shop = { path, text, entries: P.listOf(text) };
+  }
+  const shopItem = e => { const p = e.link && S.idx ? S.idx.resolve(e.link, S.shop.path || '') : null; return p ? S.byPath.get(p) || null : null; };
+  const shopOpen = () => S.shop.entries.filter(e => !e.done);
+  const onShop = it => shopOpen().some(e => shopItem(e) === it);
+  const lowNotListed = () => S.items.concat(S.used).filter(i => P.isLow(i) && !onShop(i));
+
+  /** Changes the note as it is now, which may be newer than what was read. */
+  async function changeShop(fn) {
+    const path = S.shop.path || M.join(M.dirname(S.itemsDir) || S.itemsDir, SHOP);
+    const now = S.shop.path ? await S.store.readText(path) : '';
+    const text = fn(now);
+    if (text !== now) await S.store.writeText(path, text);
+    if (!S.shop.path) await load(); else S.shop = { path, text, entries: P.listOf(text) };
+  }
+  async function shopDo(fn, msg) {
+    try { await changeShop(fn); if (msg) toast(msg); } catch (e) { toast(e.message || String(e)); try { await loadShop(); } catch (_) {} }
+    render();
+  }
+  const addShop = items => shopDo(t => items.reduce((x, it) => P.addTo(x, M.wikilink(it.name)), t), items.length === 1 ? 'Satt på handlelisten' : items.length + ' ting satt på handlelisten');
+
+  function shopPage() {
+    const page = h('div', { class: 'page wide' });
+    if (!wide.matches) page.append(h('div', { class: 'rchead' }, h('a', { class: 'btn small ghost', href: '#/' }, icon('back', 16), 'Tilbake')));
+    page.append(h('h1', { class: 't' }, 'Handleliste'));
+    const input = h('input', { class: 'input', placeholder: 'Hva må kjøpes?', 'aria-label': 'Hva må kjøpes?' });
+    page.append(h('form', { style: 'display:flex;gap:8px', onsubmit: async e => { e.preventDefault(); const v = input.value.trim(); if (!v) return; await shopDo(t => P.addTo(t, v)); document.querySelector('#shopadd input')?.focus(); }, id: 'shopadd' }, input, h('button', { class: 'btn primary', type: 'submit', style: 'flex:none;white-space:nowrap' }, 'Legg til')));
+
+    const low = lowNotListed();
+    if (low.length) page.append(h('h2', { class: 'sec' }, 'Snart tomt'), h('div', { class: 'box' }, low.map(i => h('div', { class: 'row' }, h('a', { href: itemHref(i.path), style: 'color:inherit' }, i.name, h('span', { class: 'soft' }, i.usedUp ? ', brukt opp' : ', ' + amountText(i.count) + ' igjen')),
+      h('button', { class: 'btn small', onclick: () => addShop([i]) }, 'Sett på listen')))),
+      low.length > 1 ? h('div', {}, h('button', { class: 'btn small', onclick: () => addShop(low) }, 'Sett alle på listen')) : '');
+
+    const open = shopOpen(), done = S.shop.entries.filter(e => e.done);
+    const row = e => {
+      const it = shopItem(e), B = S.buy && S.buy.text === e.text && S.buy.line === e.line ? S.buy : null;
+      const tick = () => {
+        if (!e.done && it && !it.goneHow && M.isConsumable(it)) { S.buy = { text: e.text, line: e.line, n: '1', price: '', best: '', err: '' }; return render(); }
+        shopDo(t => P.setDone(t, e, !e.done));
+      };
+      const name = it ? it.name + (e.text.replace(/^\[\[[^\]]+\]\]/, '') || '') : e.link ? e.text.replace(/^\[\[[^\]]+\]\]/, e.link) : e.text;
+      const r = h('div', { class: 'row' }, h('label', { style: 'display:flex;gap:10px;align-items:center;flex:1;min-width:0;overflow-wrap:anywhere' + (e.done ? ';text-decoration:line-through;color:var(--soft)' : '') }, h('input', { type: 'checkbox', checked: e.done || !!B, onchange: B ? () => { S.buy = null; render(); } : tick }), h('span', {}, name)),
+        h('span', { style: 'display:flex;gap:4px;align-items:center' }, it ? h('a', { class: 'btn small ghost', href: itemHref(it.path) }, 'Vis') : null, h('button', { class: 'btn small ghost', 'aria-label': 'Fjern ' + name, onclick: () => shopDo(t => P.removeFrom(t, e)) }, icon('close', 16))));
+      if (!B) return r;
+      return [r, h('form', { style: 'padding:0 14px 14px;display:flex;flex-direction:column;gap:10px', onsubmit: async ev => {
+        ev.preventDefault();
+        const n = M.num(B.n), price = B.price.trim() ? M.num(B.price) : null;
+        if (!(n > 0) || B.price.trim() && !(price >= 0)) { B.err = 'Antall og pris må være tall.'; return render(); }
+        S.buy = null;
+        // the list first: if it was changed elsewhere, nothing is bought twice
+        try { await changeShop(t => P.setDone(t, e, true)); } catch (x) { toast(x.message || String(x)); await loadShop(); return render(); }
+        await writeItems([[it, P.bought(it, n, price, B.best || null), 'Kjøpt ' + amountText(n) + (price !== null ? ' for ' + M.kr(price) : '')]], 'Lagt i beholdningen', it.path);
+      } }, h('div', { class: 'two' }, h('label', { class: 'f' }, 'Antall kjøpt', h('input', { class: 'input num', inputmode: 'decimal', value: B.n, oninput: x => { B.n = x.target.value; } })),
+        h('label', { class: 'f' }, 'Pris til sammen (kr)', h('input', { class: 'input num', inputmode: 'decimal', value: B.price, placeholder: 'Som sist', oninput: x => { B.price = x.target.value; } }))),
+        h('label', { class: 'f' }, 'Best før', h('input', { class: 'input', type: 'date', value: B.best, oninput: x => { B.best = x.target.value; } })),
+        h('p', { class: 'err', role: 'alert', hidden: !B.err }, B.err),
+        h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, h('button', { class: 'btn small primary', type: 'submit' }, 'Legg i beholdningen'), h('button', { class: 'btn small ghost', type: 'button', onclick: () => { S.buy = null; shopDo(t => P.setDone(t, e, true)); } }, 'Bare kryss av')))];
+    };
+    page.append(h('h2', { class: 'sec' }, 'Må kjøpes'), open.length ? h('div', { class: 'box' }, open.map(row)) : h('p', { class: 'placeholder', style: 'margin:0' }, 'Listen er tom.'));
+    if (done.length) page.append(h('h2', { class: 'sec' }, 'Kjøpt'), h('div', { class: 'box' }, done.map(row)), h('div', {}, h('button', { class: 'btn small', onclick: () => shopDo(P.clearDone, 'Kjøpte ting er fjernet fra listen') }, 'Fjern de kjøpte')));
+    page.append(h('p', { class: 'hint' }, 'Listen er notatet ' + (S.shop.path || SHOP) + ' i hvelvet, så den kan også åpnes i Obsidian. For å få beskjed når noe snart er tomt, fyll inn «Si fra ved» på tingen under Rediger.'));
+    return page;
+  }
+
+  // ------------------------------------------------------------------ is the insurance large enough
+
+  function insurancePage() {
+    const page = h('div', { class: 'page wide' }), I = Object.assign({ sum: null, limit: null, places: null }, S.settings.insurance);
+    if (!wide.matches) page.append(h('div', { class: 'rchead' }, h('a', { class: 'btn small ghost', href: '#/statistikk' }, icon('back', 16), 'Tilbake')));
+    page.append(h('h1', { class: 't' }, 'Forsikring'), h('p', { class: 'soft', style: 'margin:0' }, 'Sammenligner tingene dine med innboforsikringen. Tallene fra polisen skriver du inn selv; de blir i hvelvet.'));
+    const keep = async ch => { S.settings.insurance = Object.assign(I, ch); await saveSettings(); render(); };
+    const amount = (key, label, ph) => h('label', { class: 'f' }, label, h('input', { class: 'input num', inputmode: 'decimal', value: I[key] ? amountText(I[key]) : '', placeholder: ph, onchange: e => { const v = e.target.value.trim() ? M.num(e.target.value) : null; if (v !== null && !(v >= 0)) return toast('Skriv et tall, for eksempel 500000.'); keep({ [key]: v || null }); } }));
+    page.append(h('div', { class: 'two' }, amount('sum', 'Innboforsikring (kr)', 'Står i polisen'), amount('limit', 'Grense for én ting (kr)', 'Høyeste for enkeltting')));
+    const all = M.counted(S.items, S.books), names = [...new Set(all.flatMap(i => i.places))].sort((a, b) => a.localeCompare(b, 'nb'));
+    const has = (i, p) => p === '' ? !i.places.length : i.places.includes(p), choices = names.concat(all.some(i => !i.places.length) ? [''] : []);
+    if (choices.length > 1) {
+      const on = p => !I.places || I.places.includes(p);
+      page.append(h('div', { style: 'display:flex;flex-direction:column;gap:8px' }, h('span', { style: 'font-size:13px;font-weight:500;color:var(--ink2)' }, 'Forsikringen gjelder ting her'),
+        h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, choices.map(p => h('button', { type: 'button', class: 'chip pick', 'aria-pressed': String(on(p)), onclick: () => { const now = choices.filter(x => x === p ? !on(x) : on(x)); keep({ places: now.length === choices.length ? null : now }); } }, on(p) ? icon('check', 14) : null, p || 'Uten plassering')))));
+    }
+    const c = P.coverage(I.places ? all.filter(i => I.places.some(p => has(i, p))) : all, I), kr = v => M.kr(Math.round(v));
+    page.append(h('div', { class: 'tiles' }, h('div', { class: 'tile' }, h('span', { class: 'soft' }, 'Koster å kjøpe på nytt'), h('b', { class: 'num' }, kr(c.need))),
+      I.sum ? h('div', { class: 'tile' }, h('span', { class: 'soft' }, 'Forsikringssum'), h('b', { class: 'num' }, kr(I.sum))) : null,
+      c.ownItems.length ? h('div', { class: 'tile' }, h('span', { class: 'soft' }, 'Egen forsikring, ' + c.ownItems.length + ' ting'), h('b', { class: 'num' }, kr(c.own))) : null));
+    page.append(h('p', { class: 'box ' + (c.left !== null && c.left < 0 ? 'warnText' : ''), style: 'margin:0;padding:12px 14px;font-weight:600', role: 'status' }, c.left === null ? 'Skriv inn forsikringssummen for å se om den dekker tingene.'
+      : c.left < 0 ? 'Forsikringssummen er ' + kr(-c.left) + ' for lav for det som er registrert.' : 'Forsikringssummen dekker det som er registrert, med ' + kr(c.left) + ' til overs.'));
+    // a collection whose value is what its parts add up to is not missing one
+    const unknown = c.unknown.filter(i => shownValue(i) === null);
+    const rows = list => h('div', { class: 'box' }, list.map(i => h('a', { class: 'row', href: thingHref(i), style: 'color:inherit;text-decoration:none' }, h('span', {}, i.name), h('span', { class: 'v num' }, P.replaceCost(i) === null ? 'Uten verdi' : kr(P.replaceCost(i))))));
+    if (c.above.length) page.append(h('h2', { class: 'sec' }, 'Over grensen for én ting'), rows(c.above), h('p', { class: 'hint' }, 'Disse kan trenge en egen forsikring. Har de det allerede, skriver du det i «Egen forsikring» på tingen.'));
+    if (c.ownItems.length) page.append(h('h2', { class: 'sec' }, 'Har egen forsikring'), rows(c.ownItems));
+    if (unknown.length) page.append(h('h2', { class: 'sec' }, 'Mangler verdi, ikke regnet med'), rows(unknown.slice(0, 30)), unknown.length > 30 ? h('p', { class: 'hint' }, 'Og ' + (unknown.length - 30) + ' til.') : '');
+    page.append(h('p', { class: 'hint' }, 'Regnet ut fra kjøpesummen, og fra nyprisen for ting du har kjøpt brukt eller fått. Ting som ikke er registrert, er ikke med, og prisene kan ha steget siden kjøpet. Sjekk vilkårene hos selskapet; mange har egne grenser for blant annet smykker, sykler og ting utenfor hjemmet.'));
+    return page;
+  }
+
+  // ------------------------------------------------------------------ changing several at once
+
+  function pickList(list) {
+    return h('ul', { class: 'list picklist' }, list.map(i => h('li', {}, h('button', { type: 'button', 'aria-pressed': String(S.pick.has(i.path)), onclick: e => {
+      if (S.pick.has(i.path)) S.pick.delete(i.path); else S.pick.add(i.path);
+      e.currentTarget.setAttribute('aria-pressed', String(S.pick.has(i.path))); pickCount();
+    } }, h('span', { class: 'pickbox' }, icon('check', 16)), thumb(i), h('span', { class: 'nm' }, h('b', {}, i.name), h('span', {}, [i.category || 'Uten kategori', M.placeText(i) || 'Uten plassering'].join(', ')))))));
+  }
+  const pickCount = () => { const b = document.getElementById('pickgo'); if (b) { b.textContent = 'Endre ' + S.pick.size; b.disabled = !S.pick.size; } };
+  function pickBar() {
+    const B = S.bulk || (S.bulk = { place: '', category: '', keep: false });
+    const cats = [...new Set([...M.CATEGORIES.map(c => c[0]), ...S.items.map(i => i.category).filter(Boolean)])];
+    return h('form', { class: 'pickbar box', onsubmit: async e => {
+      e.preventDefault();
+      const place = B.place.trim(), category = B.category.trim();
+      if (!place && !category) return toast('Skriv en plassering eller en kategori først.');
+      const items = [...S.pick].map(p => S.byPath.get(p)).filter(Boolean);
+      const list = items.map(i => [i, Object.assign({}, place ? { places: B.keep ? [...new Set([...i.places, place])] : [place] } : {}, category ? { category } : {}), null]);
+      S.pick = new Set(); S.bulk = null;
+      await writeItems(list, items.length + ' ting er endret', null);
+    } },
+      h('div', { class: 'two' }, h('label', { class: 'f' }, 'Ny plassering', h('input', { class: 'input', list: 'bulkplaces', value: B.place, placeholder: 'Uendret', oninput: e => { B.place = e.target.value; } }), h('datalist', { id: 'bulkplaces' }, M.places(S.items).map(p => h('option', { value: p.name })))),
+        h('label', { class: 'f' }, 'Ny kategori', h('input', { class: 'input', list: 'bulkcats', value: B.category, placeholder: 'Uendret', oninput: e => { B.category = e.target.value; } }), h('datalist', { id: 'bulkcats' }, cats.map(c => h('option', { value: c }))))),
+      h('label', { class: 'checkrow' }, h('input', { type: 'checkbox', checked: B.keep, onchange: e => { B.keep = e.target.checked; } }), 'Behold de gamle plasseringene også'),
+      h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;align-items:center' }, h('button', { class: 'btn small primary', type: 'submit', id: 'pickgo', disabled: !S.pick.size }, 'Endre ' + S.pick.size),
+        h('button', { class: 'btn small', type: 'button', onclick: () => { const l = shown(); const all = l.every(i => S.pick.has(i.path)); for (const i of l) if (all) S.pick.delete(i.path); else S.pick.add(i.path); refreshList(); pickCount(); } }, 'Velg alle'), undoButton(null)));
+  }
+
+  /** How many are left and best before, with one press for each one used and one for when it is all gone. */
+  function useSection(it) {
+    const wine = M.isWine(it), days = M.bestDays(it), n = it.count;
+    const write = (form, event, msg) => writeItems([[it, form, event]], msg, it.path), undo = undoButton(it);
     const box = h('div', { class: 'box', style: 'padding:12px 14px;display:flex;flex-direction:column;gap:8px' });
     if (it.usedUp) box.append(h('span', {}, h('b', {}, 'Brukt opp'), ' ' + M.dateLong(it.usedUp)), h('span', { class: 'hint' }, 'Regnes ikke med i verdien lenger, men ligger her og under «Brukt opp».'),
       h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, undo || h('button', { class: 'btn small', onclick: () => write({ usedUp: null }, 'Lagt tilbake', 'Lagt tilbake i inventaret') }, 'Jeg har den fortsatt')));
@@ -862,7 +1125,9 @@
       box.append(h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' },
         n !== null && n > 1 ? h('button', { class: 'btn small primary', onclick: one }, wine ? 'Åpnet én' : 'Brukt én') : null,
         h('button', { class: 'btn small' + (n !== null && n > 1 ? '' : ' primary'), onclick: () => write({ usedUp: todayIso() }, 'Brukt opp', 'Brukt opp') }, n !== null && n > 1 ? 'Alt er brukt opp' : 'Brukt opp'), undo));
+      if (it.minCount !== null) box.append(h('span', { class: P.isLow(it) ? 'warnText' : 'hint' }, P.isLow(it) ? 'Snart tomt' : 'Sier fra når det er ' + amountText(it.minCount) + ' igjen'));
     }
+    box.append(onShop(it) ? h('span', { class: 'hint' }, 'Står på ', h('a', { href: '#/handleliste' }, 'handlelisten'), '.') : h('div', {}, h('button', { class: 'btn small', onclick: () => addShop([it]) }, icon('plus', 16), 'Sett på handlelisten')));
     return h('section', { style: 'display:flex;flex-direction:column;gap:8px' }, h('h2', { class: 'sec', style: 'margin:0' }, 'Beholdning'), box);
   }
 
@@ -905,11 +1170,12 @@
 
   /** The form's fields for things that are used up, and for bottles. Shown by category, or when asked for. */
   function useFields(D, rerender) {
-    const as = Object.assign({}, D, { count: D.count === '' ? null : D.count });
+    const as = Object.assign({}, D, { count: D.count === '' ? null : D.count, minCount: D.minCount === '' ? null : D.minCount });
     if (!M.isConsumable(as) && !D.useOpen) return h('div', {}, h('button', { type: 'button', class: 'btn small', onclick: () => { D.useOpen = true; rerender(); } }, icon('plus', 16), 'Antall og best før'));
     const field = (key, label, attrs) => h('label', { class: 'f' }, label, h('input', Object.assign({ class: 'input', value: D[key], autocomplete: 'off', oninput: e => { D[key] = e.target.value; } }, attrs)));
     const box = h('fieldset', { style: 'margin:0;padding:0;border:0;display:flex;flex-direction:column;gap:12px' },
       h('div', { class: 'two' }, field('count', 'Antall', { class: 'input num', inputmode: 'decimal', placeholder: '1' }), field('bestBefore', 'Best før', { type: 'date' })),
+      field('minCount', 'Si fra ved (antall igjen)', { class: 'input num', inputmode: 'decimal', placeholder: 'Ingen beskjed' }),
       h('p', { class: 'hint', style: 'margin:-4px 0 0' }, 'Verdien gjelder alle til sammen, og synker når du bruker av dem.'));
     if (D.usedUp) box.append(field('usedUp', 'Brukt opp', { type: 'date' }));
     if (!M.isWine(as)) return box;
@@ -1482,7 +1748,9 @@
       warranty: it ? (it.warranty || '') : '',
       barcode: it ? it.barcode : (S.newBarcode || ''),
       serials: it ? it.serials.join(', ') : '', imeis: it ? it.imeis.join(', ') : '',
-      ...Object.fromEntries(M.USE_KEYS.map(k => [k, it && it[k] !== null && it[k] !== undefined ? k === 'count' ? amountText(it[k]) : String(it[k]) : ''])),
+      ...Object.fromEntries(M.USE_KEYS.map(k => [k, it && it[k] !== null && it[k] !== undefined ? k === 'count' || k === 'minCount' ? amountText(it[k]) : String(it[k]) : ''])),
+      goneHow: it ? it.goneHow : '', goneDate: it ? it.goneDate || '' : '', goneTo: it ? it.goneTo : '', goneSum: it && it.goneSum !== null ? amountText(it.goneSum) : '', insured: it ? it.insured : '',
+      care: it ? [...it.care] : [], docs: it ? it.docs.map(r => ({ link: r.link, path: r.path })) : [],
       ...acqDraft(it), three: threeDraft(it),
       lookupMsg: '', rcMsg: '', rc: null, rcSuggest: [], rcReading: null,
       error: null, saving: false,
@@ -1494,12 +1762,16 @@
     if (!D.name.trim()) return 'Gi eiendelen et navn.';
     if (D.value.trim() !== '' && M.num(D.value) === null) return 'Verdien må være et tall, for eksempel 1499 eller 1341,88.';
     if (D.count.trim() !== '' && !(M.num(D.count) > 0)) return 'Antallet må være et tall over 0. Er det tomt, bruker du «Brukt opp».';
+    if (D.minCount.trim() !== '' && !(M.num(D.minCount) >= 0)) return '«Si fra ved» må være et tall, for eksempel 2.';
+    if (D.goneSum.trim() !== '' && !(M.num(D.goneSum) >= 0)) return '«Fikk igjen» må være et tall, for eksempel 500.';
     for (const [k, n] of [['vintage', 'Årgang'], ['drinkFrom', 'Drikkes fra'], ['drinkTo', 'Drikkes til']]) if (D[k].trim() && !/^[12]\d{3}$/.test(D[k].trim())) return '«' + n + '» må være et årstall med fire siffer.';
     if (D.drinkFrom.trim() && D.drinkTo.trim() && D.drinkTo.trim() < D.drinkFrom.trim()) return '«Drikkes til» kommer før «Drikkes fra».';
     return acqError(D) || historyError(D);
   }
   /** The fields for things that are used up, from the draft to the note. */
-  const useForm = D => Object.fromEntries(M.USE_KEYS.map(k => { const v = String(D[k] || '').trim(); return [k, v === '' ? null : ['count', 'vintage', 'drinkFrom', 'drinkTo'].includes(k) ? M.num(v) : v]; }));
+  const useForm = D => Object.fromEntries(M.USE_KEYS.map(k => { const v = String(D[k] || '').trim(); return [k, v === '' ? null : ['count', 'minCount', 'vintage', 'drinkFrom', 'drinkTo'].includes(k) ? M.num(v) : v]; }));
+
+  const keepForm = D => Object.fromEntries(M.KEEP_KEYS.map(k => { const v = String(D[k] || '').trim(); return [k, v === '' ? null : k === 'goneSum' ? M.num(v) : v]; }));
 
   /** Writes a draft to the vault, as the item [it] or a new one, and returns the path of its note. The vault is not read again here. */
   async function storeItem(it, D) {
@@ -1525,12 +1797,13 @@
     if (!images.length && three.sides.front) images.push(three.sides.front);   // the straightened front serves as the picture too
     const warranty = D.warranty || M.autoWarranty(Object.assign({ date: D.date, how: D.how, category: D.category }, useForm(D)), longCats()) || null;
     const text = M.noteText(it, { places: D.places, images, value, date: D.date || null, receipts, body: M.joinHistory(D.body, D.history), category: D.category, warranty, barcode: D.barcode, carry: D.carry, home: D.carry ? D.home : '', collection: col ? col.name : '',
-      serials: M.splitCodes(D.serials), imeis: M.splitCodes(D.imeis).map(x => /^[\d ]+$/.test(x) ? x.replace(/ /g, '') : x), ...useForm(D), ...acq, three, ...(D.loan || {}) });
+      serials: M.splitCodes(D.serials), imeis: M.splitCodes(D.imeis).map(x => /^[\d ]+$/.test(x) ? x.replace(/ /g, '') : x), ...useForm(D), ...keepForm(D), care: D.care, docs: await storeFiles(D.docs, dir, taken), ...acq, three, ...(D.loan || {}) });
     if ((warranty || D.bestBefore || D.drinkTo) && S.store.askNotifications) S.store.askNotifications();
     S.newBarcode = null;
     if (it) await relocate(plan); else await openBases(home);
     await S.store.writeText(path, text);
     if (it && name !== it.name && (it.parts || S.booksOf.has(it.path))) await relinkParts(it.path, name, plan.moves);
+    if (it && name !== it.name && S.shop.entries.some(e => e.link)) try { await changeShop(t => P.renameIn(t, it.name, name)); } catch (_) {}
     await suggestionDone(D, path);
     return path;
   }
@@ -1625,7 +1898,7 @@
         h('label', { class: 'f' }, 'Kategori', h('input', { class: 'input', list: 'catlist', value: D.category, placeholder: 'Velg eller skriv', oninput: e => { D.category = e.target.value.trim(); }, onchange: () => rerender() }),
           h('datalist', { id: 'catlist' }, cats.map(c => h('option', { value: c })))),
         h('label', { class: 'f' }, 'Garanti til', h('input', { class: 'input', type: 'date', value: D.warranty, oninput: e => { D.warranty = e.target.value; } }))));
-      const consumed = M.isConsumable(Object.assign({}, D, { count: D.count === '' ? null : D.count }));
+      const consumed = M.isConsumable(Object.assign({}, D, { count: D.count === '' ? null : D.count, minCount: D.minCount === '' ? null : D.minCount }));
       const auto = M.autoWarranty({ warranty: D.warranty, date: D.date, how: D.how, category: D.category }, longCats());
       if (!consumed) f.append(h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:-6px' }, h('span', { class: 'hint' }, 'Garanti fra anskaffet:'), warrantyBtn(1, '1 år'), warrantyBtn(2, '2 år'), warrantyBtn(5, '5 år'),
         h('span', { class: 'hint' }, auto ? 'Står feltet tomt, settes reklamasjonsfristen til ' + M.dateShort(auto) + ' (' + M.complaintYears({ category: D.category }, longCats()) + ' år) når du lagrer.'
@@ -1680,6 +1953,10 @@
       if (note) rec.append(note);
       f.append(rec);
       if (D.how === 'brukt') f.append(attachList(D.originals, h('span', { style: 'display:flex;justify-content:space-between;gap:8px;align-items:baseline' }, fieldLabel('Original kvittering'), h('span', { class: 'hint' }, 'Fra den som kjøpte den ny')), 'Legg til original kvittering', rerender));
+      f.append(attachList(D.docs, h('span', { style: 'display:flex;justify-content:space-between;gap:8px;align-items:baseline' }, fieldLabel('Dokumenter'), h('span', { class: 'hint' }, 'Bruksanvisning, garantibevis')), 'Legg til dokument', rerender));
+      if (!consumed) f.append(h('label', { class: 'f' }, 'Egen forsikring', h('input', { class: 'input', value: D.insured, placeholder: 'Selskap og avtale, hvis tingen er forsikret for seg', oninput: e => { D.insured = e.target.value; } })));
+      if (it && it.goneHow) f.append(h('div', { class: 'two' }, h('label', { class: 'f' }, 'Avhendet dato', h('input', { class: 'input', type: 'date', value: D.goneDate, oninput: e => { D.goneDate = e.target.value; } })), h('label', { class: 'f' }, 'Fikk igjen (kr)', h('input', { class: 'input num', inputmode: 'decimal', value: D.goneSum, oninput: e => { D.goneSum = e.target.value; } }))),
+        h('label', { class: 'f' }, 'Avhendet til', h('input', { class: 'input', value: D.goneTo, oninput: e => { D.goneTo = e.target.value; } })));
       f.append(lappField(D));
       f.append(threeFields(D, false, rerender));
 
@@ -2594,10 +2871,10 @@
     if (!r || !r.ok || !r.value) { if (r && r.error) toast(r.error); return; }
     const key = M.qrPath(r.value);
     if (key !== null) {
-      const it = S.byPath.get(key) || S.items.concat(S.used).find(i => i.name === key) || S.items.find(i => i.name.toLowerCase() === key.toLowerCase());
+      const it = S.byPath.get(key) || S.items.concat(S.out).find(i => i.name === key) || S.items.find(i => i.name.toLowerCase() === key.toLowerCase());
       return it ? go('i', it.path) : toast('Etiketten hører til «' + key + '», som ikke finnes i inventaret lenger.');
     }
-    const hit = S.items.concat(S.used).find(i => i.barcode && i.barcode === r.value.trim());
+    const hit = S.items.concat(S.out).find(i => i.barcode && i.barcode === r.value.trim());
     if (hit) return go('i', hit.path);
     if (await ask('Ingen eiendel har strekkoden ' + r.value + '. Lage en ny eiendel med den?', 'Ny eiendel')) {
       S.draft = null; S.newBarcode = r.value.trim(); go('ny');
@@ -2696,7 +2973,7 @@
   const KIND_NAMES = { item: 'Eiendel', book: 'Bok', note: 'Vanlig notat', files: 'Bare filer' };
   const count = (n, one, many) => n + ' ' + (n === 1 ? one : many);
   const zipVault = () => ({
-    files: S.files, items: S.items.concat(S.used), books: S.books, itemsDir: S.itemsDir, booksDir: S.booksDir, filesDir: S.filesDir, use: S.use,
+    files: S.files, items: S.items.concat(S.out), books: S.books, itemsDir: S.itemsDir, booksDir: S.booksDir, filesDir: S.filesDir, use: S.use,
     readText: p => S.store.readText(p), readBytes: async p => new Uint8Array(await (await S.store.readBlob(p)).arrayBuffer()),
   });
   const rerenderZip = () => { if (route().kind === 'zip') render(); };
@@ -3444,7 +3721,7 @@
     const items = M.counted(S.items, S.books);
     const page = h('div', { class: 'page wide' });
     const total = M.total(items), today = M.totalToday(items, rates);
-    page.append(h('h1', { class: 't' }, 'Statistikk'));
+    page.append(h('h1', { class: 't' }, 'Statistikk'), h('div', {}, h('a', { class: 'btn small', href: '#/forsikring' }, 'Er innboforsikringen stor nok?')));
     page.append(h('div', { class: 'tiles' },
       h('div', { class: 'tile' }, h('span', { class: 'soft' }, 'Kjøpt for'), h('b', { class: 'num' }, M.kr(Math.round(total)))),
       h('div', { class: 'tile' }, h('span', { class: 'soft' }, 'Anslått verdi i dag'), h('b', { class: 'num' }, M.kr(Math.round(today)))),

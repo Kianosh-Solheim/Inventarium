@@ -71,6 +71,12 @@ Nye felt (valgfrie, vises som vanlige egenskaper i Obsidian):
 | `Årgang`, `Vintype` | `2015`, `Rødvin, Rioja` | Vin: grunnlaget for forslagene fra vinguiden |
 | `Drikkes fra`, `Drikkes til` | `2021`, `2030` | Årene vinen er best. Varsel det siste året |
 | `Passer til`, `Servering`, `Vininfo fra` | `Lam, vilt`, `16–18 °C`, `Vinguiden i appen (anslag)` | Mat, temperatur og hvor opplysningene er fra |
+| `Minst` | `2` | Sier fra når det er så få igjen |
+| `Avhendet` | `Solgt`, `Gitt bort`, `Mistet`, `Stjålet`, `Kastet` | Tingen regnes ikke med lenger, men notatet blir liggende |
+| `Avhendet dato`, `Avhendet til`, `Fikk igjen (kr)` | `2027-01-03`, `Ola`, `500` | Når, til hvem, og prisen eller erstatningen |
+| `Vedlikehold` | `Avkalke, hver 3. måned, sist 2026-10-01` | Én linje per oppgave (dag, uke, måned eller år). Varsel når det er på tide |
+| `Dokumenter` | `"[[Bruksanvisning.pdf]]"` | Bruksanvisninger, garantibevis og annet som ikke er kvitteringer |
+| `Egen forsikring` | `Selskap, avtale 123` | Holdes utenfor når innboforsikringen sjekkes |
 
 ## Mat, vin og annet som brukes opp
 
@@ -91,6 +97,16 @@ eller datoen røper den («God jul», 24. desember), foreslår appen den, og den
 **Se gavene i 3D** legger gavene fra filteret under juletreet (`Jul`), ved siden av bursdagskaken (`Bursdag`), eller bare
 sammen med noen ballonger. Gaver med bilder av innpakningen ser ut som de gjorde, de andre får papir fra appen. Trykk på en
 gave for å se hva den er, pakke den opp eller åpne siden dens. Scenen ligger i `js/gifts3d.js`.
+
+## Handleliste, forsikring og flere på én gang
+
+- **Handleliste:** notatet `Handleliste.md` i hvelvet, med én avkrysning per linje, så den kan også brukes i Obsidian. Ting som er
+  tomme eller nede på `Minst`, foreslås. Kryss av en ting fra beholdningen, så legges det du kjøpte til antallet og verdien.
+- **Forsikring:** under *Statistikk*. Summen og grensen for én ting skriver du inn fra polisen. Appen regner med nyprisen for ting
+  som er kjøpt brukt eller fått, og ellers kjøpesummen.
+- **Velg flere** i oversikten setter plassering og kategori på mange ting samtidig, og kan angres.
+- **Widget** til startskjermen på telefonen: skann, ny, handleliste, og de tre tingene som haster mest. Den oppdateres når du
+  forlater appen, og én gang i døgnet.
 
 ## Statistikk, verdifall, garantier og rapport
 
