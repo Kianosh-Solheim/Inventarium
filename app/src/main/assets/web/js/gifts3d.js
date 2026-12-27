@@ -57,8 +57,8 @@
     if (wrap) {
       const [side, right, back, end, card] = await Promise.all([pic('wrapSide', true), t.paper ? pic('wrapRight', true) : null, t.roll || t.bag ? pic('wrapBack') : null, pic('wrapEnd'), pic('card')]);
       if (card) card.glitter = t.glitter;
-      if (t.bag) { shape = make.bag(wrap, side, back, null, card); lies = false; }
-      else if (t.roll) shape = make.roll(wrap, back, null, t.bow, card);
+      if (t.bag) { shape = make.bag(wrap, side, back, null, card, t.paper); lies = false; }
+      else if (t.roll) shape = make.roll(wrap, back, null, t.bow, card, t.paper);
       else shape = make.parcel(wrap, side, back || wrap, end, null, t.bow, t.simpleBow && t.sides.cardIn ? null : card, { paper: t.paper, right, simple: t.simpleBow });
     } else {
       const set = PAPERS[kind] || PAPERS.bursdag, p = set[nr % set.length];
