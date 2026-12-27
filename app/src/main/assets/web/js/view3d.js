@@ -322,7 +322,7 @@
     /** The paper itself, showing the picture [c] on a piece [pw] × [ph]: matt, glossy or foil, new or worn. */
     const sheetOf = (c, pw, ph, seed, paper, more) => new T.MeshStandardMaterial(Object.assign({
       color: new T.Color(0.68, 0.68, 0.68), map: texture(paper.worn ? worn(c, ph, seed) : c), normalMap: creases(pw, ph, seed, paper.foil ? 1.6 : paper.worn ? 1 : 0.45), normalScale: new T.Vector2(0.9, 0.9),
-      roughness: paper.foil ? 0.3 : paper.gloss ? 0.27 : 0.75, metalness: paper.foil ? 0.55 : 0, envMap: room(), envMapIntensity: paper.foil ? 2.6 : paper.gloss ? 0.9 : 0.3,
+      roughness: paper.foil ? 0.42 : paper.gloss ? 0.27 : 0.75, metalness: paper.foil ? 0.55 : 0, envMap: room(), envMapIntensity: paper.foil ? 2.2 : paper.gloss ? 0.9 : 0.3,
     }, more));
 
     /**
@@ -330,7 +330,8 @@
      * paper creased. [how] = { paper: { gloss, worn }, right: a picture of the right side when it is not the same as
      * the left, top: one of the upper end when it is not the same
      * as the lower, simple: one ribbon round it with a plain bow, long: long curled ends, twine: jute twine with the
-     * picture envelope under it }. Opens as [parcel] does; the folds straighten out then.
+     * picture envelope under it }. With an envelope and long ends it lies askew under the ribbon. Opens as
+     * [parcel] does; the folds straighten out then.
      */
     function paperParcel(front, sideC, backC, endC, inner, bow, tag, how) {
       const used = how.paper.worn;
@@ -400,7 +401,7 @@
       }
       sheets.forEach(m => m.updateMorphTargets());
       shadows(g);
-      const tie = bow ? (how.twine ? twine(w, h, t, bow, tag, how.envelope, settle) : how.simple ? lace(w, h, t, bow, tag) : how.long ? spirals(w, h, t, bow, tag, snug) : curls(w, h, t, bow, tag, snug)) : null, node = tie ? new T.Group().add(g, tie.node) : g;
+      const tie = bow ? (how.twine ? twine(w, h, t, bow, tag, how.envelope, settle) : how.simple ? lace(w, h, t, bow, tag) : how.long ? (how.envelope ? cascade(w, h, t, bow, how.envelope, settle) : spirals(w, h, t, bow, tag, snug)) : curls(w, h, t, bow, tag, snug)) : null, node = tie ? new T.Group().add(g, tie.node) : g;
       const ease = x => { const c = Math.max(0, Math.min(1, x)); return c * c * (3 - 2 * c); };
       function open(whole) {
         const p = tie ? Math.max(0, (whole - 0.24) / 0.76) : whole;
@@ -463,23 +464,10 @@
     /** Ribbon both ways and long ends drawn over a blade: loose spirals that lie along the paper, one of them through the hole of the card. */
     function spirals(w, h, t, colours, tag, bands) {
       const V = (x, y, z) => new T.Vector3(x, y, z), g = new T.Group(), size = Math.min(w, h), wide = size * 0.064, rnd = dice(31), up = V(0, 0, 1), knot = new T.Group();
-      const satins = [].concat(colours).map(colour => {
-        const map = texture(blank(64, 128, (x, W, H) => { x.fillStyle = colour; x.fillRect(0, 0, W, H); for (let k = 0; k < W; k++) { x.fillStyle = (rnd() < 0.5 ? 'rgba(255,255,255,' : 'rgba(0,0,0,') + rnd() * 0.05 + ')'; x.fillRect(k, 0, 1, H); } }));
-        map.wrapS = map.wrapT = T.RepeatWrapping;
-        return new T.MeshStandardMaterial({ map, roughness: 0.27, metalness: 0.25, side: T.DoubleSide, envMap: room(), envMapIntensity: 1.8 });
-      }), mats = [...satins], satin = k => satins[k % satins.length];
+      const satins = satinsOf(colours, rnd, { roughness: 0.27, metalness: 0.25, envMapIntensity: 1.8 }), mats = [...satins], satin = k => satins[k % satins.length];
       g.add(bands(w, h, t, wide, satins)); knot.position.z = t / 2 + 0.006; g.add(knot);
       /** A spiral round the line through [pts] = [x, y, height] in parts of the size, [turns] of it, [r] wide: tight at the knot, open at the end. */
-      const curl = (pts, turns, r, k, from) => {
-        const line = new T.CatmullRomCurve3(pts.map(p => V(p[0] * size, p[1] * size, p[2] * size)), false, 'centripetal');
-        knot.add(strip(q => {
-          const d = line.getTangent(q), side = up.clone().cross(d).normalize(), high = d.clone().cross(side).normalize(), f = from + q * turns * Math.PI * 2, open = Math.min(1, q * 5), big = r * size * open * (0.85 + 0.3 * Math.sin(q * 9 + k));
-          const ray = side.clone().multiplyScalar(Math.cos(f)).addScaledVector(high, Math.sin(f)), p = line.getPoint(q).addScaledVector(up, big * 1.02).addScaledVector(ray, big); p.z = Math.max(p.z, 0.004);
-          // its width lies along the spiral's own middle, leaning a little the way it runs
-          const a = d.clone().multiplyScalar(0.93).addScaledVector(d.clone().cross(ray), -0.37).normalize();
-          return { p, a: a.lerp(side, 1 - open).normalize().multiplyScalar(0.5 + 0.5 * open) };
-        }, wide, Math.round(turns * 30) + 20, satin(k)));
-      };
+      const curl = (pts, turns, r, k, from) => knot.add(spiral(new T.CatmullRomCurve3(pts.map(p => V(p[0] * size, p[1] * size, p[2] * size)), false, 'centripetal'), turns, r * size, wide, k, from, satin(k), () => 0.004));
       const far = Math.min(1.05, w / size * 0.52);
       curl([[0, 0, 0.012], [0.12, 0.08, 0.02], [0.27, -0.03, 0.012], [0.42, 0.03, 0.012], [far * 0.66, 0.1, 0.012], [far * 0.86, 0.06, 0.012], [far, 0, 0.012]], 3.9, 0.07, 0, 0.6);
       curl([[0, 0, 0.014], [-0.07, 0.11, 0.045], [-0.2, 0.2, 0.05], [-0.36, 0.18, 0.02], [-0.5, 0.25, 0.012], [-0.6, 0.38, 0.012]], 2.9, 0.066, 1, 2.2);
@@ -547,6 +535,76 @@
         g.traverse(n => { if (n.isMesh) n.castShadow = p < 0.4; });
       }
       return { node: g, loosen, high: 0.1 };
+    }
+
+    /**
+     * A curl of ribbon round [line]: a spiral of [turns] turns, [r] wide, tight where it starts and open at the end.
+     * [low] is how far down it may lie at a point.
+     */
+    function spiral(line, turns, r, wide, k, from, mat, low) {
+      const up = new T.Vector3(0, 0, 1);
+      return strip(q => {
+        const d = line.getTangent(q), side = up.clone().cross(d).normalize(), high = d.clone().cross(side).normalize(), f = from + q * turns * Math.PI * 2, open = Math.min(1, q * 5), big = r * open * (0.85 + 0.3 * Math.sin(q * 9 + k));
+        const ray = side.clone().multiplyScalar(Math.cos(f)).addScaledVector(high, Math.sin(f)), p = line.getPoint(q).addScaledVector(up, big * 1.02).addScaledVector(ray, big); p.z = Math.max(p.z, low(p));
+        // its width lies along the spiral's own middle, leaning a little the way it runs
+        const a = d.clone().multiplyScalar(0.93).addScaledVector(d.clone().cross(ray), -0.37).normalize();
+        return { p, a: a.lerp(side, 1 - open).normalize().multiplyScalar(0.5 + 0.5 * open) };
+      }, wide, Math.round(turns * 30) + 20, mat);
+    }
+
+    /** Ribbon material in each of the colours, with fine threads along it. */
+    function satinsOf(colours, rnd, look) {
+      return [].concat(colours).map(colour => {
+        const map = texture(blank(64, 128, (x, W, H) => { x.fillStyle = colour; x.fillRect(0, 0, W, H); for (let k = 0; k < W; k++) { x.fillStyle = (rnd() < 0.5 ? 'rgba(255,255,255,' : 'rgba(0,0,0,') + rnd() * 0.05 + ')'; x.fillRect(k, 0, 1, H); } }));
+        map.wrapS = map.wrapT = T.RepeatWrapping;
+        return new T.MeshStandardMaterial(Object.assign({ map, side: T.DoubleSide, envMap: room() }, look));
+      });
+    }
+
+    /**
+     * Ribbon both ways, crossing right of the middle, with an [envelope] lying askew under it to the left and a heap of
+     * long curls that run out to the right and hang over the edges.
+     */
+    function cascade(w, h, t, colours, envelope, settle) {
+      const V = (x, y, z) => new T.Vector3(x, y, z), g = new T.Group(), rnd = dice(57), size = Math.min(w, h), wide = size * 0.075, z = t / 2, kx = 0.07 * w, ky = 0.08 * h;
+      const satins = satinsOf(colours, rnd, { roughness: 0.27, metalness: 0.15, envMapIntensity: 0.9 }), satin = k => satins[k % satins.length];
+      const a = envelope.width / envelope.height, side = 0.46 * Math.max(w, h), ew = a > 1 ? side : side * a, eh = ew / a, thick = 0.006, turn = 0.4, ex = kx - ew * 0.41, ey = ky - eh * 0.2;
+      const face = paint(envelope, 0.88), rest = plain(css(edgeColour(envelope)), 0.9), mats = [...satins, face, rest];
+      // it lies flat under the lamp, where white paper would lose what is written on it
+      face.color.setScalar(0.74); rest.color.multiplyScalar(0.74);
+      const slip = box(ew, eh, thick, [rest, rest, rest, rest, face, rest], ex, ey, z + 0.004 + thick / 2); slip.rotation.z = turn; g.add(slip);
+      /** How high things lie at a point of the front: on the envelope, or running down to the paper beside it. */
+      const over = (x, y) => {
+        const dx = x - ex, dy = y - ey, u = Math.abs(dx * Math.cos(turn) + dy * Math.sin(turn)) - ew / 2, v = Math.abs(dy * Math.cos(turn) - dx * Math.sin(turn)) - eh / 2, off = Math.max(u, v, 0);
+        return z + (0.006 + thick) * Math.max(0, 1 - off / 0.05);
+      };
+      const ring = (A, B, put, across, lift, k) => {
+        const pts = [], c = [[-A, B], [A, B], [A, -B], [-A, -B]];
+        c.forEach((p, i) => { const e = c[(i + 1) % 4]; for (let n = 0; n < 40; n++) { const f = 0.5 - 0.5 * Math.cos(Math.PI * n / 40); pts.push(p.map((v, d) => v + (e[d] - v) * f)); } }); pts.push(pts[0]);
+        g.add(strip(q => { const n = Math.round(q * (pts.length - 1)), p = settle(put(...pts[n]), 0.003 + lift); if (n <= 40) p.z = Math.max(p.z, over(p.x, p.y) + 0.002 + lift); return { p, a: across }; }, wide, pts.length - 1, satin(k)));
+      };
+      ring(w / 2, t / 2, (x, zz) => V(x, ky, zz), V(0, 1, 0), 0, 0); ring(h / 2, t / 2, (y, zz) => V(kx, y, zz), V(1, 0, 0), 0.002, 1);
+      const knot = new T.Group(), run = Math.min(1, (w / 2 - kx) / (1.75 * size)), top = z + 0.008; knot.position.set(kx, ky, top); g.add(knot);
+      // on the parcel they lie on it, past its edges they hang
+      const low = p => Math.abs(p.x + kx) < w / 2 && Math.abs(p.y + ky) < h / 2 ? over(p.x + kx, p.y + ky) - top + 0.004 : -t * 0.9;
+      const curl = (pts, turns, r, k, from) => knot.add(spiral(new T.CatmullRomCurve3(pts.map(p => V(p[0] * size * run, p[1] * size, p[2] * size)), false, 'centripetal'), turns, r * size, wide * 1.2, k, from, satin(k), low));
+      curl([[0, 0, 0.02], [0.22, 0.02, 0.05], [0.55, 0.03, 0.03], [0.9, -0.08, 0.02], [1.25, -0.02, 0.02], [1.58, -0.12, 0.02]], 4.4, 0.075, 0, 0.6);
+      curl([[0, 0, 0.03], [0.05, 0.22, 0.05], [0.28, 0.33, 0.02], [0.62, 0.36, 0.02], [0.98, 0.34, 0.02], [1.34, 0.26, 0.02], [1.6, 0.2, 0.03]], 4.8, 0.07, 1, 2.1);
+      curl([[0, 0, 0.04], [0.3, 0.1, 0.1], [0.62, 0.06, 0.08], [0.88, -0.14, 0.03], [0.96, -0.36, 0.02], [1.02, -0.56, 0], [1.16, -0.7, -0.1]], 3.9, 0.07, 2, 1.2);
+      curl([[0, 0, 0.05], [0.4, 0.17, 0.11], [0.95, 0.15, 0.1], [1.42, 0.14, 0.09], [1.72, 0.02, 0.05], [1.86, -0.22, -0.06], [1.95, -0.5, -0.16]], 5.2, 0.072, 3, 3.3);
+      curl([[0, 0, 0.03], [0.02, 0.24, 0.06], [0.12, 0.44, 0.06], [0.34, 0.54, 0.03], [0.62, 0.6, -0.02], [0.9, 0.52, 0.02]], 3.4, 0.078, 4, 0.2);
+      curl([[0, 0, 0.03], [-0.08, 0.1, 0.05], [-0.2, 0.17, 0.04], [-0.26, 0.05, 0.03], [-0.24, -0.08, 0.02]], 2.1, 0.095, 5, 1.7);
+      curl([[0, 0, 0.03], [-0.05, -0.12, 0.05], [-0.16, -0.26, 0.03], [-0.32, -0.32, 0.02]], 1.7, 0.09, 6, 2.6);
+      curl([[0, 0, 0.03], [0.09, -0.12, 0.06], [0.2, -0.26, 0.03], [0.1, -0.38, 0.02]], 1.8, 0.095, 7, 0.9);
+      curl([[0, 0, 0.06], [0.16, 0.08, 0.13], [0.42, 0.24, 0.1], [0.72, 0.2, 0.09], [1.06, 0.05, 0.07], [1.36, 0.18, 0.05]], 3.8, 0.082, 8, 4.1);
+      curl([[0, 0, 0.07], [0.02, 0.05, 0.12], [0.13, 0.02, 0.15], [0.22, -0.08, 0.1]], 1.5, 0.085, 9, 5);
+      shadows(g);
+      function loosen(p) {
+        g.visible = p < 1; g.position.z = p * size * 0.6; g.scale.setScalar(1 + p * 0.1);
+        for (const m of mats) { m.transparent = p > 0; m.opacity = 1 - p; m.depthWrite = p < 0.5; }
+        g.traverse(n => { if (n.isMesh) n.castShadow = p < 0.4; });
+      }
+      return { node: g, loosen, high: size * 0.26, long: h * 0.5 };
     }
 
     /**
@@ -876,6 +934,14 @@
       return { node: g, w, h, t, open, hold, view: { w, h: h * 1.18, t }, travel: { w, h: h * 1.04 + (inner ? inner.h : 0), t } };
     }
 
+    /** Where the picture [c] is blue, in white on black, or null when nothing is: that part of a card's foil is glitter. */
+    function blueOf(c) {
+      const out = blank(c.width, c.height, g => g.drawImage(c, 0, 0)), g = out.getContext('2d'), d = g.getImageData(0, 0, c.width, c.height), p = d.data; let any = 0;
+      for (let i = 0; i < p.length; i += 4) { const v = Math.max(0, p[i + 2] - Math.max(p[i], p[i + 1])); p[i] = p[i + 1] = p[i + 2] = v; p[i + 3] = 255; if (v > 128) any++; }
+      if (any < p.length / 4 * 0.0005) return null;
+      g.putImageData(d, 0, 0); return out;
+    }
+
     /** A folded card. It opens like a book, or upwards when the inside is taller than two pages side by side. */
     function card(front, inside, back, note) {
       const a = front.width / front.height, h = a > 1 ? 0.8 / a : 0.8, w = h * a, k = 0.004;
@@ -899,6 +965,12 @@
         const mask = new T.CanvasTexture(front.foil); mask.anisotropy = aniso;
         const m = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshStandardMaterial({ color: new T.Color('#e2b765').convertSRGBToLinear(), metalness: 1, roughness: 0.24, alphaMap: mask, bumpMap: mask, bumpScale: 0.0016, transparent: true, envMap: studio(), envMapIntensity: 1.6 }));
         m.position.set(cx, cy, k * 1.5 + 0.0016); lid.add(m);
+        const grains = blueOf(front.foil);
+        if (grains) {
+          const alpha = new T.CanvasTexture(grains); alpha.anisotropy = aniso;
+          const n = new T.Mesh(new T.PlaneGeometry(w, h), glitter(new T.MeshStandardMaterial({ alphaMap: alpha, transparent: true }), front.glitter || '#c8922e', w * 1.7, h * 1.7));
+          n.position.set(cx, cy, k * 1.5 + 0.0022); lid.add(n);
+        }
       }
       const left = half(true); if (sideways) left.rotation.y = Math.PI; else left.rotation.x = Math.PI; left.position.set(cx, cy, k / 2 - 0.0008); lid.add(left);
       g.add(lid);

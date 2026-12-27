@@ -485,6 +485,8 @@ test('twine with an envelope, gold foil and a folded sheet are written where the
   const write = (more, how) => { const ch = {}; M.writeThree(ch, Object.assign({}, three, more), how); return ch; };
   const keys = ['3D sløyfetype', '3D innpakning topp', '3D konvolutt', '3D kort folie', '3D brett'], all = write({}, 'gave');
   assert.deepEqual(keys.map(k => all[k]), ['Hyssing', '[[t.jpg]]', '[[e.jpg]]', '[[f.jpg]]', '2 x 4']);
+  const long = write({ twine: false, longBow: true }, 'gave'), back = M.threeOf(long, 'a.md', null);
+  assert.deepEqual([long['3D sløyfetype'], long['3D konvolutt'], back.longBow, back.twine], ['Lange krøller', '[[e.jpg]]', true, false]);
   const own = write({}, ''); assert.deepEqual(keys.map(k => own[k]), [undefined, undefined, undefined, undefined, '2 x 4']);
   assert.equal(write({ sides: { wrap: 'p.jpg' } }, 'gave')['3D brett'], undefined);
   const t = M.threeOf(all, 'a.md', null);
