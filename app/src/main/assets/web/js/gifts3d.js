@@ -55,7 +55,7 @@
     const wrap = await pic('wrap');
     let shape, lies = true;
     if (wrap) {
-      const [side, right, back, end, top, envelope, card] = await Promise.all([pic('wrapSide', true), t.paper ? pic('wrapRight', true) : null, t.roll || t.bag ? pic('wrapBack') : null, pic('wrapEnd'), t.paper ? pic('wrapTop') : null, t.twine ? pic('envelope') : null, pic('card')]);
+      const [side, right, back, end, top, envelope, card] = await Promise.all([pic('wrapSide', true), t.paper ? pic('wrapRight', true) : null, t.roll || t.bag ? pic('wrapBack') : null, pic('wrapEnd'), t.paper ? pic('wrapTop') : null, t.twine || t.longBow ? pic('envelope') : null, pic('card')]);
       if (card) card.glitter = t.glitter;
       if (t.bag) { shape = make.bag(wrap, side, back, null, card, t.paper); lies = false; }
       else if (t.roll) shape = make.roll(wrap, back, null, t.bow, card, t.paper);

@@ -215,10 +215,10 @@ bygget av `tools/make-ocr.js`). Tolkingen ligger i `js/receipt.js` og er den sam
 | `3D sløyfe` | Bånd og sløyfe rundt pakken: `Rød`, `Vinrød`, `Gull`, `Sølv`, `Grønn`, `Blå`, `Hvit`, `Svart`, `Naturbrun` eller en fargekode som `"#a80f1e"`, eller flere bånd sammen, som `Rød, hvit og grønn`. Pakken ligger da med sløyfen opp, og bildene tas uten båndet |
 | `3D papir` | `Blankt`, `Matt`, `Blankt og slitt`, `Matt og slitt` eller `Folie`: papiret får runde bretter, små krøller og gjenskinn, båndet blir krøllet med saks, og med `slitt` får papiret slitte kanter og hjørner. Gjelder pakker, ruller og gaveposer. `3D innpakning høyre side` kan legges til når høyre side er ulik venstre, og `3D innpakning topp` når øvre ende er ulik den nedre |
 | `3D sløyfetype` | `Enkel` når ett bånd går rundt pakken og er knyttet for hånd med én løkke, `Lange krøller` når båndet går begge veier og har lange ender i spiral, med lappen hengende i båndet, `Hyssing` når pakken er knyttet med hyssing begge veier. Brukes sammen med `3D papir` |
-| `3D konvolutt` | Forsiden av konvolutten som ligger under hyssingen |
+| `3D konvolutt` | Forsiden av konvolutten som ligger under hyssingen. Med `Lange krøller` ligger den på skrå under båndet, og krøllene samler seg til høyre for den |
 | `3D kort`, `3D kort innside`, `3D kort bakside` | Kortet som fulgte med. Det kan åpnes. Uten bilde av innsiden står teksten fra `Lapp` der. Med forside og bakside, men ingen innside, er det et kort uten brett som kan snus, og et bilde med gjennomsiktig bakgrunn (PNG, WebP) gir kortet sin egen form |
 | `3D kort overflate` | `Rød glitter` (eller en annen farge fra listen over) dekker forsiden av et kort uten brett med glitter som glimter når kortet snus. Omrisset hentes fra bildet i `3D kort` |
-| `3D kort folie` | Hvor det er gullfolie på forsiden av et brettet kort: et bilde like stort som `3D kort`, hvitt der folien er og svart ellers. Folien speiler rommet og glimter når kortet snus |
+| `3D kort folie` | Hvor det er gullfolie på forsiden av et brettet kort: et bilde like stort som `3D kort`, hvitt der folien er, blått der det er gullglitter og svart ellers. Folien speiler rommet, og glitteret glimter når kortet snus |
 | `3D-modell` | GLB-, STL- eller OBJ-filer, for eksempel fra en skanneapp (uten Draco-komprimering, høyst 60 MB). Metall og blankt glass i en GLB speiler et rom med vinduer, så gull og folie glimter når tingen snus |
 
 Bildene kan tas på skrå: dra fire hjørner på plass, så rettes siden opp, og målene regnes ut fra perspektivet
