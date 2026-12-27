@@ -103,7 +103,9 @@ gave for å se hva den er, pakke den opp eller åpne siden dens. Scenen ligger i
 - **Handleliste:** notatet `Handleliste.md` i hvelvet, med én avkrysning per linje, så den kan også brukes i Obsidian. Ting som er
   tomme eller nede på `Minst`, foreslås. Kryss av en ting fra beholdningen, så legges det du kjøpte til antallet og verdien.
 - **Forsikring:** under *Statistikk*. Summen og grensen for én ting skriver du inn fra polisen. Appen regner med nyprisen for ting
-  som er kjøpt brukt eller fått, og ellers kjøpesummen.
+  som er kjøpt brukt eller fått, og ellers kjøpesummen. Har du LOfavør Innboforsikring, som studentmedlem eller vanlig medlem,
+  velger du den i stedet. Da vises grenser og egenandel, og hver ting får delen *Dekning*. Tallene ligger i `js/policy.js`, er lest
+  27. desember 2026 og må oppdateres når vilkårene endres.
 - **Velg flere** i oversikten setter plassering og kategori på mange ting samtidig, og kan angres.
 - **Widget** til startskjermen på telefonen: skann, ny, handleliste, og de tre tingene som haster mest. Den oppdateres når du
   forlater appen, og én gang i døgnet.
