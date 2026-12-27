@@ -873,7 +873,7 @@
     const image = async (slot, upright) => thing.sides[slot] ? canvasOf(await Straighten.image(await thing.load(slot)), upright) : null;
     const optional = p => p.catch(() => null);
     const S = { stage: '', tilt: null, wrapP: 0, wrapTo: 0, cardP: 0, cardTo: 0 };
-    let inner = null, parcel = null, card = null;
+    let inner = null, parcel = null, card = null, across = false;
     const models = thing.models.map(m => ({ name: m.name, load: m.load, shape: null }));
     let innerModel = null;
     try {
@@ -889,7 +889,9 @@
       else if (cover) inner = make.block(cover, spine, back || flat(cover), top);
       else if (wrap && models.length) { innerModel = models[0]; innerModel.shape = make.model(await readModel(T, innerModel.name, await innerModel.load())); inner = innerModel.shape; }
       else if (wrap && photo) inner = make.print(photo);
-      if (wrap) parcel = thing.bag ? make.bag(wrap, wrapSide, wrapBack, inner, cf, thing.paper) : thing.roll ? make.roll(wrap, wrapBack, inner, thing.bow, cf, thing.paper) : make.parcel(wrap, wrapSide, wrapBack, wrapEnd, inner, thing.bow, thing.simpleBow && ci ? null : cf, { paper: thing.paper, right: wrapRight, simple: thing.simpleBow, long: thing.longBow });
+      // a book wrapped with its long side across: it lies on its side in the paper, and is stood up once that is off
+      across = !!(wrap && inner && thing.book && !thing.bag && !thing.roll && wrap.width > wrap.height && inner.h > inner.w);
+      if (wrap) parcel = thing.bag ? make.bag(wrap, wrapSide, wrapBack, inner, cf, thing.paper) : thing.roll ? make.roll(wrap, wrapBack, inner, thing.bow, cf, thing.paper) : make.parcel(wrap, wrapSide, wrapBack, wrapEnd, across ? { w: inner.h, h: inner.w, t: inner.t } : inner, thing.bow, thing.simpleBow && ci ? null : cf, { paper: thing.paper, right: wrapRight, simple: thing.simpleBow, long: thing.longBow });
       // both sides and no inside: a card that is not folded
       if (cf && cb && !ci) card = make.tag(cf, cb);
       else if (cf || ci) card = make.card(cf || blank(700, 1000, (x, w, h) => { x.fillStyle = '#f7f4ec'; x.fillRect(0, 0, w, h); }), ci, cb, thing);
@@ -983,7 +985,8 @@
       if (S.cardP !== S.cardTo) S.cardP = toward(S.cardP, S.cardTo, dt / 1.3);
       if (parcel) { parcel.open(S.wrapP); if (inner) inner.node.visible = S.wrapP > (parcel.from || 0); if (inner && parcel.hold) inner.node.position.y = S.wrapP < 1 ? parcel.hold(S.wrapP) : 0; }
       if (card) { card.open(S.cardP); card.node.position.y = card.closed.h / 2 + (card.h > card.closed.h ? S.cardP * card.closed.h / 2 : 0); }
-      const lie = parcel && parcel.lie ? parcel.lie(S.wrapP) : 0, stood = midY(parcel && S.wrapP < 1 ? parcel : inner || { h: 1 });
+      const lie = parcel && parcel.lie ? parcel.lie(S.wrapP) : 0, up = Math.max(0, Math.min(1, (S.wrapP - 0.72) / 0.28)), rise = across ? up * up * (3 - 2 * up) : S.wrapP < 1 ? 0 : 1, stood = parcel && inner ? midY(parcel) + (midY(inner) - midY(parcel)) * rise : midY(parcel || inner || { h: 1 });
+      if (across) inner.node.rotation.z = (1 - rise) * Math.PI / 2;
       // over a parcel on the table the lamp stands low behind it, so folds and ribbon stand out
       if (thing.paper) { sun.position.set(-1.1 - 0.9 * lie, 4 - 1.7 * lie, 2.4 - 3.6 * lie); sun.intensity = 0.62 + 0.8 * lie; sky.intensity = 0.66 - 0.36 * lie; }
       gift.rotation.x = -lie * Math.PI / 2; gift.position.y = lie ? stood * Math.sin((1 - lie) * Math.PI / 2) + parcel.t / 2 * Math.cos((1 - lie) * Math.PI / 2) : stood;
