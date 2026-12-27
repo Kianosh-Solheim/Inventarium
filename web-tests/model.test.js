@@ -479,3 +479,13 @@ test('glitter on the front of a card is written with the card of a gift only, an
   assert.equal(M.threeOf({ '3D kort overflate': 'Rød glitter' }, 'a.md', null).cardFace, 'Rød glitter');
   assert.deepEqual([M.glitterColour('Rød glitter'), M.glitterColour('#123abc glitter'), M.glitterColour('Rød'), M.glitterColour('')], [M.BOWS['Rød'], '#123abc', null, null]);
 });
+
+test('the kind of paper and a simple bow are written on a parcel in paper only, and read back', () => {
+  const write = (three, how) => { const ch = {}; M.writeThree(ch, Object.assign({ models: [], sides: { wrap: 'p.jpg' }, bow: 'Vinrød', paper: 'Blankt og slitt', simpleBow: true }, three), how); return [ch['3D papir'], ch['3D sløyfetype']]; };
+  assert.deepEqual(write({}, 'gave'), ['Blankt og slitt', 'Enkel']);
+  assert.deepEqual([write({ bow: '' }, 'gave'), write({ paper: '' }, 'gave')], [['Blankt og slitt', undefined], [undefined, undefined]]);
+  for (const other of [write({ bag: true }, 'gave'), write({ roll: true }, 'gave'), write({}, '')]) assert.deepEqual(other, [undefined, undefined]);
+  const t = M.threeOf({ '3D papir': 'Blankt og slitt', '3D sløyfetype': 'Enkel' }, 'a.md', null);
+  assert.deepEqual([t.paper, t.simpleBow, M.threeOf({}, 'a.md', null).simpleBow], ['Blankt og slitt', true, false]);
+  assert.deepEqual([M.paperOf('Blankt og slitt'), M.paperOf('Matt'), M.paperOf('')], [{ gloss: true, worn: true }, { gloss: false, worn: false }, null]);
+});
