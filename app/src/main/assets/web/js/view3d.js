@@ -572,7 +572,7 @@
       const face = paint(envelope, 0.88), rest = plain(css(edgeColour(envelope)), 0.9), mats = [...satins, face, rest];
       // it lies flat under the lamp, where white paper would lose what is written on it
       face.color.setScalar(0.74); rest.color.multiplyScalar(0.74);
-      const slip = box(ew, eh, thick, [rest, rest, rest, rest, face, rest], ex, ey, z + 0.004 + thick / 2); slip.rotation.z = turn; g.add(slip);
+      const slip = box(ew, eh, thick, [rest, rest, rest, rest, face, rest], ex, ey, z + 0.004 + thick / 2); slip.rotation.z = turn; slip.userData.envelope = true; g.add(slip);
       /** How high things lie at a point of the front: on the envelope, or running down to the paper beside it. */
       const over = (x, y) => {
         const dx = x - ex, dy = y - ey, u = Math.abs(dx * Math.cos(turn) + dy * Math.sin(turn)) - ew / 2, v = Math.abs(dy * Math.cos(turn) - dx * Math.sin(turn)) - eh / 2, off = Math.max(u, v, 0);
@@ -637,7 +637,7 @@
       const kx = -0.015 * w, ky = h * 0.262, thick = slip ? h * 0.006 : 0;
       if (slip) {
         const a = slip.width / slip.height, side = envelope ? 0.94 * w : 0.5 * w, ew = a > 1 ? side : side * a, eh = ew / a, turn = envelope ? 0.57 : 0.1, face = paint(slip, 0.88), rest = plain(css(edgeColour(slip)), 0.9);
-        const m = box(ew, eh, thick, [rest, rest, rest, rest, face, rest], kx + 0.085 * w, ky - 0.275 * w, z + thick / 2 + h * 0.004); m.rotation.z = turn; g.add(m); mats.push(face, rest);
+        const m = box(ew, eh, thick, [rest, rest, rest, rest, face, rest], kx + 0.085 * w, ky - 0.275 * w, z + thick / 2 + h * 0.004); m.rotation.z = turn; m.userData.envelope = !!envelope; g.add(m); mats.push(face, rest);
       }
       const over = z + thick + h * 0.004 + r;
       /** Once round: over the front through the knot, and straight behind. [a] and [b] are where it goes over the edges. */
@@ -975,13 +975,63 @@
       const left = half(true); if (sideways) left.rotation.y = Math.PI; else left.rotation.x = Math.PI; left.position.set(cx, cy, k / 2 - 0.0008); lid.add(left);
       g.add(lid);
       const node = new T.Group(); node.add(shadows(g));
-      function open(p) {
-        const s = p * p * (3 - 2 * p), ang = 0.12 + s * 2.72;
+      /** [shut] presses it flat, as it lies in its envelope. */
+      function open(p, shut) {
+        const s = p * p * (3 - 2 * p), ang = 0.12 * (1 - (shut || 0)) + s * 2.72;
         if (sideways) lid.rotation.y = -ang; else lid.rotation.x = -ang;
         g.position.set(sideways ? -w / 2 * (1 - s) : 0, sideways ? 0 : h / 2 * (1 - s), 0);
       }
       open(0);
       return { node, w: sideways ? w * 2 : w, h: sideways ? h : h * 2, t: 0.1, closed: { w, h }, open };
+    }
+
+    /**
+     * The envelope a card came in, seen from its written side. open(p, card) turns it round, lifts the flap, draws the
+     * card out and stands it up where the card is shown; the envelope is gone then.
+     */
+    function letter(front, card) {
+      const a = front.width / front.height, c = card.closed, lying = Math.abs(a - 1) > 0.12 && Math.abs(c.w / c.h - 1) > 0.12 && (a > 1) !== (c.w > c.h);
+      const cw = lying ? c.h : c.w, ch = lying ? c.w : c.h, w = Math.max(cw * 1.035, ch * 1.045 * a), h = w / a, d = 0.013, g = new T.Group(), hex = css(edgeColour(front)), rnd = dice(71);
+      // plain paper of the envelope's own colour, with the seams of the folded sides
+      const paper = (dark, draw) => texture(blank(1024, Math.round(1024 / a), (x, W, H) => {
+        x.fillStyle = hex; x.fillRect(0, 0, W, H); x.fillStyle = 'rgba(0,0,0,' + dark + ')'; x.fillRect(0, 0, W, H);
+        for (let k = 0; k < 2600; k++) { x.fillStyle = (rnd() < 0.5 ? 'rgba(255,255,255,' : 'rgba(0,0,0,') + rnd() * 0.022 + ')'; x.fillRect(rnd() * W, rnd() * H, 2 + rnd() * 26, 1 + rnd() * 2); }
+        if (draw) draw(x, W, H);
+      }));
+      const seams = (x, W, H) => {
+        for (const s of [0, 1]) for (const [shift, tone] of [[0, 'rgba(60,50,40,.34)'], [2.5, 'rgba(255,255,255,.55)']]) {
+          x.strokeStyle = tone; x.lineWidth = 2.2; x.beginPath(); x.moveTo(s ? W : 0, H * 0.985 + shift); x.lineTo(W * (s ? 0.63 : 0.37), H * 0.5 + shift); x.stroke();
+        }
+      };
+      const m = (map, side) => new T.MeshStandardMaterial({ map, roughness: 0.9, side: side || T.FrontSide });
+      const face = paint(front, 0.88), inside = m(paper(0.1)), back = m(paper(0.015, seams)), lid = m(paper(0)), lining = m(paper(0.07), T.BackSide), mats = [face, inside, back, lid, lining];
+      const cut = (pts, mat, y0) => {
+        const geo = new T.ShapeGeometry(pts, 24), P = geo.attributes.position, uv = geo.attributes.uv; for (let k = 0; k < P.count; k++) uv.setXY(k, P.getX(k) / w + 0.5, (P.getY(k) - y0) / h);
+        return new T.Mesh(geo, mat);
+      };
+      const f = new T.Mesh(new T.PlaneGeometry(w, h), face), b = new T.Mesh(new T.PlaneGeometry(w, h), inside); f.position.z = d; b.position.z = d - 0.001; b.rotation.y = Math.PI; g.add(f, b);
+      // the sides and the lower part are folded in over the card and leave a notch under the flap
+      const body = new T.Shape(); body.moveTo(-w / 2, -h / 2); body.lineTo(w / 2, -h / 2); body.lineTo(w / 2, h / 2); body.lineTo(w * 0.17, h * 0.03); body.quadraticCurveTo(0, -h * 0.02, -w * 0.17, h * 0.03); body.lineTo(-w / 2, h / 2); body.lineTo(-w / 2, -h / 2);
+      const bodyM = cut(body, back, -h / 2), bodyIn = cut(body, lining, -h / 2), rear = new T.Group().add(bodyM, bodyIn); rear.rotation.y = Math.PI; rear.position.z = -d; g.add(rear);
+      // the flap: a point on a long envelope, cut off straight on a square one
+      const flap = new T.Shape(), tip = a > 1.2 ? 0.05 : 0.17, deep = h * (a > 1.2 ? 0.69 : 0.75); flap.moveTo(-w / 2, 0); if (a <= 1.2) flap.lineTo(-w * 0.41, -deep * 0.5); flap.lineTo(-w * tip, -deep * 0.95); flap.quadraticCurveTo(-w * tip * 0.6, -deep, a > 1.2 ? 0 : -w * tip * 0.3, -deep); flap.lineTo(a > 1.2 ? 0 : w * tip * 0.3, -deep); flap.quadraticCurveTo(w * tip * 0.6, -deep, w * tip, -deep * 0.95); if (a <= 1.2) flap.lineTo(w * 0.41, -deep * 0.5); flap.lineTo(w / 2, 0); flap.lineTo(-w / 2, 0);
+      const hinge = new T.Group(), turned = new T.Group().add(cut(flap, lid, -h), cut(flap, lining, -h)); turned.rotation.y = Math.PI; hinge.position.set(0, h / 2, -d - 0.002); hinge.add(turned); g.add(hinge);
+      const edge = new T.Mesh(new T.ShapeGeometry(flap, 24), new T.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.12, depthWrite: false })); edge.rotation.y = Math.PI; edge.position.set(0, h / 2 - 0.0035, -d - 0.0012); g.add(edge);
+      const node = new T.Group().add(shadows(g)); edge.castShadow = false;
+      const ease = x => { const q = Math.max(0, Math.min(1, x)); return q * q * (3 - 2 * q); };
+      function open(p) {
+        const turn = ease((p - 0.1) / 0.24), lift = ease((p - 0.34) / 0.18), out = ease((p - 0.51) / 0.24), up = ease((p - 0.74) / 0.24), gone = ease((p - 0.72) / 0.2);
+        node.visible = gone < 1; node.position.set(0, h / 2 - gone * h * 0.25, -gone * 0.12); node.rotation.y = turn * Math.PI;
+        // it hangs from the written side, so once it is up the card passes in front of it
+        hinge.rotation.x = lift * 3.32; hinge.position.z = (2 * lift - 1) * (d + 0.002); edge.visible = lift < 0.02;
+        for (const q of mats) { q.transparent = gone > 0; q.opacity = 1 - gone; q.depthWrite = gone < 0.5; }
+        g.traverse(n => { if (n.isMesh && n !== edge) n.castShadow = gone < 0.4; });
+        card.open(0, 1 - up); card.node.visible = turn >= 1;
+        card.node.rotation.z = lying ? (1 - up) * Math.PI / 2 : 0;
+        const from = ch / 2 + h * 0.012 + out * ch * 1.03; card.node.position.set(0, from + (c.h / 2 - from) * up, 0);
+      }
+      const shut = { w, h, t: 0.1 }, tall = { w: Math.max(w, cw), h: h + ch, t: 0.1 };
+      return { node, open, view: p => p < 0.3 ? shut : p < 0.88 ? tall : null };
     }
 
     /** A 3D file, moved to the middle and scaled to the size of the rest. */
@@ -993,7 +1043,7 @@
       object.position.sub(mid); n.add(object); n.scale.setScalar(s); g.add(n);
       return { node: shadows(g), w: size.x * s, h: size.y * s, t: size.z * s };
     }
-    return { book, block, sheet, print, parcel, roll, bag, card, tag, model };
+    return { book, block, sheet, print, parcel, roll, bag, card, tag, letter, model };
   }
 
   async function readModel(T, name, blob) {
@@ -1063,8 +1113,8 @@
     // ---- what there is to show
     const image = async (slot, upright) => thing.sides[slot] ? canvasOf(await Straighten.image(await thing.load(slot)), upright) : null;
     const optional = p => p.catch(() => null);
-    const S = { stage: '', tilt: null, wrapP: 0, wrapTo: 0, cardP: 0, cardTo: 0 };
-    let inner = null, parcel = null, card = null, across = false;
+    const S = { stage: '', tilt: null, wrapP: 0, wrapTo: 0, cardP: 0, cardTo: 0, outP: 1 };
+    let inner = null, parcel = null, card = null, letter = null, across = false;
     const models = thing.models.map(m => ({ name: m.name, load: m.load, shape: null }));
     let innerModel = null;
     try {
@@ -1088,6 +1138,7 @@
       // both sides and no inside: a card that is not folded
       if (cf && cb && !ci) card = make.tag(cf, cb);
       else if (cf || ci) card = make.card(cf || blank(700, 1000, (x, w, h) => { x.fillStyle = '#f7f4ec'; x.fillRect(0, 0, w, h); }), ci, cb, thing);
+      if (card && envelope) letter = make.letter(envelope, card);
     } catch (e) { if (!parcel && !card && !inner && !models.length) { fail(e); return end(); } }
 
     const stages = [];
@@ -1099,8 +1150,8 @@
     if (!stages.length) { fail(new Error('Bildene til 3D-visningen finnes ikke i mappen.')); return end(); }
 
     const gift = new T.Group(); if (inner) gift.add(inner.node); if (parcel) gift.add(parcel.node); scene.add(gift);
-    if (card) scene.add(card.node);
-    const size = () => S.stage === 'card' ? (S.cardTo ? card : Object.assign({}, card, card.closed)) : S.stage.startsWith('model') ? rest[Number(S.stage.slice(5))].shape || { w: 1, h: 1, t: 1 } : S.stage === 'wrap' ? parcel.view || parcel : inner;
+    if (card) scene.add(card.node); if (letter) scene.add(letter.node);
+    const size = () => S.stage === 'card' ? letter && letter.view(S.outP) || (S.cardTo ? card : Object.assign({}, card, card.closed)) : S.stage.startsWith('model') ? rest[Number(S.stage.slice(5))].shape || { w: 1, h: 1, t: 1 } : S.stage === 'wrap' ? parcel.view || parcel : inner;
 
     // ---- the camera keeps its angle and moves in or out so the thing fits
     let fitTo = 4;
@@ -1121,6 +1172,7 @@
       msg.hidden = true;
       gift.visible = id === 'wrap' || id === 'inner';
       if (card) card.node.visible = id === 'card';
+      if (letter) letter.node.visible = false;
       rest.forEach((m, k) => { if (m.shape) m.shape.node.visible = id === 'model' + k; });
       if (id.startsWith('model')) {
         const m = rest[Number(id.slice(5))];
@@ -1136,7 +1188,9 @@
       // Only from the wrapped parcel to what is in it, and back, is there something to see happen.
       const watch = !still && (id === 'wrap' || id === 'inner') && (was === 'wrap' || was === 'inner');
       if (!watch) S.wrapP = S.wrapTo;
-      if (id !== 'card') S.cardTo = S.cardP = 0;
+      if (id !== 'card' || letter) S.cardTo = S.cardP = 0;
+      // it comes out of its envelope each time it is asked for
+      S.outP = id === 'card' && letter && !still ? 0 : 1; if (letter && id === 'card') letter.open(S.outP);
       // a box with a picture of its top is seen a little from above
       const up = id === 'inner' && inner.tilt || id === 'wrap' && parcel.tilt || 0.2; S.tilt = watch ? up : null;
       if (!watch) { controls.target.set(0, midY(size()), 0); look(id === 'card' ? 0.3 : -0.5, up); }
@@ -1150,10 +1204,10 @@
     function press() {
       if (S.stage === 'wrap' && inner) show('inner');
       else if (S.stage === 'inner' && parcel) show('wrap');
-      else if (S.stage === 'card') { S.cardTo = S.cardTo ? 0 : 1; if (still) S.cardP = S.cardTo; if (S.cardTo) look(0, 0.12); fit(); label(); }
+      else if (S.stage === 'card') { if (S.outP < 1) { S.outP = 1; letter.open(1); } S.cardTo = S.cardTo ? 0 : 1; if (still) S.cardP = S.cardTo; if (S.cardTo) look(0, 0.12); fit(); label(); }
     }
     act.addEventListener('click', press);
-    if (stages.length > 1) for (const [id, name] of stages) tabs.append(el('button', { type: 'button', 'data-id': id, onclick: () => { if (S.stage !== id) show(id); } }, name));
+    if (stages.length > 1) for (const [id, name] of stages) tabs.append(el('button', { type: 'button', 'data-id': id, onclick: () => { if (S.stage !== id || id === 'card' && letter) show(id); } }, name));
 
     // a press on the parcel or the card does the same as the button; a drag turns it
     let down = null; const ray = new T.Raycaster();
@@ -1163,7 +1217,11 @@
       if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
       const r = cv.getBoundingClientRect();
       ray.setFromCamera(new T.Vector2((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2), camera);
-      if ((S.stage === 'wrap' || S.stage === 'card') && ray.intersectObject(S.stage === 'wrap' ? gift : card.node, true).length) press();
+      if (S.stage === 'card' && S.outP < 1 ? ray.intersectObject(letter.node, true).length : S.stage === 'card' && ray.intersectObject(card.node, true).length) return press();
+      if (S.stage !== 'wrap') return;
+      const hit = ray.intersectObject(gift, true)[0];
+      // the envelope on the parcel is the way to the card
+      if (hit) { if (letter && hit.object.userData.envelope) show('card'); else press(); }
     });
     cv.addEventListener('keydown', e => {
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); const v = camera.position.clone().sub(controls.target); v.applyAxisAngle(new T.Vector3(0, 1, 0), e.key === 'ArrowLeft' ? 0.22 : -0.22); camera.position.copy(controls.target).add(v); }
@@ -1178,7 +1236,10 @@
       if (S.cardP !== S.cardTo) S.cardP = toward(S.cardP, S.cardTo, dt / 1.3);
       if (parcel) { parcel.open(S.wrapP); if (inner) inner.node.visible = S.wrapP > (parcel.from || 0); if (inner && parcel.hold) inner.node.position.y = S.wrapP < 1 ? parcel.hold(S.wrapP) : 0; }
       if (inner && inner.unfold) inner.unfold(Math.max(0, (S.wrapP - 0.5) / 0.5));
-      if (card) { card.open(S.cardP); card.node.position.y = card.closed.h / 2 + (card.h > card.closed.h ? S.cardP * card.closed.h / 2 : 0); }
+      if (letter && S.stage === 'card' && S.outP < 1) {
+        const was = letter.view(S.outP); S.outP = Math.min(1, S.outP + dt / 3.6); letter.open(S.outP);
+        if (letter.view(S.outP) !== was) fit();
+      } else if (card) { card.open(S.cardP); card.node.position.y = card.closed.h / 2 + (card.h > card.closed.h ? S.cardP * card.closed.h / 2 : 0); }
       const lie = parcel && parcel.lie ? parcel.lie(S.wrapP) : 0, up = Math.max(0, Math.min(1, (S.wrapP - 0.72) / 0.28)), rise = across ? up * up * (3 - 2 * up) : S.wrapP < 1 ? 0 : 1, stood = parcel && inner ? midY(parcel) + (midY(inner) - midY(parcel)) * rise : midY(parcel || inner || { h: 1 });
       if (across) inner.node.rotation.z = (1 - rise) * Math.PI / 2;
       // over a parcel on the table the lamp stands low behind it, so folds and ribbon stand out
