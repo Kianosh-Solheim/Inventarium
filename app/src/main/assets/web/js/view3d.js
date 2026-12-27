@@ -219,15 +219,24 @@
     const dice = seed => () => (seed = seed * 16807 % 2147483647) / 2147483647;
 
     /** What a glossy thing mirrors: a dim room with a window and two lamps. Made once. */
-    let around = null;
+    let around = null, bright = null;
     function room() {
-      if (around) return around;
-      const sc = new T.Scene(), lamp = (w, h, x, y, z, power, col) => { const m = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ color: new T.Color(col).multiplyScalar(power), side: T.DoubleSide })); m.position.set(x, y, z); m.lookAt(0, 0, 0); sc.add(m); };
-      sc.add(new T.Mesh(new T.SphereGeometry(20, 24, 16), new T.MeshBasicMaterial({ color: 0x1d1b19, side: T.BackSide })));
-      lamp(3.4, 3, -5, 8, -5, 9, '#fff1dc'); lamp(1.6, 6, 9, 4, 2, 3, '#dfe9ff'); lamp(4, 1.4, 2, 6, -8, 5, '#fff6e8'); lamp(3, 2, -7, 5, 6, 4, '#fff1dc'); lamp(24, 24, 0, -9, 0, 0.16, '#c9b8a0');
-      const pm = new T.PMREMGenerator(renderer); around = pm.fromScene(sc, 0.03).texture; pm.dispose();
+      return around || (around = surroundings(0x1d1b19, [[3.4, 3, -5, 8, -5, 9, '#fff1dc'], [1.6, 6, 9, 4, 2, 3, '#dfe9ff'], [4, 1.4, 2, 6, -8, 5, '#fff6e8'], [3, 2, -7, 5, 6, 4, '#fff1dc'], [24, 24, 0, -9, 0, 0.16, '#c9b8a0']]));
+    }
+
+    /** A brighter room with tall windows, for 3D files with metal and glass: metal shows nothing but what it mirrors. */
+    function studio() {
+      return bright || (bright = surroundings(0x2c2824, [[2.6, 9, -6, 3, 6, 8, '#fff3e0'], [1.1, 9, 8, 2, 4, 7, '#eaf0ff'], [7, 5, 1, 9, 2, 3.2, '#fff6e8'], [5, 7, 2, 1, -9, 2, '#ffe9cc'], [2.6, 7, 1.2, 0.5, 10, 2, '#ffeacb'], [24, 24, 0, -9, 0, 0.25, '#c9b8a0']]));
+    }
+
+    /** What shiny things mirror: a room of one colour with lamps, each [width, height, x, y, z, power, colour]. */
+    function surroundings(wall, lamps) {
+      const sc = new T.Scene();
+      sc.add(new T.Mesh(new T.SphereGeometry(20, 24, 16), new T.MeshBasicMaterial({ color: wall, side: T.BackSide })));
+      for (const [w, h, x, y, z, power, col] of lamps) { const m = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ color: new T.Color(col).multiplyScalar(power), side: T.DoubleSide })); m.position.set(x, y, z); m.lookAt(0, 0, 0); sc.add(m); }
+      const pm = new T.PMREMGenerator(renderer), map = pm.fromScene(sc, 0.03).texture; pm.dispose();
       sc.traverse(n => { if (n.geometry) { n.geometry.dispose(); n.material.dispose(); } });
-      return around;
+      return map;
     }
 
     /** The small creases of handled paper, [pw] × [ph] in size, as a normal map. */
@@ -799,6 +808,8 @@
     function model(object) {
       const bb = new T.Box3().setFromObject(object), size = bb.getSize(new T.Vector3()), mid = bb.getCenter(new T.Vector3());
       const s = 1 / (Math.max(size.x, size.y, size.z) || 1), g = new T.Group(), n = new T.Group();
+      // plastic, wood and painted reflections have lower metalness and higher roughness than this, and keep their look
+      object.traverse(o => { for (const m of [].concat(o.material || [])) if (m.isMeshStandardMaterial && !m.envMap && (m.metalness > 0.5 || m.roughness < 0.2)) { m.envMap = studio(); m.envMapIntensity = m.metalness > 0.5 ? 1.5 : 0.7; } });
       object.position.sub(mid); n.add(object); n.scale.setScalar(s); g.add(n);
       return { node: shadows(g), w: size.x * s, h: size.y * s, t: size.z * s };
     }

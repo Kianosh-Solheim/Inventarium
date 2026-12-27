@@ -182,7 +182,7 @@ bygget av `tools/make-ocr.js`). Tolkingen ligger i `js/receipt.js` og er den sam
 | `3D sløyfetype` | `Enkel` når ett bånd går rundt pakken og er knyttet for hånd med én løkke, `Lange krøller` når båndet går begge veier og har lange ender i spiral, med lappen hengende i båndet. Brukes sammen med `3D papir` |
 | `3D kort`, `3D kort innside`, `3D kort bakside` | Kortet som fulgte med. Det kan åpnes. Uten bilde av innsiden står teksten fra `Lapp` der. Med forside og bakside, men ingen innside, er det et kort uten brett som kan snus, og et bilde med gjennomsiktig bakgrunn (PNG, WebP) gir kortet sin egen form |
 | `3D kort overflate` | `Rød glitter` (eller en annen farge fra listen over) dekker forsiden av et kort uten brett med glitter som glimter når kortet snus. Omrisset hentes fra bildet i `3D kort` |
-| `3D-modell` | GLB-, STL- eller OBJ-filer, for eksempel fra en skanneapp (uten Draco-komprimering, høyst 60 MB) |
+| `3D-modell` | GLB-, STL- eller OBJ-filer, for eksempel fra en skanneapp (uten Draco-komprimering, høyst 60 MB). Metall og blankt glass i en GLB speiler et rom med vinduer, så gull og folie glimter når tingen snus |
 
 Bildene kan tas på skrå: dra fire hjørner på plass, så rettes siden opp, og målene regnes ut fra perspektivet
 (`js/straighten.js`). Visningen ligger i `js/view3d.js`. 3D-visningen er ikke med i HTML-eksporten, men filene er med i
