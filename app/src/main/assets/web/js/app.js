@@ -5,6 +5,7 @@
 (function () {
   'use strict';
   const P = window.Plan;
+  const L = window.Policy;
   const M = window.Model;
   const FM = window.Frontmatter;
   const X = window.Exporter;
@@ -849,6 +850,7 @@
     const dc = docsSection(it); if (dc) d.append(dc);
     if (!M.isGone(it)) {
       if (it.lentTo || !M.isConsumable(it)) d.append(loanSection(it));
+      const cover = coverSection(it); if (cover) d.append(cover);
       if (it.care.length || !M.isConsumable(it)) d.append(careSection(it));
     }
     d.append(historySection(it));
@@ -945,6 +947,23 @@
   const careText = d => lower(d.care.what) + ' ' + (d.days < 0 ? 'er ' : '') + careWhen(d);
 
   /** What has to be done again and again: when next, one press when it is done, and a small form to add or change one. */
+  /** What the chosen home contents insurance says about this thing, or nothing when none is chosen. */
+  function coverSection(it) {
+    const key = (S.settings.insurance || {}).policy, c = it.insured ? null : L.forThing(it, key); if (!c) return null;
+    const row = (a, b, cls) => h('div', { class: 'row' }, h('span', {}, a), h('span', { class: 'v num ' + (cls || '') }, b)), kr = v => M.kr(Math.round(v));
+    const notes = !c.covered ? ['Motorkjøretøy er ikke med i innboforsikringen, og el-sparkesykkel må ha egen ansvarsforsikring.'] : [
+      c.over ? 'Tingen koster mer enn grensen. Vurder en egen forsikring for den.' : null,
+      c.small ? 'Studentmedlemmer får ikke utbetalt skader under 3 000 kr, men flere ting i samme skade regnes sammen.' : null,
+      c.resale ? 'Brukte ting og samleobjekter erstattes med det de er verdt brukt.' : null,
+      c.payout === null ? (c.cost === null ? 'Fyll inn verdien for å få et anslag.' : 'Fyll inn datoen for å få et anslag.') : 'Anslag for en ting som er helt tapt. Slitasje kan trekkes fra. Selskapet avgjør.',
+    ].filter(Boolean);
+    return h('section', { style: 'display:flex;flex-direction:column;gap:8px' }, h('h2', { class: 'sec', style: 'margin:0' }, 'Dekning'),
+      h('div', { class: 'box' }, h('a', { class: 'row', href: '#/forsikring', style: 'color:inherit' }, h('span', {}, L.POLICIES[key].short), h('span', { class: 'v' }, c.name)),
+        c.covered ? [row(c.each ? 'Grense' : 'Grense for alle slike', kr(c.limit), c.over ? 'warnText' : ''), row('Egenandel', c.deductible ? kr(c.deductible) : 'Ingen'),
+          c.percent !== null ? row('Fradrag for alder', c.percent + ' %') : null, c.payout !== null ? row('Anslått utbetalt', c.small ? 'Ingenting alene' : 'ca. ' + kr(c.payout)) : null] : row('Dekket', 'Nei', 'warnText')),
+      h('p', { class: 'hint', style: 'margin:0' }, notes.join(' ')));
+  }
+
   function careSection(it) {
     const E = S.careDraft && S.careDraft.path === it.path ? S.careDraft : null;
     const write = (care, event, msg) => { S.careDraft = null; return writeItems([[it, { care }, event]], msg, it.path); };
@@ -1054,12 +1073,14 @@
   // ------------------------------------------------------------------ is the insurance large enough
 
   function insurancePage() {
-    const page = h('div', { class: 'page wide' }), I = Object.assign({ sum: null, limit: null, places: null }, S.settings.insurance);
+    const page = h('div', { class: 'page wide' }), I = Object.assign({ sum: null, limit: null, places: null, policy: null }, S.settings.insurance), lo = L.POLICIES[I.policy] ? I.policy : null;
     if (!wide.matches) page.append(h('div', { class: 'rchead' }, h('a', { class: 'btn small ghost', href: '#/statistikk' }, icon('back', 16), 'Tilbake')));
-    page.append(h('h1', { class: 't' }, 'Forsikring'), h('p', { class: 'soft', style: 'margin:0' }, 'Sammenligner tingene dine med innboforsikringen. Tallene fra polisen skriver du inn selv; de blir i hvelvet.'));
+    page.append(h('h1', { class: 't' }, 'Forsikring'), h('p', { class: 'soft', style: 'margin:0' }, 'Sammenligner tingene dine med innboforsikringen. Det du velger og skriver her, blir i hvelvet.'));
     const keep = async ch => { S.settings.insurance = Object.assign(I, ch); await saveSettings(); render(); };
     const amount = (key, label, ph) => h('label', { class: 'f' }, label, h('input', { class: 'input num', inputmode: 'decimal', value: I[key] ? amountText(I[key]) : '', placeholder: ph, onchange: e => { const v = e.target.value.trim() ? M.num(e.target.value) : null; if (v !== null && !(v >= 0)) return toast('Skriv et tall, for eksempel 500000.'); keep({ [key]: v || null }); } }));
-    page.append(h('div', { class: 'two' }, amount('sum', 'Innboforsikring (kr)', 'Står i polisen'), amount('limit', 'Grense for én ting (kr)', 'Høyeste for enkeltting')));
+    page.append(h('label', { class: 'f' }, 'Innboforsikringen min', h('select', { class: 'input', onchange: e => keep({ policy: e.target.value || null }) },
+      [['', 'En annen, jeg skriver inn tallene']].concat(Object.entries(L.POLICIES).map(([k, p]) => [k, p.name])).map(([k, t]) => h('option', { value: k, selected: k === (lo || '') }, t)))));
+    if (!lo) page.append(h('div', { class: 'two' }, amount('sum', 'Innboforsikring (kr)', 'Står i polisen'), amount('limit', 'Grense for én ting (kr)', 'Høyeste for enkeltting')));
     const all = M.counted(S.items, S.books), names = [...new Set(all.flatMap(i => i.places))].sort((a, b) => a.localeCompare(b, 'nb'));
     const has = (i, p) => p === '' ? !i.places.length : i.places.includes(p), choices = names.concat(all.some(i => !i.places.length) ? [''] : []);
     if (choices.length > 1) {
@@ -1067,19 +1088,32 @@
       page.append(h('div', { style: 'display:flex;flex-direction:column;gap:8px' }, h('span', { style: 'font-size:13px;font-weight:500;color:var(--ink2)' }, 'Forsikringen gjelder ting her'),
         h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, choices.map(p => h('button', { type: 'button', class: 'chip pick', 'aria-pressed': String(on(p)), onclick: () => { const now = choices.filter(x => x === p ? !on(x) : on(x)); keep({ places: now.length === choices.length ? null : now }); } }, on(p) ? icon('check', 14) : null, p || 'Uten plassering')))));
     }
-    const c = P.coverage(I.places ? all.filter(i => I.places.some(p => has(i, p))) : all, I), kr = v => M.kr(Math.round(v));
+    const here = I.places ? all.filter(i => I.places.some(p => has(i, p))) : all, c = P.coverage(here, I), o = lo ? L.overview(here, lo) : null, kr = v => M.kr(Math.round(v));
     page.append(h('div', { class: 'tiles' }, h('div', { class: 'tile' }, h('span', { class: 'soft' }, 'Koster å kjøpe på nytt'), h('b', { class: 'num' }, kr(c.need))),
-      I.sum ? h('div', { class: 'tile' }, h('span', { class: 'soft' }, 'Forsikringssum'), h('b', { class: 'num' }, kr(I.sum))) : null,
+      lo ? h('div', { class: 'tile' }, h('span', { class: 'soft' }, 'Forsikringssum'), h('b', {}, 'Uten øvre grense'))
+        : I.sum ? h('div', { class: 'tile' }, h('span', { class: 'soft' }, 'Forsikringssum'), h('b', { class: 'num' }, kr(I.sum))) : null,
       c.ownItems.length ? h('div', { class: 'tile' }, h('span', { class: 'soft' }, 'Egen forsikring, ' + c.ownItems.length + ' ting'), h('b', { class: 'num' }, kr(c.own))) : null));
-    page.append(h('p', { class: 'box ' + (c.left !== null && c.left < 0 ? 'warnText' : ''), style: 'margin:0;padding:12px 14px;font-weight:600', role: 'status' }, c.left === null ? 'Skriv inn forsikringssummen for å se om den dekker tingene.'
+    if (!lo) page.append(h('p', { class: 'box ' + (c.left !== null && c.left < 0 ? 'warnText' : ''), style: 'margin:0;padding:12px 14px;font-weight:600', role: 'status' }, c.left === null ? 'Skriv inn forsikringssummen for å se om den dekker tingene.'
       : c.left < 0 ? 'Forsikringssummen er ' + kr(-c.left) + ' for lav for det som er registrert.' : 'Forsikringssummen dekker det som er registrert, med ' + kr(c.left) + ' til overs.'));
     // a collection whose value is what its parts add up to is not missing one
     const unknown = c.unknown.filter(i => shownValue(i) === null);
     const rows = list => h('div', { class: 'box' }, list.map(i => h('a', { class: 'row', href: thingHref(i), style: 'color:inherit;text-decoration:none' }, h('span', {}, i.name), h('span', { class: 'v num' }, P.replaceCost(i) === null ? 'Uten verdi' : kr(P.replaceCost(i))))));
-    if (c.above.length) page.append(h('h2', { class: 'sec' }, 'Over grensen for én ting'), rows(c.above), h('p', { class: 'hint' }, 'Disse kan trenge en egen forsikring. Har de det allerede, skriver du det i «Egen forsikring» på tingen.'));
+    if (lo) {
+      const bad = o.rows.filter(r => r.over);
+      page.append(h('p', { class: 'box ' + (bad.length ? 'warnText' : ''), style: 'margin:0;padding:12px 14px;font-weight:600', role: 'status' }, bad.length ? 'Over grensen: ' + bad.map(r => r.name.toLowerCase()).join(', ') + '.' : 'Ingenting av det som er registrert, er over grensene.'));
+      const line = (name, sub, v, cls) => h('div', { class: 'row', style: 'height:auto;padding-top:10px;padding-bottom:10px' }, h('span', { style: 'display:flex;flex-direction:column;gap:2px' }, name, sub ? h('span', { class: 'soft', style: 'font-size:13px' }, sub) : null), h('span', { class: 'v num ' + (cls || ''), style: 'flex:none' }, v));
+      if (o.rows.length) page.append(h('h2', { class: 'sec' }, 'Tingene dine mot grensene'), h('div', { class: 'box' }, o.rows.map(r => line(r.name,
+        r.count + ' ting, ' + (!r.sum ? 'uten verdi' : r.each && r.count > 1 ? 'dyreste ' + kr(r.top) : kr(r.sum)) + (r.deductible === null ? '' : r.deductible ? ', egenandel ' + kr(r.deductible) : ', ingen egenandel'),
+        r.limit === null ? 'Ikke dekket' : kr(r.limit) + (r.each ? ' per ting' : ' samlet'), r.over || r.limit === null ? 'warnText' : ''))));
+      if (o.above.length) page.append(h('h2', { class: 'sec' }, 'Over grensen'), rows(o.above), h('p', { class: 'hint' }, 'Disse kan trenge en egen forsikring. Har de det allerede, skriver du det i «Egen forsikring» på tingen.'));
+      if (o.uncovered.length) page.append(h('h2', { class: 'sec' }, 'Ikke med i innboforsikringen'), rows(o.uncovered));
+      for (const [title, list] of L.terms(lo)) page.append(h('h2', { class: 'sec' }, title), h('div', { class: 'box' }, list.map(([a, b]) => line(a, null, b))));
+      page.append(h('p', { class: 'hint' }, 'Lest fra vilkårene ' + M.dateLong(L.READ) + '. Vilkårene fornyes hvert år, så sjekk dem før du melder en skade. Der de ikke sier om en grense er per ting eller samlet, regner appen forsiktig. Du må være medlem av et LO-forbund som har forsikringen, og ikke ha reservert deg. Elevmedlemmer har den ikke.'),
+        h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, L.LINKS.map(([t, u]) => h('a', { class: 'btn small', href: u, target: '_blank', rel: 'noopener' }, t))));
+    } else if (c.above.length) page.append(h('h2', { class: 'sec' }, 'Over grensen for én ting'), rows(c.above), h('p', { class: 'hint' }, 'Disse kan trenge en egen forsikring. Har de det allerede, skriver du det i «Egen forsikring» på tingen.'));
     if (c.ownItems.length) page.append(h('h2', { class: 'sec' }, 'Har egen forsikring'), rows(c.ownItems));
     if (unknown.length) page.append(h('h2', { class: 'sec' }, 'Mangler verdi, ikke regnet med'), rows(unknown.slice(0, 30)), unknown.length > 30 ? h('p', { class: 'hint' }, 'Og ' + (unknown.length - 30) + ' til.') : '');
-    page.append(h('p', { class: 'hint' }, 'Regnet ut fra kjøpesummen, og fra nyprisen for ting du har kjøpt brukt eller fått. Ting som ikke er registrert, er ikke med, og prisene kan ha steget siden kjøpet. Sjekk vilkårene hos selskapet; mange har egne grenser for blant annet smykker, sykler og ting utenfor hjemmet.'));
+    page.append(h('p', { class: 'hint' }, 'Regnet ut fra kjøpesummen, og fra nyprisen for ting du har kjøpt brukt eller fått. Ting som ikke er registrert, er ikke med, og prisene kan ha steget siden kjøpet.' + (lo ? '' : ' Sjekk vilkårene hos selskapet; mange har egne grenser for blant annet smykker, sykler og ting utenfor hjemmet.')));
     return page;
   }
 
@@ -2735,7 +2769,7 @@
 
   /** The claim being written: what happened, and which things (paths). Policy and insurer are remembered. */
   function claimState() {
-    return S.claim || (S.claim = { kind: 'Tyveri', date: '', place: '', police: false, policeRef: '', insurer: S.settings.insurer || '', policy: S.settings.policy || '', claimRef: '', text: '', picked: [], q: '' });
+    return S.claim || (S.claim = { kind: 'Tyveri', date: '', place: '', police: false, policeRef: '', insurer: S.settings.insurer || (L.POLICIES[(S.settings.insurance || {}).policy] ? L.INSURER : ''), policy: S.settings.policy || '', claimRef: '', text: '', picked: [], q: '' });
   }
   /** The picked things, with the parts of a picked collection. */
   function claimItems() {
