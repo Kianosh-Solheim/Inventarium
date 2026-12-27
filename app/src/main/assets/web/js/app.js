@@ -467,7 +467,8 @@
       .sort(S.sort.startsWith('value-') ? byListValue(S.sort === 'value-asc') : (M.SORTS[S.sort] || M.SORTS['value-desc']));
     const soon = S.onlyWarranty ? new Set(M.warrantySoon(S.items, S.settings.warnDays || 60).map(x => x.item)) : null;
     const how = S.how === undefined || S.how === null ? null : S.how;
-    return S.items.filter(i => (S.colMode !== 'samlet' || S.q || !i.parent) && inPlace(i, S.place) && M.matches(i, S.q) && (!S.onlyMissing || missingReceipt(i)) && (!soon || soon.has(i)) && (!S.onlyLent || i.lentTo) && (how === null || i.how === how))
+    // gifts are things and books alike, also when they are chosen among the ways things were acquired
+    return (how === 'gave' ? allGifts() : S.items).filter(i => (S.colMode !== 'samlet' || S.q || !i.parent || how === 'gave') && inPlace(i, S.place) && (i.kind === 'book' ? M.bookMatches : M.matches)(i, S.q) && (!S.onlyMissing || missingReceipt(i)) && (!soon || soon.has(i)) && (!S.onlyLent || i.lentTo) && (how === null || i.how === how))
       .sort(S.sort.startsWith('value-') ? byListValue(S.sort === 'value-asc') : (M.SORTS[S.sort] || M.SORTS['value-desc']));
   }
   /** Sorting by value goes by the value shown in the list, so a collection sorts by what it is worth. */
@@ -511,9 +512,13 @@
       h('button', { 'aria-pressed': String(S.colMode === 'samlet'), title: 'En samling vises som én ting, med samlet verdi', onclick: () => setColMode('samlet') }, 'Samlet'),
       h('button', { 'aria-pressed': String(S.colMode !== 'samlet'), title: 'Hver del av en samling vises for seg', onclick: () => setColMode('hver') }, 'Hver for seg')) : null;
     // Kjøpt ny / brukt / gave: offered once anything is marked.
-    const howSel = gifts ? null : S.items.some(i => i.how) || S.how !== null && S.how !== undefined ? h('select', { 'aria-label': 'Anskaffet som', onchange: e => { S.how = e.target.value === 'alle' ? null : e.target.value; refreshList(); } },
+    const howSel = gifts ? null : S.items.some(i => i.how) || allGifts().length || S.how !== null && S.how !== undefined ? h('select', { 'aria-label': 'Anskaffet som', onchange: e => {
+      // «Gave» is the filter for gifts, with occasion, year and who from; in a chosen place it narrows that place
+      if (e.target.value === 'gave' && !S.place) { S.how = null; S.place = GIFTS; S.gift = {}; return render(); }
+      S.how = e.target.value === 'alle' ? null : e.target.value; refreshList();
+    } },
       h('option', { value: 'alle', selected: S.how === null || S.how === undefined }, 'Alle måter'),
-      ['', 'brukt', 'gave'].map(k => h('option', { value: k, selected: S.how === k }, M.HOW_NAMES[k] + ' (' + S.items.filter(i => i.how === k).length + ')'))) : null;
+      ['', 'brukt', 'gave'].map(k => h('option', { value: k, selected: S.how === k }, M.HOW_NAMES[k] + ' (' + (k === 'gave' ? allGifts() : S.items.filter(i => i.how === k)).length + ')'))) : null;
     frag.append(h('div', { class: 'subbar' }, h('span', { id: 'count' }, countText(list)), h('span', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end' }, colSeg, howSel, sortSel)));
     if (gifts) {
       const guess = giftGuesses(); if (guess) frag.append(guess);
@@ -639,6 +644,7 @@
 
   const countText = list => {
     if (S.place === GIFTS) { const all = allGifts().length; return (list.length === all ? all : list.length + ' av ' + all) + (all === 1 ? ' gave, ' : ' gaver, ') + M.kr(listTotal(list)); }
+    if (S.how === 'gave') return list.length + (list.length === 1 ? ' gave, ' : ' gaver, ') + M.kr(listTotal(list));
     const all = S.colMode === 'samlet' ? S.items.filter(i => !i.parent).length : S.items.length;
     return (list.length === all ? list.length + ' eiendeler' : list.length + ' av ' + all) + ', ' + M.kr(listTotal(list));
   };
