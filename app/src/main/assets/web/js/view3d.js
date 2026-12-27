@@ -352,7 +352,7 @@
       }
       sheets.forEach(m => m.updateMorphTargets());
       shadows(g);
-      const tie = bow ? (how.simple ? lace(w, h, t, bow, tag) : curls(w, h, t, bow, tag, snug)) : null, node = tie ? new T.Group().add(g, tie.node) : g;
+      const tie = bow ? (how.simple ? lace(w, h, t, bow, tag) : how.long ? spirals(w, h, t, bow, tag, snug) : curls(w, h, t, bow, tag, snug)) : null, node = tie ? new T.Group().add(g, tie.node) : g;
       const ease = x => { const c = Math.max(0, Math.min(1, x)); return c * c * (3 - 2 * c); };
       function open(whole) {
         const p = tie ? Math.max(0, (whole - 0.24) / 0.76) : whole;
@@ -412,6 +412,48 @@
     }
 
     /** One satin ribbon round a parcel, tied by hand: a knot to the left, one loop standing up and the ends lying loose. */
+    /** Ribbon both ways and long ends drawn over a blade: loose spirals that lie along the paper, one of them through the hole of the card. */
+    function spirals(w, h, t, colours, tag, bands) {
+      const V = (x, y, z) => new T.Vector3(x, y, z), g = new T.Group(), size = Math.min(w, h), wide = size * 0.064, rnd = dice(31), up = V(0, 0, 1), knot = new T.Group();
+      const satins = [].concat(colours).map(colour => {
+        const map = texture(blank(64, 128, (x, W, H) => { x.fillStyle = colour; x.fillRect(0, 0, W, H); for (let k = 0; k < W; k++) { x.fillStyle = (rnd() < 0.5 ? 'rgba(255,255,255,' : 'rgba(0,0,0,') + rnd() * 0.05 + ')'; x.fillRect(k, 0, 1, H); } }));
+        map.wrapS = map.wrapT = T.RepeatWrapping;
+        return new T.MeshStandardMaterial({ map, roughness: 0.27, metalness: 0.25, side: T.DoubleSide, envMap: room(), envMapIntensity: 1.8 });
+      }), mats = [...satins], satin = k => satins[k % satins.length];
+      g.add(bands(w, h, t, wide, satins)); knot.position.z = t / 2 + 0.006; g.add(knot);
+      /** A spiral round the line through [pts] = [x, y, height] in parts of the size, [turns] of it, [r] wide: tight at the knot, open at the end. */
+      const curl = (pts, turns, r, k, from) => {
+        const line = new T.CatmullRomCurve3(pts.map(p => V(p[0] * size, p[1] * size, p[2] * size)), false, 'centripetal');
+        knot.add(strip(q => {
+          const d = line.getTangent(q), side = up.clone().cross(d).normalize(), high = d.clone().cross(side).normalize(), f = from + q * turns * Math.PI * 2, open = Math.min(1, q * 5), big = r * size * open * (0.85 + 0.3 * Math.sin(q * 9 + k));
+          const ray = side.clone().multiplyScalar(Math.cos(f)).addScaledVector(high, Math.sin(f)), p = line.getPoint(q).addScaledVector(up, big * 1.02).addScaledVector(ray, big); p.z = Math.max(p.z, 0.004);
+          // its width lies along the spiral's own middle, leaning a little the way it runs
+          const a = d.clone().multiplyScalar(0.93).addScaledVector(d.clone().cross(ray), -0.37).normalize();
+          return { p, a: a.lerp(side, 1 - open).normalize().multiplyScalar(0.5 + 0.5 * open) };
+        }, wide, Math.round(turns * 30) + 20, satin(k)));
+      };
+      const far = Math.min(1.05, w / size * 0.52);
+      curl([[0, 0, 0.012], [0.12, 0.08, 0.02], [0.27, -0.03, 0.012], [0.42, 0.03, 0.012], [far * 0.66, 0.1, 0.012], [far * 0.86, 0.06, 0.012], [far, 0, 0.012]], 3.9, 0.07, 0, 0.6);
+      curl([[0, 0, 0.014], [-0.07, 0.11, 0.045], [-0.2, 0.2, 0.05], [-0.36, 0.18, 0.02], [-0.5, 0.25, 0.012], [-0.6, 0.38, 0.012]], 2.9, 0.066, 1, 2.2);
+      // the knot: a short piece drawn tight across
+      knot.add(strip(q => { const a = (q * 1.3 - 0.15) * Math.PI; return { p: V(-Math.cos(a) * wide * 0.42, -Math.cos(a) * wide * 0.2, 0.002 + Math.sin(a) * wide * 0.42), a: V(-0.4, 1, 0).normalize().multiplyScalar(0.7) }; }, wide, 20, satin(0)));
+      if (tag) {
+        const a = tag.width / tag.height, th = size * 0.6 / Math.max(1, a), label = flat(tag, null, th * a, th), turn = -0.3, at = V(-0.19 * size, -0.1 * size, size * 0.028), low = th * 0.385;
+        label.position.set(at.x + Math.sin(turn) * low, at.y - Math.cos(turn) * low, at.z - size * 0.006); label.rotation.set(0.03, 0.02, turn); knot.add(label); mats.push(...label.mats);
+        // the loop that holds it: from the knot over the card's edge, down through the hole and back
+        const run = (pts, k) => { const line = new T.CatmullRomCurve3(pts.map(p => V(p[0] * size, p[1] * size, p[2] * size)), false, 'centripetal'); knot.add(strip(q => { const d = line.getTangent(q); let s = V(-d.y, d.x, 0); if (s.lengthSq() < 0.03) s = V(1, 0.3, 0); return { p: line.getPoint(q), a: s.normalize().multiplyScalar(0.62 + 0.38 * Math.sin(Math.PI * q)) }; }, wide, 44, satin(k))); };
+        run([[0, 0, 0.02], [-0.06, 0.09, 0.07], [-0.15, 0.13, 0.095], [-0.215, 0.07, 0.085], [-0.205, -0.03, 0.06], [-0.19, -0.095, 0.034], [-0.187, -0.115, 0.012]], 1);
+        run([[0, 0, 0.012], [-0.07, -0.025, 0.014], [-0.14, -0.07, 0.01], [-0.185, -0.105, 0.008]], 0);
+      }
+      shadows(g);
+      function loosen(p) {
+        g.visible = p < 1; g.position.z = p * size * 0.5; g.scale.setScalar(1 + p * 0.12);
+        for (const m of mats) { m.transparent = p > 0; m.opacity = 1 - p; m.depthWrite = p < 0.5; }
+        g.traverse(n => { if (n.isMesh) n.castShadow = p < 0.4; });
+      }
+      return { node: g, loosen, high: size * 0.16 };
+    }
+
     function lace(w, h, t, colours, tag) {
       const V = (x, y, z) => new T.Vector3(x, y, z), g = new T.Group(), wide = Math.min(0.046 * h, w * 0.08), z = t / 2, rnd = dice(5), e = 0.0025;
       const satins = [].concat(colours).map(colour => {
@@ -847,7 +889,7 @@
       else if (cover) inner = make.block(cover, spine, back || flat(cover), top);
       else if (wrap && models.length) { innerModel = models[0]; innerModel.shape = make.model(await readModel(T, innerModel.name, await innerModel.load())); inner = innerModel.shape; }
       else if (wrap && photo) inner = make.print(photo);
-      if (wrap) parcel = thing.bag ? make.bag(wrap, wrapSide, wrapBack, inner, cf, thing.paper) : thing.roll ? make.roll(wrap, wrapBack, inner, thing.bow, cf, thing.paper) : make.parcel(wrap, wrapSide, wrapBack, wrapEnd, inner, thing.bow, thing.simpleBow && ci ? null : cf, { paper: thing.paper, right: wrapRight, simple: thing.simpleBow });
+      if (wrap) parcel = thing.bag ? make.bag(wrap, wrapSide, wrapBack, inner, cf, thing.paper) : thing.roll ? make.roll(wrap, wrapBack, inner, thing.bow, cf, thing.paper) : make.parcel(wrap, wrapSide, wrapBack, wrapEnd, inner, thing.bow, thing.simpleBow && ci ? null : cf, { paper: thing.paper, right: wrapRight, simple: thing.simpleBow, long: thing.longBow });
       // both sides and no inside: a card that is not folded
       if (cf && cb && !ci) card = make.tag(cf, cb);
       else if (cf || ci) card = make.card(cf || blank(700, 1000, (x, w, h) => { x.fillStyle = '#f7f4ec'; x.fillRect(0, 0, w, h); }), ci, cb, thing);

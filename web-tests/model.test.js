@@ -486,6 +486,7 @@ test('the kind of paper is written on a wrapped gift, a simple bow on a square p
   assert.deepEqual([write({ bow: '' }, 'gave'), write({ paper: '' }, 'gave')], [['Blankt og slitt', undefined], [undefined, undefined]]);
   for (const other of [write({ bag: true }, 'gave'), write({ roll: true }, 'gave')]) assert.deepEqual(other, ['Blankt og slitt', undefined]);
   assert.deepEqual(write({}, ''), [undefined, undefined]);
+  assert.deepEqual([write({ simpleBow: false, longBow: true }, 'gave')[1], write({ simpleBow: false }, 'gave')[1], M.threeOf({ '3D sløyfetype': 'Lange krøller' }, 'a.md', null).longBow], ['Lange krøller', undefined, true]);
   const t = M.threeOf({ '3D papir': 'Blankt og slitt', '3D sløyfetype': 'Enkel' }, 'a.md', null);
   assert.deepEqual([t.paper, t.simpleBow, M.threeOf({}, 'a.md', null).simpleBow], ['Blankt og slitt', true, false]);
   assert.deepEqual([M.paperOf('Blankt og slitt'), M.paperOf('Matt'), M.paperOf('Folie'), M.paperOf('')], [{ gloss: true, worn: true, foil: false }, { gloss: false, worn: false, foil: false }, { gloss: true, worn: false, foil: true }, null]);

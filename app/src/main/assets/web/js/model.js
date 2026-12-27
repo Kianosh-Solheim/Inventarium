@@ -137,13 +137,13 @@
     return m ? bowColour(m[1]) : null;
   }
   const MODEL_FILE = /\.(glb|stl|obj)$/i;
-  /** The 3D files and pictures of a note: { models: [{link, path}], sides: { front: {link, path}, … }, bag: a gift bag, roll: a rounded parcel, bow: the ribbon's colours, cardFace: what the card's front is made of, paper: what the wrapping paper is like, simpleBow: tied with one ribbon }. */
+  /** The 3D files and pictures of a note: { models: [{link, path}], sides: { front: {link, path}, … }, bag: a gift bag, roll: a rounded parcel, bow: the ribbon's colours, cardFace: what the card's front is made of, paper: what the wrapping paper is like, simpleBow: tied with one ribbon, longBow: long curled ends }. */
   function threeOf(props, path, idx) {
     const sides = {};
     for (const [k, key] of Object.entries(SIDES)) { const f = fileLinks(props[key], path, idx)[0]; if (f) sides[k] = f; }
-    return { models: fileLinks(props[K.models], path, idx), sides, bag: /^(gave)?pose$/i.test(plainText(props[K.wrapKind])), roll: /^rull$/i.test(plainText(props[K.wrapKind])), bow: plainText(props[K.bow]), cardFace: plainText(props[K.cardFace]), paper: plainText(props[K.paper]), simpleBow: /^enkel$/i.test(plainText(props[K.bowKind])) };
+    return { models: fileLinks(props[K.models], path, idx), sides, bag: /^(gave)?pose$/i.test(plainText(props[K.wrapKind])), roll: /^rull$/i.test(plainText(props[K.wrapKind])), bow: plainText(props[K.bow]), cardFace: plainText(props[K.cardFace]), paper: plainText(props[K.paper]), simpleBow: /^enkel$/i.test(plainText(props[K.bowKind])), longBow: /^lange krøller$/i.test(plainText(props[K.bowKind])) };
   }
-  /** Writes them: [three] = { models: [names], sides: { slot: name }, bag, roll, bow, simpleBow, paper, cardFace }. The wrapping and card stay only on a gift. */
+  /** Writes them: [three] = { models: [names], sides: { slot: name }, bag, roll, bow, simpleBow, longBow, paper, cardFace }. The wrapping and card stay only on a gift. */
   function writeThree(ch, three, how) {
     const m = three.models || [];
     ch[K.models] = !m.length ? undefined : m.length === 1 ? wikilink(m[0]) : m.map(wikilink);
@@ -153,7 +153,7 @@
     ch[K.bow] = wrapped && !three.bag && three.bow ? three.bow : undefined;
     const boxed = wrapped && !three.bag && !three.roll;
     ch[K.paper] = wrapped && three.paper ? three.paper : undefined;
-    ch[K.bowKind] = boxed && three.paper && three.bow && three.simpleBow ? 'Enkel' : undefined;
+    ch[K.bowKind] = boxed && three.paper && three.bow ? (three.simpleBow ? 'Enkel' : three.longBow ? 'Lange krøller' : undefined) : undefined;
     for (const [k, key] of Object.entries(SIDES)) {
       const name = (three.sides || {})[k];
       ch[key] = name && (how === 'gave' || !GIFT_SIDES.includes(k)) ? wikilink(name) : undefined;

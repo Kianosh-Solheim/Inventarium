@@ -980,7 +980,7 @@
     if (!Object.keys(sides).length && !models.length && !(book && photo)) return null;
     return {
       title: it.name, author: book ? it.authors.join(', ') : '', book, pages: Number(it.props.Sider) || null, giver: it.giver, lapp: it.lapp,
-      bag: it.three.bag, roll: it.three.roll, bow: it.three.bag ? null : M.bowColours(it.three.bow), glitter: M.glitterColour(it.three.cardFace), paper: M.paperOf(it.three.paper), simpleBow: it.three.simpleBow, sides, load: k => S.store.readBlob(sides[k]), photo: photo ? () => S.store.readBlob(photo.path) : null,
+      bag: it.three.bag, roll: it.three.roll, bow: it.three.bag ? null : M.bowColours(it.three.bow), glitter: M.glitterColour(it.three.cardFace), paper: M.paperOf(it.three.paper), simpleBow: it.three.simpleBow, longBow: it.three.longBow, sides, load: k => S.store.readBlob(sides[k]), photo: photo ? () => S.store.readBlob(photo.path) : null,
       models: models.map(m => ({ name: M.basename(m.path), load: () => S.store.readBlob(m.path) })),
     };
   }
@@ -993,7 +993,7 @@
   /** Draft fields for the 3D view, from an item or a book. */
   function threeDraft(it) {
     const t = it ? it.three : { models: [], sides: {} };
-    return { models: t.models.map(m => ({ link: m.link, path: m.path })), sides: Object.fromEntries(Object.entries(t.sides).map(([k, f]) => [k, { link: f.link, path: f.path }])), bag: !!t.bag, roll: !!t.roll, bow: t.bow || '', cardFace: t.cardFace || '', paper: t.paper || '', simpleBow: !!t.simpleBow, threeOpen: false };
+    return { models: t.models.map(m => ({ link: m.link, path: m.path })), sides: Object.fromEntries(Object.entries(t.sides).map(([k, f]) => [k, { link: f.link, path: f.path }])), bag: !!t.bag, roll: !!t.roll, bow: t.bow || '', cardFace: t.cardFace || '', paper: t.paper || '', simpleBow: !!t.simpleBow, longBow: !!t.longBow, threeOpen: false };
   }
   const SIDE_HINT = 'Dra de fire hjørnene til hjørnene på siden du vil ha med. Roter til bildet står riktig vei.';
   /** The biggest 3D file: the phone holds the whole file in memory while it is saved and shown. */
@@ -1047,8 +1047,8 @@
             [...new Set(['', ...Object.keys(M.BOWS), T.bow])].map(b => h('option', { value: b, selected: b === T.bow }, b || 'Uten, eller med på bildet')))),
           h('label', { style: 'display:flex;align-items:center;gap:10px' }, fieldLabel('Papiret er'), h('select', { class: 'select', onchange: e => { T.paper = e.target.value; rerender(); } },
             [...new Set(['', 'Blankt', 'Blankt og slitt', 'Matt', 'Matt og slitt', 'Folie', T.paper])].map(p => h('option', { value: p, selected: p === T.paper }, p || 'Glatt og jevnt')))),
-          T.bag || T.roll || !T.bow || !T.paper ? null : h('label', { style: 'display:flex;align-items:center;gap:10px' }, fieldLabel('Knyttet med'), h('select', { class: 'select', onchange: e => { T.simpleBow = !!e.target.value; rerender(); } },
-            [['', 'Bånd begge veier og krøller'], ['1', 'Ett bånd og enkel sløyfe']].map(([v, name]) => h('option', { value: v, selected: !!v === T.simpleBow }, name)))),
+          T.bag || T.roll || !T.bow || !T.paper ? null : h('label', { style: 'display:flex;align-items:center;gap:10px' }, fieldLabel('Knyttet med'), h('select', { class: 'select', onchange: e => { T.simpleBow = e.target.value === 'simple'; T.longBow = e.target.value === 'long'; rerender(); } },
+            [['', 'Bånd begge veier og krøller'], ['long', 'Bånd begge veier og lange krøller'], ['simple', 'Ett bånd og enkel sløyfe']].map(([v, name]) => h('option', { value: v, selected: v === (T.simpleBow ? 'simple' : T.longBow ? 'long' : '') }, name)))),
           row('Kortet', 'Innsiden tar du bilde av med kortet helt åpent. Et kort som ikke er brettet, trenger bare forside og bakside.', slot('card', 'Forside', 'Forsiden av kortet'), slot('cardIn', 'Innside', 'Innsiden av kortet, helt åpent'), slot('cardBack', 'Bakside', 'Baksiden av kortet')),
           T.sides.card && !T.sides.cardIn ? h('label', { style: 'display:flex;align-items:center;gap:10px' }, fieldLabel('Glitter på forsiden'), h('select', { class: 'select', onchange: e => { T.cardFace = e.target.value; rerender(); } },
             [...new Set(['', ...Object.keys(M.BOWS).map(b => b + ' glitter'), T.cardFace])].map(b => h('option', { value: b, selected: b === T.cardFace }, b || 'Uten')))) : null,
@@ -1080,7 +1080,7 @@
   /** Writes the new 3D pictures and files, and returns what the note links to. */
   async function storeThree(D, name, dir, taken) {
     const put = async (file, blob) => { const p = M.newFile(dir, file, taken); await S.store.writeBlob(p, blob); taken.add(p); return M.basename(p); };
-    const out = { models: [], sides: {}, bag: D.three.bag, roll: D.three.roll, bow: D.three.bow, cardFace: D.three.cardFace, paper: D.three.paper, simpleBow: D.three.simpleBow };
+    const out = { models: [], sides: {}, bag: D.three.bag, roll: D.three.roll, bow: D.three.bow, cardFace: D.three.cardFace, paper: D.three.paper, simpleBow: D.three.simpleBow, longBow: D.three.longBow };
     for (const [k, f] of Object.entries(D.three.sides)) {
       if (M.GIFT_SIDES.includes(k) && D.how !== 'gave') continue;
       out.sides[k] = f.blob ? await put(name + ' (' + M.SIDES[k] + ').jpg', f.blob) : f.path ? M.basename(f.path) : f.link;
