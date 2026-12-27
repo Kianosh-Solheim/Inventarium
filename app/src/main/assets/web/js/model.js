@@ -126,10 +126,10 @@
     const list = String(names || '').split(/\s*(?:,|\+|\/|\bog\b)\s*/i).map(bowColour).filter(Boolean);
     return list.length ? list : null;
   }
-  /** What a gift's paper is like («Blankt og slitt»): { gloss, worn }, or null for paper drawn plain and even. */
+  /** What a gift's paper is like («Blankt og slitt»): { gloss, worn, foil }, or null for paper drawn plain and even. */
   function paperOf(text) {
-    const s = String(text || ''), gloss = /blank/i.test(s), worn = /slitt/i.test(s);
-    return gloss || worn || /matt/i.test(s) ? { gloss, worn } : null;
+    const s = String(text || ''), gloss = /blank/i.test(s), worn = /slitt/i.test(s), foil = /folie/i.test(s);
+    return gloss || worn || foil || /matt/i.test(s) ? { gloss: gloss || foil, worn, foil } : null;
   }
   /** The colour of a card's glitter («Rød glitter»), or null when its front is only the picture. */
   function glitterColour(text) {
@@ -152,7 +152,7 @@
     ch[K.cardFace] = how === 'gave' && (three.sides || {}).card && three.cardFace ? three.cardFace : undefined;
     ch[K.bow] = wrapped && !three.bag && three.bow ? three.bow : undefined;
     const boxed = wrapped && !three.bag && !three.roll;
-    ch[K.paper] = boxed && three.paper ? three.paper : undefined;
+    ch[K.paper] = wrapped && three.paper ? three.paper : undefined;
     ch[K.bowKind] = boxed && three.paper && three.bow && three.simpleBow ? 'Enkel' : undefined;
     for (const [k, key] of Object.entries(SIDES)) {
       const name = (three.sides || {})[k];
