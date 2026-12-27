@@ -199,4 +199,31 @@ class AssistantTest {
     assertEquals(listOf("B.jpg", "C"), n.links)
     assertNull(Notes.parse("x.md", "tags: Inventarium"))
   }
+
+  // ------------------------------------------------------------------ what comes up (Tools.kt, Widget.kt)
+
+  private fun thing(name: String, vararg lines: String) = Notes.parse("$name.md", "---\n" + lines.joinToString("\n") + "\ntags:\n  - Inventarium\n---\n")!!
+  private val day = java.time.LocalDate.of(2026, 12, 27)
+
+  @Test fun readsMaintenanceLikeThePage() {
+    assertEquals("2026-02-28", Care.parse("Avkalke, hver måned, sist 2026-01-31")!!.next().toString())
+    assertEquals("2028-05-05", Care.parse("Service hvert 3. år, sist 2025-05-05")!!.next().toString())
+    assertEquals("A, og B", Care.parse("A, og B, hver 2. uke")!!.what)
+    assertNull(Care.parse("Av og til")); assertNull(Care.parse("X hver 0. uke")); assertNull(Care.parse("X, hver uke, sist 2026-13-40"))
+  }
+
+  @Test fun findsWhatComesUp() {
+    val list = listOf(thing("Melk", "Best før: 2026-12-28"), thing("Vin", "Drikkes til: 2026"), thing("PC", "Garanti til: 2027-01-10"),
+      thing("Maskin", "Vedlikehold:", "  - Avkalke, hver 3. måned, sist 2026-09-20"), thing("Batterier", "Antall: 2", "Minst: 2"), thing("Drill", "Utlånt til: Ola", "Tilbake innen: 2026-12-27"), thing("Ris", "Best før: 2028-01-01"))
+    assertEquals(listOf("Maskin: avkalke på overtid", "Drill: skal tilbake fra Ola", "Batterier: snart tomt", "Melk: best før i morgen", "Vin: bør drikkes nå", "PC: garantien går ut om 14 dager"), Widget.lines(list, 14, 60, day, 9))
+    assertEquals(3, Widget.lines(list, 14, 60, day).size)
+    assertTrue(thing("A", "Brukt opp: 2026-01-01").gone); assertTrue(thing("B", "Avhendet: Solgt").gone); assertFalse(thing("C", "Antall: 1").gone)
+  }
+
+  @Test fun soldThingsAndMaintenanceCanBeSuggested() {
+    fun ask(fields: String) = tool("suggest_changes", """{"changes": [{"id": "$dir/Lampe/Lampe.md", "fields": $fields}]}""").status
+    assertEquals(200, ask("""{"gone": "Solgt", "gone_date": "2026-12-01", "got_back": 100}"""))
+    assertEquals(400, ask("""{"gone_to": "Kari"}""")); assertEquals(400, ask("""{"gone": "Borte vekk"}"""))
+    assertEquals(200, ask("""{"maintenance": ["Støvsuge, hver uke, sist 2026-12-01"]}""")); assertEquals(400, ask("""{"maintenance": ["Støvsuge av og til"]}"""))
+  }
 }

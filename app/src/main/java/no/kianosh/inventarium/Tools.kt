@@ -153,6 +153,22 @@ object BookLookup {
   }
 }
 
+/** One line of maintenance, "Avkalke, hver 3. måned, sist 2026-10-01", read as in js/plan.js. */
+class Care(val what: String, private val every: Long, private val unit: String, private val last: LocalDate?) {
+  /** When it is due next, or null when it was never done. */
+  fun next(): LocalDate? = when (unit) { "dag" -> last?.plusDays(every); "uke" -> last?.plusWeeks(every); "måned" -> last?.plusMonths(every); else -> last?.plusYears(every) }
+
+  companion object {
+    private val LINE = Regex("^(.+?),?\\s+hver(?:t)?\\s+(?:(\\d{1,3})\\.?\\s+)?(dag|uke|måned|år)\\s*(?:,?\\s*sist\\s+(\\d{4}-\\d{2}-\\d{2}))?$", RegexOption.IGNORE_CASE)
+    fun parse(line: String): Care? {
+      val g = LINE.find(line.trim())?.groupValues ?: return null
+      val every = if (g[2].isEmpty()) 1L else g[2].toLong()
+      if (every < 1) return null
+      return Care(g[1].trim(), every, g[3].lowercase(), if (g[4].isEmpty()) null else runCatching { LocalDate.parse(g[4]) }.getOrNull() ?: return null)
+    }
+  }
+}
+
 /**
  * Daily look through the vault for warranties ("Garanti til") that run out soon, with a notification for each:
  * once when it comes within the warning period from the settings (60 days by default), and again a week before.
@@ -168,61 +184,51 @@ object Warranty {
 
   data class Soon(val path: String, val name: String, val date: LocalDate, val days: Long)
 
+  /** The things in the vault that are still owned; books are left out. Everything below looks through this list. */
+  fun things(v: Vault): List<Notes.Note> = v.list(setOf(".trash", ".git", ".obsidian")).mapNotNull { e ->
+    if (!e.path.endsWith(".md", true) || e.size > 512 * 1024) null
+    else runCatching { v.readBytes(e.path)?.toString(Charsets.UTF_8)?.let { Notes.parse(e.path, it) } }.getOrNull()?.takeIf { !it.book && !it.gone }
+  }
+  private fun day(n: Notes.Note, key: String) = Notes.date(n.props[key])?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+
   /** The items whose warranty runs out within [warnDays] days. */
-  fun soon(v: Vault, warnDays: Int, today: LocalDate = LocalDate.now()): List<Soon> {
-    val out = ArrayList<Soon>()
-    for (e in v.list(setOf(".trash", ".git", ".obsidian"))) {
-      if (!e.path.endsWith(".md", true) || e.size > 512 * 1024) continue
-      val text = runCatching { v.readBytes(e.path)?.toString(Charsets.UTF_8) }.getOrNull() ?: continue
-      if (!text.startsWith("---")) continue
-      val fm = text.removePrefix("---").substringBefore("\n---")
-      if (!Regex("(?im)^\\s*(tags:.*inventarium|-\\s*#?inventarium\\s*$)").containsMatchIn(fm)) continue
-      val m = Regex("(?m)^Garanti til:\\s*[\"']?(\\d{4}-\\d{2}-\\d{2})").find(fm) ?: continue
-      val date = runCatching { LocalDate.parse(m.groupValues[1]) }.getOrNull() ?: continue
-      val days = ChronoUnit.DAYS.between(today, date)
-      if (days in 0..warnDays.toLong()) out.add(Soon(e.path, e.path.substringAfterLast('/').removeSuffix(".md"), date, days))
-    }
-    return out
+  fun soon(things: List<Notes.Note>, warnDays: Int, today: LocalDate = LocalDate.now()): List<Soon> = things.mapNotNull { n ->
+    val date = day(n, "Garanti til") ?: return@mapNotNull null
+    val days = ChronoUnit.DAYS.between(today, date)
+    if (days in 0..warnDays.toLong()) Soon(n.path, n.name, date, days) else null
   }
 
   data class Loan(val path: String, val name: String, val who: String, val due: LocalDate)
 
   /** Things lent out ("Utlånt til") whose "Tilbake innen" is today or has passed. */
-  fun loansDue(v: Vault, today: LocalDate = LocalDate.now()): List<Loan> {
-    val out = ArrayList<Loan>()
-    for (e in v.list(setOf(".trash", ".git", ".obsidian"))) {
-      if (!e.path.endsWith(".md", true) || e.size > 512 * 1024) continue
-      val text = runCatching { v.readBytes(e.path)?.toString(Charsets.UTF_8) }.getOrNull() ?: continue
-      if (!text.startsWith("---")) continue
-      val fm = text.removePrefix("---").substringBefore("\n---")
-      val who = Regex("(?m)^Utlånt til:\\s*(.+)$").find(fm)?.groupValues?.get(1)?.trim()?.trim('"', '\'')?.takeIf { it.isNotEmpty() } ?: continue
-      val m = Regex("(?m)^Tilbake innen:\\s*[\"']?(\\d{4}-\\d{2}-\\d{2})").find(fm) ?: continue
-      val due = runCatching { LocalDate.parse(m.groupValues[1]) }.getOrNull() ?: continue
-      if (!due.isAfter(today)) out.add(Loan(e.path, e.path.substringAfterLast('/').removeSuffix(".md"), who, due))
-    }
-    return out
+  fun loansDue(things: List<Notes.Note>, today: LocalDate = LocalDate.now()): List<Loan> = things.mapNotNull { n ->
+    val who = Notes.text(n.props["Utlånt til"]).ifEmpty { return@mapNotNull null }
+    val due = day(n, "Tilbake innen") ?: return@mapNotNull null
+    if (due.isAfter(today)) null else Loan(n.path, n.name, who, due)
   }
+
+  /** Maintenance ("Vedlikehold") due within [days] days, or overdue. */
+  data class Job(val path: String, val name: String, val what: String, val date: LocalDate)
+
+  fun careDue(things: List<Notes.Note>, days: Long = 0, today: LocalDate = LocalDate.now()): List<Job> = things.flatMap { n ->
+    Notes.list(n.props["Vedlikehold"]).mapNotNull { line ->
+      val c = Care.parse(line) ?: return@mapNotNull null
+      val next = c.next() ?: return@mapNotNull null
+      if (ChronoUnit.DAYS.between(today, next) > days) null else Job(n.path, n.name, c.what, next)
+    }
+  }
+
+  fun notifyCare(c: Context, j: Job) = post(c, j.path, ("care" + j.path + j.what).hashCode(), j.name, "På tide med vedlikehold: ${j.what}.")
 
   /** Something to use soon: best before within the days given, or a bottle in or past its last year ([date] is then its last day). */
   data class Use(val path: String, val name: String, val date: LocalDate, val wine: Boolean)
 
-  private fun value(fm: String, key: String) = Regex("(?m)^$key:[ \\t]*[\"']?([^\"'\\n]+)").find(fm)?.groupValues?.get(1)?.trim()
-
-  fun useSoon(v: Vault, days: Int, today: LocalDate = LocalDate.now()): List<Use> {
-    val out = ArrayList<Use>()
-    for (e in v.list(setOf(".trash", ".git", ".obsidian"))) {
-      if (!e.path.endsWith(".md", true) || e.size > 512 * 1024) continue
-      val text = runCatching { v.readBytes(e.path)?.toString(Charsets.UTF_8) }.getOrNull() ?: continue
-      if (!text.startsWith("---")) continue
-      val fm = text.removePrefix("---").substringBefore("\n---")
-      if (!Regex("(?im)^\\s*(tags:.*inventarium|-\\s*#?inventarium\\s*$)").containsMatchIn(fm) || value(fm, "Brukt opp") != null) continue
-      val name = e.path.substringAfterLast('/').removeSuffix(".md")
-      val best = value(fm, "Best før")?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }
-      val last = value(fm, "Drikkes til")?.toIntOrNull()
-      if (best != null && ChronoUnit.DAYS.between(today, best) <= days) out.add(Use(e.path, name, best, false))
-      else if (last != null && last in 1000..today.year) out.add(Use(e.path, name, LocalDate.of(last, 12, 31), true))
-    }
-    return out
+  fun useSoon(things: List<Notes.Note>, days: Int, today: LocalDate = LocalDate.now()): List<Use> = things.mapNotNull { n ->
+    val best = day(n, "Best før")
+    val last = Notes.number(n.props["Drikkes til"])?.toInt()
+    if (best != null && ChronoUnit.DAYS.between(today, best) <= days) Use(n.path, n.name, best, false)
+    else if (last != null && last in 1000..today.year) Use(n.path, n.name, LocalDate.of(last, 12, 31), true)
+    else null
   }
 
   fun bestDays(v: Vault): Int = runCatching {
@@ -266,7 +272,7 @@ object Warranty {
     val nm = c.getSystemService(NotificationManager::class.java)
     if (nm.getNotificationChannel(CHANNEL) == null) {
       nm.createNotificationChannel(NotificationChannel(CHANNEL, "Garantier", NotificationManager.IMPORTANCE_DEFAULT).apply {
-        description = "Varsel når garantien på en eiendel snart går ut, noe du har lånt ut skal tilbake, eller mat og vin bør brukes"
+        description = "Varsel når garantien på en eiendel snart går ut, noe du har lånt ut skal tilbake, mat og vin bør brukes, eller noe trenger vedlikehold"
       })
     }
     val route = "#/i/" + path.split('/').joinToString("/") { Uri.encode(it) }
@@ -284,16 +290,23 @@ object Warranty {
     val done = prefs.getStringSet("warranty_notified", emptySet()).orEmpty().toMutableSet()
     // Lent things that should be back: once, on the due date (or the first day after it the check runs).
     val loans = prefs.getStringSet("loan_notified", emptySet()).orEmpty().toMutableSet()
-    val due = loansDue(v)
+    val things = things(v)
+    val due = loansDue(things)
     for (l in due) { val key = "${l.path}|${l.due}"; if (key !in loans) { notifyLoan(c, l); loans.add(key) } }
     prefs.edit().putStringSet("loan_notified", loans.filter { k -> due.any { "${it.path}|${it.due}" == k } }.toSet()).apply()
     val said = prefs.getStringSet("use_notified", emptySet()).orEmpty()
-    val stages = useSoon(v, bestDays(v)).associateBy { useStage(it) }
+    val stages = useSoon(things, bestDays(v)).associateBy { useStage(it) }
     for ((key, u) in stages) if (key !in said) notifyUse(c, u)
     prefs.edit().putStringSet("use_notified", stages.keys.toSet()).apply()
+    // Maintenance: once when it is due; doing it moves the date, so the next time is a new one.
+    val jobs = careDue(things).associateBy { "${it.path}|${it.what}|${it.date}" }
+    val told = prefs.getStringSet("care_notified", emptySet()).orEmpty()
+    for ((key, j) in jobs) if (key !in told) notifyCare(c, j)
+    prefs.edit().putStringSet("care_notified", jobs.keys.toSet()).apply()
+    Widget.refresh(c, Widget.lines(things, bestDays(v), warnDays(v)))
     val warn = warnDays(v)
     if (warn <= 0) return
-    val now = soon(v, warn)
+    val now = soon(things, warn)
     for (s in now) {
       val stage = if (s.days <= 7) "week" else "early"
       val key = "${s.path}|${s.date}|$stage"

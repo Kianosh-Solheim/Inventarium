@@ -80,7 +80,7 @@
 
   // ------------------------------------------------------------------ links
 
-  const FILE_KEYS = [K.photo, K.images, K.receipt, K.originals, K.models, ...Object.values(M.SIDES)];
+  const FILE_KEYS = [K.photo, K.images, K.receipt, K.originals, K.docs, K.models, ...Object.values(M.SIDES)];
   const IMAGE_KEYS = [K.photo, K.images];
 
   /**
@@ -144,7 +144,7 @@
   const tidy = s => String(s || '').replace(/\r\n/g, '\n').replace(/[ \t]+$/gm, '').trim();
   const imagesOf = p => M.asList(p[K.images]).length ? M.asList(p[K.images]) : M.asList(p[K.photo]);
   /** Properties that hold several of a kind: a merge keeps those of both. */
-  const LISTS = [K.receipt, K.originals, K.models];
+  const LISTS = [K.receipt, K.originals, K.docs, K.care, K.models];
   const historyKey = e => [e.from, e.to, tidy(e.text)].join('|');
 
   /**
@@ -212,7 +212,7 @@
 
   // ------------------------------------------------------------------ comparing with the vault
 
-  const ITEM_KEYS = [K.value, K.receipt, K.warranty, K.barcode, K.serial, K.imei, K.date, K.newPrice, K.seller, K.category, K.how, ...M.USE_KEYS.map(k => K[k])];
+  const ITEM_KEYS = [K.value, K.receipt, K.warranty, K.barcode, K.serial, K.imei, K.date, K.newPrice, K.seller, K.category, K.how, ...M.USE_KEYS.map(k => K[k]), ...M.KEEP_KEYS.map(k => K[k]), K.care, K.docs];
   function guessKind(props) {
     const has = k => canon(props[k]).length > 0;
     if (has(K.isbn) || (has(K.author) && (has(K.year) || K.read in props))) return 'book';

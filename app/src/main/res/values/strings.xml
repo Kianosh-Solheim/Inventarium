@@ -5,4 +5,8 @@
   <string name="shortcut_receipt_long">Les en kvittering</string>
   <string name="shortcut_scan">Skann</string>
   <string name="shortcut_scan_long">Skann strekkode eller etikett</string>
+  <string name="widget_new">Ny</string>
+  <string name="widget_list">Handleliste</string>
+  <string name="widget_nothing">Ingenting som haster</string>
+  <string name="widget_about">Skann, legg til, og se hva som snart går ut eller er tomt</string>
 </resources>

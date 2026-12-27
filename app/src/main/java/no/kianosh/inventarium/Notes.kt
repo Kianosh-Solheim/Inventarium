@@ -14,6 +14,8 @@ object Notes {
 
   class Note(val path: String, val props: Map<String, Any?>, val body: String, val book: Boolean, val links: List<String>) {
     val name get() = stem(path)
+    /** Used up, sold, given away or lost (isGone in js/model.js): still in the vault, but no longer owned. */
+    val gone get() = date(props["Brukt opp"]) != null || text(props["Avhendet"]).isNotEmpty() || date(props["Avhendet dato"]) != null
   }
 
   /** The note at [path], or null when it is neither an item (tag Inventarium) nor a book (tag Bok). */

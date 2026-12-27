@@ -15,7 +15,9 @@
     models: '3D-modell', wrapKind: '3D innpakningstype', bow: '3D sløyfe', cardFace: '3D kort overflate', paper: '3D papir', bowKind: '3D sløyfetype',
     serial: 'Serienummer', imei: 'IMEI', lentTo: 'Utlånt til', lentDate: 'Utlånt dato', lentDue: 'Tilbake innen',
     count: 'Antall', bestBefore: 'Best før', usedUp: 'Brukt opp',
-    vintage: 'Årgang', wineType: 'Vintype', drinkFrom: 'Drikkes fra', drinkTo: 'Drikkes til', food: 'Passer til', serve: 'Servering', wineSource: 'Vininfo fra',
+    vintage: 'Årgang', wineType: 'Vintype', drinkFrom: 'Drikkes fra', drinkTo: 'Drikkes til', food: 'Passer til', serve: 'Servering', wineSource: 'Vininfo fra', minCount: 'Minst',
+    goneHow: 'Avhendet', goneDate: 'Avhendet dato', goneTo: 'Avhendet til', goneSum: 'Fikk igjen (kr)',
+    care: 'Vedlikehold', docs: 'Dokumenter', insured: 'Egen forsikring',
   };
   /**
    * How a thing came to be owned: bought new (no mark), bought used, or a gift. For a used thing, Verdi (kr) is what
@@ -412,7 +414,7 @@
       category: props[K.category] ? String(asList(props[K.category])[0]).trim() : '',
       warranty: isoDate(props[K.warranty]),
       barcode: props[K.barcode] === null || props[K.barcode] === undefined ? '' : String(props[K.barcode]).trim(),
-      ...idsOf(props), ...loanOf(props), ...useOf(props),
+      ...idsOf(props), ...loanOf(props), ...useOf(props), ...keepOf(props), docs: fileLinks(props[K.docs], path, idx),
       images, receipts, ...acquisition(props, path, idx), three: threeOf(props, path, idx),
     };
   }
@@ -431,13 +433,33 @@
   function useOf(props) {
     const y = k => { const n = num(props[k]); return n !== null && n >= 1000 && n <= 9999 ? Math.trunc(n) : null; };
     return {
-      count: num(props[K.count]), bestBefore: isoDate(props[K.bestBefore]), usedUp: isoDate(props[K.usedUp]),
+      count: num(props[K.count]), minCount: num(props[K.minCount]), bestBefore: isoDate(props[K.bestBefore]), usedUp: isoDate(props[K.usedUp]),
       vintage: y(K.vintage), wineType: plainText(props[K.wineType]), drinkFrom: y(K.drinkFrom), drinkTo: y(K.drinkTo),
       food: asList(props[K.food]).map(String).join(', ').trim(), serve: plainText(props[K.serve]), wineSource: plainText(props[K.wineSource]),
     };
   }
+  /**
+   * Things that left in another way: sold, given away, lost, stolen or thrown out, when, to whom and what came back for
+   * it (the price, or the insurance). And what is said about the thing besides: maintenance and an insurance of its own.
+   */
+  const GONE = ['Solgt', 'Gitt bort', 'Mistet', 'Stjålet', 'Kastet'];
+  function keepOf(props) {
+    const how = plainText(props[K.goneHow]), date = isoDate(props[K.goneDate]);
+    return {
+      goneHow: GONE.find(g => g.toLowerCase() === how.toLowerCase()) || how || (date ? 'Avhendet' : ''), goneDate: date, goneTo: plainText(props[K.goneTo]), goneSum: num(props[K.goneSum]),
+      care: asList(props[K.care]).map(x => String(x).trim()).filter(Boolean),
+      insured: truthy(props[K.insured]) ? 'Ja' : /^(false|nei|no|0)$/i.test(plainText(props[K.insured])) ? '' : plainText(props[K.insured]),
+    };
+  }
+  /** No longer owned, whichever way it went. */
+  const isGone = i => !!(i.usedUp || i.goneHow);
+  /** "Solgt 3. januar 2027 til Ola for 500 kr". */
+  function goneText(i) {
+    return i.goneHow + (i.goneDate ? ' ' + dateLong(i.goneDate) : '') + (i.goneTo ? ' til ' + i.goneTo : '')
+      + ((i.goneSum ?? null) !== null ? (i.goneHow === 'Solgt' ? ' for ' : ', fikk igjen ') + kr(i.goneSum) : '');
+  }
   /** Something that is used up: by its category, or because the note says how many, best before or used up. */
-  const isConsumable = i => USED_UP.test(i.category || '') || (i.count ?? null) !== null || !!i.bestBefore || !!i.usedUp || isWine(i);
+  const isConsumable = i => USED_UP.test(i.category || '') || (i.count ?? null) !== null || (i.minCount ?? null) !== null || !!i.bestBefore || !!i.usedUp || isWine(i);
   const isWine = i => WINE.test(i.category || '') || !!(i.vintage || i.wineType || i.drinkFrom || i.drinkTo);
   /** "A, B" or "A\nB" typed in a field → the list of codes, without doubles. */
   function splitCodes(text) {
@@ -478,7 +500,7 @@
       date: isoDate(props[K.date]),
       places: asList(props[K.place]).map(String).filter(Boolean),
       category: props[K.category] ? String(asList(props[K.category])[0]).trim() : 'Bøker',
-      warranty: null, barcode: '', serials: [], imeis: [], lentTo: '', lentDate: null, lentDue: null, ...useOf({}),
+      warranty: null, barcode: '', serials: [], imeis: [], lentTo: '', lentDate: null, lentDue: null, ...useOf({}), ...keepOf({}), docs: [],
       images, receipts, ...acquisition(props, path, idx), three: threeOf(props, path, idx),
     };
   }
@@ -666,7 +688,7 @@
   /** The folder the attachments are in (photos and receipts), where new ones go. */
   function filesFolder(items, itemsDir) {
     const dirs = [];
-    for (const i of items) for (const f of [...i.images, ...i.receipts, ...(i.originals || [])]) if (f.path) dirs.push(dirname(f.path));
+    for (const i of items) for (const f of [...i.images, ...i.receipts, ...(i.originals || []), ...(i.docs || [])]) if (f.path) dirs.push(dirname(f.path));
     // a thing's own folder is not where shared files go
     const own = new Set(items.map(i => ownFolder(i.path)).filter(Boolean));
     const common = mostCommon(dirs.filter(d => d !== itemsDir && !own.has(d)));
@@ -764,11 +786,12 @@
 
   function matches(i, q) {
     if (!q) return true;
-    const hay = (i.name + ' ' + i.places.join(' ') + (i.carry ? ' følger med meg ' + (i.home || '') : '') + ' ' + (i.category || '') + ' ' + (i.barcode || '') + ' ' + (i.serials || []).join(' ') + ' ' + (i.imeis || []).join(' ') + (i.lentTo ? ' utlånt ' + i.lentTo : '') + ' ' + [i.vintage, i.wineType, i.food, i.usedUp ? 'brukt opp' : ''].filter(Boolean).join(' ') + ' ' + acqText(i) + ' ' + i.body).toLowerCase();
+    const hay = (i.name + ' ' + i.places.join(' ') + (i.carry ? ' følger med meg ' + (i.home || '') : '') + ' ' + (i.category || '') + ' ' + (i.barcode || '') + ' ' + (i.serials || []).join(' ') + ' ' + (i.imeis || []).join(' ') + (i.lentTo ? ' utlånt ' + i.lentTo : '') + ' ' + [i.vintage, i.wineType, i.food, i.usedUp ? 'brukt opp' : '', i.goneHow, i.goneTo, ...(i.care || []), i.insured].filter(Boolean).join(' ') + ' ' + acqText(i) + ' ' + i.body).toLowerCase();
     return q.toLowerCase().split(/\s+/).filter(Boolean).every(w => hay.includes(w));
   }
 
-  const USE_KEYS = ['count', 'bestBefore', 'usedUp', 'vintage', 'wineType', 'drinkFrom', 'drinkTo', 'food', 'serve', 'wineSource'];
+  const USE_KEYS = ['count', 'bestBefore', 'usedUp', 'vintage', 'wineType', 'drinkFrom', 'drinkTo', 'food', 'serve', 'wineSource', 'minCount'];
+  const KEEP_KEYS = ['goneHow', 'goneDate', 'goneTo', 'goneSum', 'insured'];
 
   /** Writes an item's properties back to its note text. [form] holds the edited values. */
   function noteText(it, form) {
@@ -789,13 +812,15 @@
     if ('serials' in form) list(K.serial, form.serials);
     if ('imeis' in form) list(K.imei, form.imeis);
     if ('lentTo' in form) writeLoan(ch, form);
-    for (const k of USE_KEYS) if (k in form) ch[K[k]] = form[k] !== null && form[k] !== undefined && form[k] !== '' ? form[k] : (K[k] in had ? null : undefined);
+    for (const k of [...USE_KEYS, ...KEEP_KEYS]) if (k in form) ch[K[k]] = form[k] !== null && form[k] !== undefined && form[k] !== '' ? form[k] : (K[k] in had ? null : undefined);
     if ('carry' in form) {
       // only things that follow you around have a fixed place; it is also one of their places, so filters find it
       ch[K.carry] = form.carry ? true : undefined;
       ch[K.home] = form.carry && form.home ? form.home : undefined;
       if (form.carry && form.home && !form.places.includes(form.home)) ch[K.place] = [form.home, ...form.places];
     }
+    if ('care' in form) ch[K.care] = form.care.length ? form.care : undefined;
+    if ('docs' in form) ch[K.docs] = !form.docs.length ? undefined : form.docs.length === 1 ? wikilink(form.docs[0]) : form.docs.map(wikilink);
     if ('collection' in form) opt(K.collection, form.collection ? wikilink(form.collection) : '');
     if ('paid' in form) ch[K.paid] = form.paid !== null && form.paid !== undefined ? form.paid : (K.paid in had ? null : undefined);
     if ('origPrice' in form) opt(K.origPrice, form.origPrice);
@@ -946,7 +971,7 @@
     CATEGORIES, DEFAULT_RATES, FALLBACK_RATE, rateOf, valueAt, totalToday, warrantyDays, warrantySoon, addYears,
     byCategory, byPlace, timeline, qrText, qrPath, toDate,
     splitCodes, isImei, loanDays, LONG_CATS, complaintYears, autoWarranty,
-    isConsumable, isWine, bestDays, drinkState, useSoon, useOne, USE_KEYS,
+    isConsumable, isWine, bestDays, drinkState, useSoon, useOne, USE_KEYS, KEEP_KEYS, GONE, isGone, goneText,
     K, TAG, basename, dirname, stem, ext, isImage, isPdf, join, linkTarget, wikilink, fileIndex, item,
     itemsFolder, filesFolder, kr, dateLong, dateShort, stamp, safeName, freePath, SORTS, SORT_NAMES,
     total, places, matches, noteText, num, isoDate, asList, placeText,

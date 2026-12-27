@@ -45,6 +45,7 @@ class Assistant(
       "Mat og drikke", "Vin og brennevin", "Forbruksvarer", "Annet")
     /** Categories for things that are used up (USED_UP in js/model.js). */
     private val USED_UP = Regex("(?i)mat( og drikke)?|drikke|drikkevarer|dagligvarer|matvarer|vin( og brennevin)?|rødvin|hvitvin|musserende( vin)?|champagne|øl|brennevin|forbruksvarer?|forbruk|batterier?|hygiene|rengjøring")
+    private val GONE = listOf("Solgt", "Gitt bort", "Mistet", "Stjålet", "Kastet")
     private val HOW = listOf("new", "used", "gift")
     /** Is this address one of the assistant's? */
     fun owns(path: String) = path == "/mcp" || path == "/ai" || path.startsWith("/ai/")
@@ -71,6 +72,13 @@ class Assistant(
     Field("count", T.NUMBER, "Antall", "item", "How many are left of something that is used up (food, wine, batteries). \"value\" is for all of them together"),
     Field("best_before", T.DATE, "Best før", "item", "Best before date of food and the like"),
     Field("used_up", T.DATE, "Brukt opp", "item", "The day the last one was eaten, drunk or used; it then no longer counts as owned. null when some is left"),
+    Field("min_count", T.NUMBER, "Minst", "item", "Say so when this many or fewer are left"),
+    Field("gone", T.LINE, "Avhendet", "item", "How it left, when it is no longer owned: one of Solgt, Gitt bort, Mistet, Stjålet, Kastet. null when it is owned"),
+    Field("gone_date", T.DATE, "Avhendet dato", "item", "When it left"),
+    Field("gone_to", T.LINE, "Avhendet til", "item", "Who bought it or got it"),
+    Field("got_back", T.NUMBER, "Fikk igjen (kr)", "item", "What came back for it in kroner: the price, or the insurance"),
+    Field("maintenance", T.LIST, "Vedlikehold", "item", "What has to be done regularly, each written exactly like \"Avkalke, hver 3. måned, sist 2026-10-01\" (units: dag, uke, måned, år; sist is the last time it was done). Give the whole list"),
+    Field("own_insurance", T.LINE, "Egen forsikring", "item", "Insurance for this thing alone: company and policy"),
     Field("vintage", T.YEAR, "Årgang", "item", "Vintage of a wine"),
     Field("wine_type", T.LINE, "Vintype", "item", "What kind of wine or drink it is, in Norwegian: colour, grape, area (Rødvin, Margaux, Bordeaux)"),
     Field("drink_from", T.YEAR, "Drikkes fra", "item", "First year a wine is at its best"),
@@ -166,8 +174,8 @@ class Assistant(
 
   /** Food, drink and the like: nobody keeps the receipt. */
   private fun usedUpKind(n: Notes.Note) = USED_UP.matches(Notes.text(n.props["Kategori"])) || listOf("Antall", "Best før", "Brukt opp", "Årgang", "Vintype", "Drikkes fra", "Drikkes til").any { Notes.text(n.props[it]).isNotEmpty() }
-  /** Eaten, drunk or worn out: still in the vault, but no longer owned. */
-  private fun gone(n: Notes.Note) = Notes.date(n.props["Brukt opp"]) != null
+  /** Used up, sold or lost: still in the vault, but no longer owned. */
+  private fun gone(n: Notes.Note) = n.gone
 
   private val missing: Map<String, (Inventory, Notes.Note) -> Boolean> = linkedMapOf(
     "photo" to { inv, n -> inv.photos(n).isEmpty() && inv.parent[n.path]?.let { inv.photos(it).isEmpty() } != false },
@@ -277,12 +285,12 @@ class Assistant(
       .put("standard_categories", arr(CATEGORIES))
       .put("missing", JSONObject().also { o -> missing.forEach { (k, test) -> o.put(k, notes.count { test(inv, it) }) } })
       .put("warranties_ending_within_60_days", items.count { (daysLeft(it) ?: -1) in 0..60 })
-      .put("used_up", used.size)
+      .put("used_up_sold_or_lost", used.size)
       .put("lent_out", items.count { Notes.text(it.props["Utlånt til"]).isNotEmpty() })
       .put("suggestions_waiting", suggestions.pending().size)
   }
 
-  private val brief = setOf("value", "acquired", "places", "category", "warranty_until", "count", "best_before", "used_up", "vintage", "drink_from", "drink_to", "lent_to", "lent_due", "authors", "year", "isbn", "read", "collection")
+  private val brief = setOf("value", "acquired", "places", "category", "warranty_until", "count", "min_count", "best_before", "used_up", "gone", "gone_date", "maintenance", "vintage", "drink_from", "drink_to", "lent_to", "lent_due", "authors", "year", "isbn", "read", "collection")
   private fun head(n: Notes.Note) = JSONObject().put("id", n.path).put("kind", if (n.book) "book" else "item").put("name", n.name)
   private fun merge(a: JSONObject, b: JSONObject) = a.also { b.keys().forEach { k -> a.put(k, b.get(k)) } }
 
@@ -387,6 +395,8 @@ class Assistant(
     if (sets("gift_from") && how != "gift") throw BadRequest("\"gift_from\" is only for a gift: set \"how\" to gift as well.")
     if (sets("new_price") && how == "new") throw BadRequest("\"new_price\" is only for something used or a gift. Use \"value\" for what a new thing cost.")
     if ((sets("lent_date") || sets("lent_due")) && after("lent_to").isEmpty()) throw BadRequest("\"lent_to\" is missing: who has borrowed it?")
+    if ((sets("gone_date") || sets("gone_to") || sets("got_back")) && after("gone").isEmpty()) throw BadRequest("\"gone\" is missing: was it sold, given away or lost?")
+    if (sets("gone") && after("gone") !in GONE) throw BadRequest("\"gone\" must be one of ${GONE.joinToString()}.")
     if (sets("read_date") && after("read") != "true") throw BadRequest("\"read_date\" is only for a book that is read: set \"read\" to true as well.")
     if (book && (sets("value") || sets("acquired")) && after("collection").isNotEmpty()) throw BadRequest("A book in a collection has no value or date of its own; they are on the collection.")
   }
@@ -418,7 +428,8 @@ class Assistant(
       T.LIST -> {
         val l = (if (v is JSONArray) (0 until v.length()).map { v.get(it) } else listOf(v)).map { if (it is JSONArray || it is JSONObject || it == JSONObject.NULL) bad("a list of texts"); line(it.toString(), 150) }.filter { it.isNotEmpty() }.distinct()
         if (l.size > 50) bad("at most 50 entries")
-        if (f.key != "places" && l.any { ',' in it }) bad("a list with one entry for each, without commas in them" + if (f.key == "authors") " (Michael Ende, not Ende, Michael)" else "")
+        if (f.key == "maintenance") l.firstOrNull { Care.parse(it) == null }?.let { bad("a list of lines like \"Avkalke, hver 3. måned, sist 2026-10-01\", not \"$it\"") }
+        if (f.key != "places" && f.key != "maintenance" && l.any { ',' in it }) bad("a list with one entry for each, without commas in them" + if (f.key == "authors") " (Michael Ende, not Ende, Michael)" else "")
         if (l.isEmpty()) JSONObject.NULL else arr(l)
       }
       T.BOOL -> when (s) { "true" -> true; "false" -> false; else -> bad("true or false") }

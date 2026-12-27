@@ -54,11 +54,12 @@
     for (const it of items) {
       const o = {
         name: it.name, value: it.value, valueText: M.kr(it.value), date: it.date || '', dateText: M.dateLong(it.date),
-        places: it.places, placeText: M.placeText(it), images: [], receipts: [], originals: [], body: ctx.renderBody(it.notes !== undefined ? it.notes : it.body), history: histData(it),
+        places: it.places, placeText: M.placeText(it), images: [], receipts: [], originals: [], docs: [], body: ctx.renderBody(it.notes !== undefined ? it.notes : it.body), history: histData(it),
         how: it.how ? M.HOW_NAMES[it.how] : '', newPriceText: it.newPrice !== null && it.newPrice !== undefined ? M.kr(it.newPrice) : '',
         seller: it.seller || '', giver: it.giver || '', occasion: it.how === 'gave' && it.occasion ? M.occasionText(it.occasion, M.giftYear(it)) : '', lapp: it.lapp || '', used: it.how === 'brukt',
         paidText: it.paid !== null && it.paid !== undefined && it.paid !== it.value ? M.kr(it.paid) : '', origPrice: it.origPrice || '',
         serials: (it.serials || []).join(', '), imeis: (it.imeis || []).join(', '),
+        care: (it.care || []).join('; '), insured: it.insured || '',
         use: M.isConsumable(it) ? [['Antall', it.count === null ? '' : String(it.count).replace('.', ',')], ['Best før', it.bestBefore ? M.dateLong(it.bestBefore) : ''], ['Årgang', it.vintage], ['Vintype', it.wineType],
           ['Drikkes', [it.drinkFrom, it.drinkTo].filter(Boolean).join('–')], ['Passer til', it.food], ['Servering', it.serve]].filter(x => x[1]).map(x => [x[0], String(x[1])]) : [],
       };
@@ -66,7 +67,7 @@
         for (const im of it.images) if (im.path) {
           try { o.images.push(await shrink(await store.readBlob(im.path), 1400)); } catch (_) {}
         }
-        for (const [from, to] of [[it.receipts, o.receipts], [it.originals || [], o.originals]]) for (const r of from) if (r.path) {
+        for (const [from, to] of [[it.receipts, o.receipts], [it.originals || [], o.originals], [it.docs || [], o.docs]]) for (const r of from) if (r.path) {
           try {
             const b = await store.readBlob(r.path);
             to.push({ name: M.basename(r.path), kind: M.isPdf(r.path) ? 'pdf' : 'image', data: M.isPdf(r.path) ? await blobToDataUrl(new Blob([b], { type: 'application/pdf' })) : await shrink(b, 1800) });
@@ -134,7 +135,7 @@
     for (const it of items) {
       await add(it.path);
       if (ctx.includeFiles) {
-        for (const f of [...it.images, ...it.receipts, ...(it.originals || []), ...M.threeFiles(it)]) await add(f.path);
+        for (const f of [...it.images, ...it.receipts, ...(it.originals || []), ...(it.docs || []), ...M.threeFiles(it)]) await add(f.path);
         for (const p of ctx.embedsOf(it)) await add(p);
       }
     }
@@ -438,6 +439,8 @@ function open(i) {
   const rc = files(recs);
   const acq = [];
   for (const [k, v] of i.use || []) acq.push(el('dt', {}, k), el('dd', {}, v));
+  if (i.care) acq.push(el('dt', {}, 'Vedlikehold'), el('dd', {}, i.care));
+  if (i.insured) acq.push(el('dt', {}, 'Egen forsikring'), el('dd', {}, i.insured));
   if (i.serials) acq.push(el('dt', {}, 'Serienummer'), el('dd', {}, i.serials));
   if (i.imeis) acq.push(el('dt', {}, 'IMEI'), el('dd', {}, i.imeis));
   if (i.how) acq.push(el('dt', {}, 'Anskaffet som'), el('dd', {}, i.how));
@@ -458,6 +461,7 @@ function open(i) {
       i.lapp ? el('figure', { class: 'lapp' }, el('blockquote', {}, i.lapp), i.giver ? el('figcaption', {}, 'Fra ' + i.giver) : '') : '',
       recs && recs.length ? el('div', {}, el('div', { class: 'muted', style: 'font-size:13px;margin-bottom:6px' }, recs !== i.receipts ? 'Kvittering, felles for samlingen' : i.used ? 'Kvittering for kjøpet' : 'Kvittering'), rc) : '',
       i.originals && i.originals.length ? el('div', {}, el('div', { class: 'muted', style: 'font-size:13px;margin-bottom:6px' }, 'Original kvittering (fra første eier)'), files(i.originals)) : '',
+      i.docs && i.docs.length ? el('div', {}, el('div', { class: 'muted', style: 'font-size:13px;margin-bottom:6px' }, 'Dokumenter'), files(i.docs)) : '',
       i.parts ? el('div', {}, el('div', { class: 'muted', style: 'font-size:13px;margin-bottom:6px' }, 'Inneholder'), el('div', { class: 'grid parts' }, i.parts.map(n => card(D.items[n], true)))) : '',
       i.col !== undefined ? el('button', { class: 'colbtn', onclick: () => { closeDlg(); location.hash = 'samling-' + i.col; } }, 'Vis bøkene i samlingen (' + COLS[i.col].books.length + ')') : '',
       hist(i.history),
