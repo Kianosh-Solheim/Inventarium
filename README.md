@@ -65,6 +65,22 @@ Nye felt (valgfrie, vises som vanlige egenskaper i Obsidian):
 | `Gave fra` | `Mormor` | Hvem gaven er fra |
 | `Anledning` | `Jul`, `Bursdag`, `Jul 2026` | Hva gaven var til. Året trengs bare når `Anskaffelse` ikke sier det; en julegave med dato i januar regnes til året før |
 | `Lapp` | `"God jul!\nKlem, mormor"` | En liten lapp, vist som en papirlapp på tingen |
+| `Antall` | `6` | Hvor mange som er igjen av noe som brukes opp. `Verdi (kr)` gjelder alle til sammen |
+| `Best før` | `2027-03-01` | Varsel i appen og på telefonen |
+| `Brukt opp` | `2027-02-10` | Tingen regnes ikke med lenger, men notatet blir liggende |
+| `Årgang`, `Vintype` | `2015`, `Rødvin, Rioja` | Vin: grunnlaget for forslagene fra vinguiden |
+| `Drikkes fra`, `Drikkes til` | `2021`, `2030` | Årene vinen er best. Varsel det siste året |
+| `Passer til`, `Servering`, `Vininfo fra` | `Lam, vilt`, `16–18 °C`, `Vinguiden i appen (anslag)` | Mat, temperatur og hvor opplysningene er fra |
+
+## Mat, vin og annet som brukes opp
+
+Kategoriene **Mat og drikke**, **Vin og brennevin** og **Forbruksvarer** taper ikke verdi med årene og får ingen garantidato.
+Andre ting kan også få antall og best før. På siden til tingen er det knapper for **Brukt én** og **Brukt opp**; begge skriver en
+linje i historikken, og verdien synker med antallet. Det som er brukt opp, finnes igjen under **Brukt opp** i oversikten.
+
+For vin foreslår appen hva den passer til, serveringstemperatur og når den bør drikkes, ut fra type, område, drue og årgang.
+Vinguiden ligger i `js/wine.js` og trenger ikke nett. Årene er vanlige anslag for vintypen, ikke for den enkelte flasken, og det
+som står i notatet går alltid foran. Knappene til Vinmonopolet, Vivino og Wine-Searcher åpner et søk i nettleseren.
 
 ## Gaver
 
@@ -83,7 +99,7 @@ gave for å se hva den er, pakke den opp eller åpne siden dens. Scenen ligger i
 - **Statistikk:** verdi per kategori, plassering og år, og kjøpt verdi og anslått verdi over tid.
 - **Garantier:** varsel i oversikten, og på telefonen et varsel når garantien nærmer seg og igjen en uke før.
 - **Strekkode:** skann med telefonen (Googles skanner, ingen kameratilgang for appen). Med nett slås navnet opp
-  hos UPCitemdb (gratis, 100 oppslag i døgnet) og ellers Open Products Facts. Kan slås av.
+  hos UPCitemdb (gratis, 100 oppslag i døgnet) og ellers Open Products Facts og Open Food Facts. Kan slås av.
 - **QR-etiketter:** *Eksport → QR-etiketter*, ark med 3 × 8 etiketter (70 × 37 mm). Skann en etikett for å åpne eiendelen.
 - **Forsikringsrapport:** *Eksport → Forsikringsrapport*, velg «Lagre som PDF» i utskriftsvinduet.
 
