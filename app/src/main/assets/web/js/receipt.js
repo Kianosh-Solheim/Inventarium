@@ -421,6 +421,9 @@
     ['Bøker', 'bok book novel roman'],
     ['Smykker og klokker', 'klokke watch ring halskjede armbånd øredobber'],
     ['Kunst og samleobjekter', 'byste bust statue skulptur maleri plakat poster figur'],
+    ['Vin og brennevin', 'vin rødvin hvitvin rosévin musserende champagne prosecco whisky cognac akevitt likør øl pilsner'],
+    ['Forbruksvarer', 'batteri vaskemiddel oppvaskmiddel såpe sjampo tannkrem toalettpapir tørkepapir'],
+    ['Mat og drikke', 'kaffebønner sjokolade krydder hermetikk olivenolje honning syltetøy'],
     ['Elektronikk', 'trimmer barbermaskin hårtørker vekt scale bluetooth'],
   ].map(([c, list]) => [c, new RegExp(list.split(' ').map(w => w.length <= 4 ? '(?<!\\p{L})' + esc(w) + '(?:s|er|en|ene|e)?(?!\\p{L})' : esc(w)).join('|'), 'iu')]);
   /** A category from the name, or from what similar things in the vault already have. */

@@ -59,6 +59,8 @@
         seller: it.seller || '', giver: it.giver || '', occasion: it.how === 'gave' && it.occasion ? M.occasionText(it.occasion, M.giftYear(it)) : '', lapp: it.lapp || '', used: it.how === 'brukt',
         paidText: it.paid !== null && it.paid !== undefined && it.paid !== it.value ? M.kr(it.paid) : '', origPrice: it.origPrice || '',
         serials: (it.serials || []).join(', '), imeis: (it.imeis || []).join(', '),
+        use: M.isConsumable(it) ? [['Antall', it.count === null ? '' : String(it.count).replace('.', ',')], ['Best før', it.bestBefore ? M.dateLong(it.bestBefore) : ''], ['Årgang', it.vintage], ['Vintype', it.wineType],
+          ['Drikkes', [it.drinkFrom, it.drinkTo].filter(Boolean).join('–')], ['Passer til', it.food], ['Servering', it.serve]].filter(x => x[1]).map(x => [x[0], String(x[1])]) : [],
       };
       if (ctx.includeFiles) {
         for (const im of it.images) if (im.path) {
@@ -435,6 +437,7 @@ function open(i) {
   };
   const rc = files(recs);
   const acq = [];
+  for (const [k, v] of i.use || []) acq.push(el('dt', {}, k), el('dd', {}, v));
   if (i.serials) acq.push(el('dt', {}, 'Serienummer'), el('dd', {}, i.serials));
   if (i.imeis) acq.push(el('dt', {}, 'IMEI'), el('dd', {}, i.imeis));
   if (i.how) acq.push(el('dt', {}, 'Anskaffet som'), el('dd', {}, i.how));

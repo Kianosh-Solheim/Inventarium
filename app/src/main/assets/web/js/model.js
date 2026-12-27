@@ -14,6 +14,8 @@
     paid: 'Betalt (kr)', origPrice: 'Originalpris',
     models: '3D-modell', wrapKind: '3D innpakningstype', bow: '3D sløyfe', cardFace: '3D kort overflate', paper: '3D papir', bowKind: '3D sløyfetype',
     serial: 'Serienummer', imei: 'IMEI', lentTo: 'Utlånt til', lentDate: 'Utlånt dato', lentDue: 'Tilbake innen',
+    count: 'Antall', bestBefore: 'Best før', usedUp: 'Brukt opp',
+    vintage: 'Årgang', wineType: 'Vintype', drinkFrom: 'Drikkes fra', drinkTo: 'Drikkes til', food: 'Passer til', serve: 'Servering', wineSource: 'Vininfo fra',
   };
   /**
    * How a thing came to be owned: bought new (no mark), bought used, or a gift. For a used thing, Verdi (kr) is what
@@ -303,8 +305,12 @@
   const CATEGORIES = [
     ['Elektronikk', 20], ['Data og tilbehør', 25], ['Mobil og nettbrett', 30], ['Lyd og bilde', 20],
     ['Hvitevarer', 10], ['Kjøkkenutstyr', 10], ['Møbler', 10], ['Belysning', 10], ['Klær og sko', 30],
-    ['Sport og fritid', 15], ['Verktøy', 10], ['Bøker', 5], ['Kunst og samleobjekter', 0], ['Smykker og klokker', 0], ['Annet', 15],
+    ['Sport og fritid', 15], ['Verktøy', 10], ['Bøker', 5], ['Kunst og samleobjekter', 0], ['Smykker og klokker', 0],
+    ['Mat og drikke', 0], ['Vin og brennevin', 0], ['Forbruksvarer', 0], ['Annet', 15],
   ];
+  /** Categories for things that are used up: eaten, drunk or worn out. The short ones are what people write themselves. */
+  const USED_UP = /^(mat( og drikke)?|drikke|drikkevarer|dagligvarer|matvarer|vin( og brennevin)?|rødvin|hvitvin|musserende( vin)?|champagne|øl|brennevin|forbruksvarer?|forbruk|batterier?|hygiene|rengjøring)$/i;
+  const WINE = /^(vin( og brennevin)?|rødvin|hvitvin|musserende( vin)?|champagne|øl|brennevin)$/i;
   const DEFAULT_RATES = Object.fromEntries(CATEGORIES);
   /** An item without a category loses this much a year. */
   const FALLBACK_RATE = 15;
@@ -406,7 +412,7 @@
       category: props[K.category] ? String(asList(props[K.category])[0]).trim() : '',
       warranty: isoDate(props[K.warranty]),
       barcode: props[K.barcode] === null || props[K.barcode] === undefined ? '' : String(props[K.barcode]).trim(),
-      ...idsOf(props), ...loanOf(props),
+      ...idsOf(props), ...loanOf(props), ...useOf(props),
       images, receipts, ...acquisition(props, path, idx), three: threeOf(props, path, idx),
     };
   }
@@ -418,6 +424,21 @@
   function loanOf(props) {
     return { lentTo: plainText(props[K.lentTo]), lentDate: isoDate(props[K.lentDate]), lentDue: isoDate(props[K.lentDue]) };
   }
+  /**
+   * What is used up: how many there are, best before and the day the last one went. For wine and the like also the
+   * vintage, what kind it is, the years to drink it in, what it goes with, how to serve it, and who says so.
+   */
+  function useOf(props) {
+    const y = k => { const n = num(props[k]); return n !== null && n >= 1000 && n <= 9999 ? Math.trunc(n) : null; };
+    return {
+      count: num(props[K.count]), bestBefore: isoDate(props[K.bestBefore]), usedUp: isoDate(props[K.usedUp]),
+      vintage: y(K.vintage), wineType: plainText(props[K.wineType]), drinkFrom: y(K.drinkFrom), drinkTo: y(K.drinkTo),
+      food: asList(props[K.food]).map(String).join(', ').trim(), serve: plainText(props[K.serve]), wineSource: plainText(props[K.wineSource]),
+    };
+  }
+  /** Something that is used up: by its category, or because the note says how many, best before or used up. */
+  const isConsumable = i => USED_UP.test(i.category || '') || (i.count ?? null) !== null || !!i.bestBefore || !!i.usedUp || isWine(i);
+  const isWine = i => WINE.test(i.category || '') || !!(i.vintage || i.wineType || i.drinkFrom || i.drinkTo);
   /** "A, B" or "A\nB" typed in a field → the list of codes, without doubles. */
   function splitCodes(text) {
     return [...new Set(String(text || '').split(/[,;\n]+/).map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean))];
@@ -457,7 +478,7 @@
       date: isoDate(props[K.date]),
       places: asList(props[K.place]).map(String).filter(Boolean),
       category: props[K.category] ? String(asList(props[K.category])[0]).trim() : 'Bøker',
-      warranty: null, barcode: '', serials: [], imeis: [], lentTo: '', lentDate: null, lentDue: null,
+      warranty: null, barcode: '', serials: [], imeis: [], lentTo: '', lentDate: null, lentDue: null, ...useOf({}),
       images, receipts, ...acquisition(props, path, idx), three: threeOf(props, path, idx),
     };
   }
@@ -709,10 +730,13 @@
     'name': (a, b) => a.name.localeCompare(b.name, 'nb'),
     'date-desc': (a, b) => (b.date || '').localeCompare(a.date || '') || a.name.localeCompare(b.name, 'nb'),
     'date-asc': (a, b) => (a.date || '9999').localeCompare(b.date || '9999') || a.name.localeCompare(b.name, 'nb'),
+    'use-by': (a, b) => useBy(a).localeCompare(useBy(b)) || a.name.localeCompare(b.name, 'nb'),
   };
+  /** The day something should be used by, for sorting; last when it has none. */
+  const useBy = i => i.bestBefore || (i.drinkTo ? i.drinkTo + '-12-31' : '9999');
   const SORT_NAMES = {
     'value-desc': 'Verdi, høyest først', 'value-asc': 'Verdi, lavest først', 'name': 'Navn, A–Å',
-    'date-desc': 'Anskaffet, nyeste først', 'date-asc': 'Anskaffet, eldste først',
+    'date-desc': 'Anskaffet, nyeste først', 'date-asc': 'Anskaffet, eldste først', 'use-by': 'Brukes først',
   };
 
   function total(items) { return items.reduce((s, i) => s + (i.value || 0), 0); }
@@ -740,9 +764,11 @@
 
   function matches(i, q) {
     if (!q) return true;
-    const hay = (i.name + ' ' + i.places.join(' ') + (i.carry ? ' følger med meg ' + (i.home || '') : '') + ' ' + (i.category || '') + ' ' + (i.barcode || '') + ' ' + (i.serials || []).join(' ') + ' ' + (i.imeis || []).join(' ') + (i.lentTo ? ' utlånt ' + i.lentTo : '') + ' ' + acqText(i) + ' ' + i.body).toLowerCase();
+    const hay = (i.name + ' ' + i.places.join(' ') + (i.carry ? ' følger med meg ' + (i.home || '') : '') + ' ' + (i.category || '') + ' ' + (i.barcode || '') + ' ' + (i.serials || []).join(' ') + ' ' + (i.imeis || []).join(' ') + (i.lentTo ? ' utlånt ' + i.lentTo : '') + ' ' + [i.vintage, i.wineType, i.food, i.usedUp ? 'brukt opp' : ''].filter(Boolean).join(' ') + ' ' + acqText(i) + ' ' + i.body).toLowerCase();
     return q.toLowerCase().split(/\s+/).filter(Boolean).every(w => hay.includes(w));
   }
+
+  const USE_KEYS = ['count', 'bestBefore', 'usedUp', 'vintage', 'wineType', 'drinkFrom', 'drinkTo', 'food', 'serve', 'wineSource'];
 
   /** Writes an item's properties back to its note text. [form] holds the edited values. */
   function noteText(it, form) {
@@ -763,6 +789,7 @@
     if ('serials' in form) list(K.serial, form.serials);
     if ('imeis' in form) list(K.imei, form.imeis);
     if ('lentTo' in form) writeLoan(ch, form);
+    for (const k of USE_KEYS) if (k in form) ch[K[k]] = form[k] !== null && form[k] !== undefined && form[k] !== '' ? form[k] : (K[k] in had ? null : undefined);
     if ('carry' in form) {
       // only things that follow you around have a fixed place; it is also one of their places, so filters find it
       ch[K.carry] = form.carry ? true : undefined;
@@ -791,7 +818,7 @@
   /** The yearly loss of value (percent) for an item, from the settings' rates or the defaults. */
   function rateOf(i, rates) {
     const r = Object.assign({}, DEFAULT_RATES, rates || {});
-    return i.category && i.category in r ? Number(r[i.category]) : (rates && 'Uten kategori' in rates ? Number(rates['Uten kategori']) : FALLBACK_RATE);
+    return i.category && i.category in r ? Number(r[i.category]) : USED_UP.test(i.category || '') ? 0 : (rates && 'Uten kategori' in rates ? Number(rates['Uten kategori']) : FALLBACK_RATE);
   }
 
   /** What the item is worth on [at] (default today): its price, less [rate]% a year (declining), never below 10 %. */
@@ -818,6 +845,40 @@
     return items.map(i => [i, warrantyDays(i, at)]).filter(([, d]) => d !== null && d >= 0 && d <= days)
       .sort((a, b) => a[1] - b[1]).map(([i, d]) => ({ item: i, days: d }));
   }
+  // ------------------------------------------------------------------ things that are used up
+
+  /** Days until best before (negative when it has passed), or null. */
+  function bestDays(i, at) { const d = toDate(i.bestBefore); return d ? Math.round((d - (at || todayDate())) / DAY) : null; }
+  /** Where a bottle is in its years: 'wait', 'ready', 'last' (this year), 'past', or null when nothing is known. */
+  function drinkState(i, at) {
+    const y = (at || todayDate()).getFullYear();
+    if (!i.drinkFrom && !i.drinkTo) return null;
+    if (i.drinkTo && y > i.drinkTo) return 'past';
+    if (i.drinkFrom && y < i.drinkFrom) return 'wait';
+    return i.drinkTo === y ? 'last' : 'ready';
+  }
+  /** What should be used soon: best before within [days] days or passed, and bottles in or past their last year. First things first. */
+  function useSoon(items, days, at) {
+    const now = at || todayDate(), out = [];
+    for (const i of items) {
+      if (i.usedUp) continue;
+      const d = bestDays(i, now), s = drinkState(i, now);
+      if (d !== null && d <= days) out.push({ item: i, days: d, by: i.bestBefore });
+      else if (s === 'last' || s === 'past') out.push({ item: i, days: null, by: i.drinkTo + '-12-31', state: s });
+    }
+    return out.sort((a, b) => a.by.localeCompare(b.by) || a.item.name.localeCompare(b.item.name, 'nb'));
+  }
+  /**
+   * One is used: the fields to write. The value is for all there are, so it goes down with them. The last one leaves the
+   * price as it was, and marks the thing as used up on [today].
+   */
+  function useOne(i, today) {
+    const n = i.count ?? 1;
+    if (n <= 1) return { usedUp: today };
+    const left = Math.round((n - 1) * 100) / 100;
+    return { count: left, value: i.value === null || i.value === undefined ? null : Math.round(i.value * left / n * 100) / 100 };
+  }
+
   /** "+2 år" from a date: the Norwegian complaint period is 2 years, or 5 for things meant to last. */
   function addYears(iso, n) {
     const d = toDate(iso); if (!d) return null;
@@ -836,7 +897,7 @@
    * bought new or given (a used thing from a private seller has no such right in practice), and only with a date.
    */
   function autoWarranty(i, longCats) {
-    if (i.warranty || !i.date || i.how === 'brukt') return null;
+    if (i.warranty || !i.date || i.how === 'brukt' || isConsumable(i)) return null;
     return addYears(i.date, complaintYears(i, longCats));
   }
 
@@ -885,6 +946,7 @@
     CATEGORIES, DEFAULT_RATES, FALLBACK_RATE, rateOf, valueAt, totalToday, warrantyDays, warrantySoon, addYears,
     byCategory, byPlace, timeline, qrText, qrPath, toDate,
     splitCodes, isImei, loanDays, LONG_CATS, complaintYears, autoWarranty,
+    isConsumable, isWine, bestDays, drinkState, useSoon, useOne, USE_KEYS,
     K, TAG, basename, dirname, stem, ext, isImage, isPdf, join, linkTarget, wikilink, fileIndex, item,
     itemsFolder, filesFolder, kr, dateLong, dateShort, stamp, safeName, freePath, SORTS, SORT_NAMES,
     total, places, matches, noteText, num, isoDate, asList, placeText,

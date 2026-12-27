@@ -41,7 +41,10 @@ class Assistant(
     private const val LIST_MS = 5000L
     /** The categories the form offers (CATEGORIES in js/model.js). */
     private val CATEGORIES = listOf("Elektronikk", "Data og tilbehør", "Mobil og nettbrett", "Lyd og bilde", "Hvitevarer", "Kjøkkenutstyr", "Møbler",
-      "Belysning", "Klær og sko", "Sport og fritid", "Verktøy", "Bøker", "Kunst og samleobjekter", "Smykker og klokker", "Annet")
+      "Belysning", "Klær og sko", "Sport og fritid", "Verktøy", "Bøker", "Kunst og samleobjekter", "Smykker og klokker",
+      "Mat og drikke", "Vin og brennevin", "Forbruksvarer", "Annet")
+    /** Categories for things that are used up (USED_UP in js/model.js). */
+    private val USED_UP = Regex("(?i)mat( og drikke)?|drikke|drikkevarer|dagligvarer|matvarer|vin( og brennevin)?|rødvin|hvitvin|musserende( vin)?|champagne|øl|brennevin|forbruksvarer?|forbruk|batterier?|hygiene|rengjøring")
     private val HOW = listOf("new", "used", "gift")
     /** Is this address one of the assistant's? */
     fun owns(path: String) = path == "/mcp" || path == "/ai" || path.startsWith("/ai/")
@@ -51,7 +54,7 @@ class Assistant(
 
   // ------------------------------------------------------------------ the fields
 
-  private enum class T { LINE, TEXT, NUMBER, DATE, LIST, BOOL, HOW, ITEM }
+  private enum class T { LINE, TEXT, NUMBER, DATE, LIST, BOOL, HOW, ITEM, YEAR }
   /** One field as assistants see it. [prop]: its property in the note. [on]: "item", "book" or both (""). */
   private class Field(val key: String, val type: T, val prop: String, val on: String, val doc: String)
 
@@ -65,6 +68,16 @@ class Assistant(
     Field("barcode", T.LINE, "Strekkode", "item", "EAN or UPC"),
     Field("serial_numbers", T.LIST, "Serienummer", "item", "Serial numbers"),
     Field("imeis", T.LIST, "IMEI", "item", "IMEI numbers, 15 digits each"),
+    Field("count", T.NUMBER, "Antall", "item", "How many are left of something that is used up (food, wine, batteries). \"value\" is for all of them together"),
+    Field("best_before", T.DATE, "Best før", "item", "Best before date of food and the like"),
+    Field("used_up", T.DATE, "Brukt opp", "item", "The day the last one was eaten, drunk or used; it then no longer counts as owned. null when some is left"),
+    Field("vintage", T.YEAR, "Årgang", "item", "Vintage of a wine"),
+    Field("wine_type", T.LINE, "Vintype", "item", "What kind of wine or drink it is, in Norwegian: colour, grape, area (Rødvin, Margaux, Bordeaux)"),
+    Field("drink_from", T.YEAR, "Drikkes fra", "item", "First year a wine is at its best"),
+    Field("drink_to", T.YEAR, "Drikkes til", "item", "Last year a wine should be drunk"),
+    Field("food_pairing", T.LINE, "Passer til", "item", "Food a wine goes with, in Norwegian, with commas between"),
+    Field("serving", T.LINE, "Servering", "item", "How to serve a wine, in Norwegian: temperature, decanting"),
+    Field("wine_source", T.LINE, "Vininfo fra", "item", "Where the years, food and serving come from: a web address or a name. Set it whenever you set them"),
     Field("how", T.HOW, "Anskaffet som", "", "How it was acquired"),
     Field("new_price", T.NUMBER, "Nypris (kr)", "", "What it cost new, for something used or a gift"),
     Field("seller", T.LINE, "Kjøpt fra", "", "Who a used thing was bought from"),
@@ -141,6 +154,7 @@ class Assistant(
         T.LINE, T.TEXT -> Notes.text(raw).takeIf { it.isNotEmpty() }?.let { o.put(f.key, it) }
         T.NUMBER -> Notes.number(raw)?.let { o.put(f.key, it) }
         T.DATE -> Notes.date(raw)?.let { o.put(f.key, it) }
+        T.YEAR -> Notes.number(raw)?.toInt()?.takeIf { it in 1000..9999 }?.let { o.put(f.key, it) }
         T.LIST -> Notes.list(raw).map { Notes.target(it) }.takeIf { it.isNotEmpty() }?.let { o.put(f.key, arr(it)) }
         T.BOOL -> o.put(f.key, Notes.truthy(raw))
         T.HOW -> o.put(f.key, how(n))
@@ -150,9 +164,14 @@ class Assistant(
     return o
   }
 
+  /** Food, drink and the like: nobody keeps the receipt. */
+  private fun usedUpKind(n: Notes.Note) = USED_UP.matches(Notes.text(n.props["Kategori"])) || listOf("Antall", "Best før", "Brukt opp", "Årgang", "Vintype", "Drikkes fra", "Drikkes til").any { Notes.text(n.props[it]).isNotEmpty() }
+  /** Eaten, drunk or worn out: still in the vault, but no longer owned. */
+  private fun gone(n: Notes.Note) = Notes.date(n.props["Brukt opp"]) != null
+
   private val missing: Map<String, (Inventory, Notes.Note) -> Boolean> = linkedMapOf(
     "photo" to { inv, n -> inv.photos(n).isEmpty() && inv.parent[n.path]?.let { inv.photos(it).isEmpty() } != false },
-    "receipt" to { inv, n -> !n.book && how(n) != "gift" && inv.receipts(n).isEmpty() && inv.parent[n.path]?.let { inv.receipts(it).isEmpty() } != false },
+    "receipt" to { inv, n -> !n.book && !usedUpKind(n) && how(n) != "gift" && inv.receipts(n).isEmpty() && inv.parent[n.path]?.let { inv.receipts(it).isEmpty() } != false },
     "value" to { inv, n -> value(n) == null && !(n.book && inv.parent[n.path] != null) },
     "acquired" to { inv, n -> Notes.date(n.props["Anskaffelse"]) == null && !(n.book && inv.parent[n.path] != null) },
     "category" to { _, n -> !n.book && Notes.text(n.props["Kategori"]).isEmpty() },
@@ -180,7 +199,7 @@ class Assistant(
   /** The fields a suggestion can hold. [clear]: null is allowed, and empties the field. */
   private fun fieldSchema(clear: Boolean) = obj((fields + noteField).map { f ->
     val only = when (f.on) { "item" -> " (things only)"; "book" -> " (books only)"; else -> "" }
-    val type: Any = when (f.type) { T.NUMBER -> "number"; T.LIST -> "array"; T.BOOL -> "boolean"; else -> "string" }
+    val type: Any = when (f.type) { T.NUMBER -> "number"; T.YEAR -> "integer"; T.LIST -> "array"; T.BOOL -> "boolean"; else -> "string" }
     val s = JSONObject().put("type", if (clear && f.key != "name" && f.key != "note") arr(listOf(type, "null")) else type)
       .put("description", f.doc + only + if (f.type == T.DATE) ", as YYYY-MM-DD" else "")
     if (f.type == T.LIST) s.put("items", JSONObject().put("type", "string"))
@@ -244,9 +263,10 @@ class Assistant(
 
   private fun overview(): JSONObject {
     val inv = inventory()
-    val (books, items) = inv.notes.partition { it.book }
+    val (used, notes) = inv.notes.partition { gone(it) }
+    val (books, items) = notes.partition { it.book }
     // The same sum as in the app: a collection with a price of its own covers its parts and books.
-    val total = inv.notes.filter { n -> inv.parent[n.path]?.let { value(it) } == null }.sumOf { value(it) ?: 0.0 }
+    val total = notes.filter { n -> inv.parent[n.path]?.let { value(it) } == null }.sumOf { value(it) ?: 0.0 }
     val places = items.flatMap { n -> Notes.list(n.props["Plassering"]).map { it to n } }.groupBy({ it.first }, { it.second })
     val cats = items.groupBy { Notes.text(it.props["Kategori"]) }.filterKeys { it.isNotEmpty() }
     return JSONObject()
@@ -255,13 +275,14 @@ class Assistant(
       .put("places", arr(places.entries.sortedByDescending { it.value.size }.map { JSONObject().put("name", it.key).put("items", it.value.size) }))
       .put("categories_in_use", arr(cats.entries.sortedByDescending { it.value.size }.map { JSONObject().put("name", it.key).put("items", it.value.size) }))
       .put("standard_categories", arr(CATEGORIES))
-      .put("missing", JSONObject().also { o -> missing.forEach { (k, test) -> o.put(k, inv.notes.count { test(inv, it) }) } })
+      .put("missing", JSONObject().also { o -> missing.forEach { (k, test) -> o.put(k, notes.count { test(inv, it) }) } })
       .put("warranties_ending_within_60_days", items.count { (daysLeft(it) ?: -1) in 0..60 })
+      .put("used_up", used.size)
       .put("lent_out", items.count { Notes.text(it.props["Utlånt til"]).isNotEmpty() })
       .put("suggestions_waiting", suggestions.pending().size)
   }
 
-  private val brief = setOf("value", "acquired", "places", "category", "warranty_until", "lent_to", "lent_due", "authors", "year", "isbn", "read", "collection")
+  private val brief = setOf("value", "acquired", "places", "category", "warranty_until", "count", "best_before", "used_up", "vintage", "drink_from", "drink_to", "lent_to", "lent_due", "authors", "year", "isbn", "read", "collection")
   private fun head(n: Notes.Note) = JSONObject().put("id", n.path).put("kind", if (n.book) "book" else "item").put("name", n.name)
   private fun merge(a: JSONObject, b: JSONObject) = a.also { b.keys().forEach { k -> a.put(k, b.get(k)) } }
 
@@ -276,7 +297,7 @@ class Assistant(
         (place.isEmpty() || Notes.list(n.props["Plassering"]).any { it.equals(place, true) }) &&
         (category.isEmpty() || Notes.text(n.props["Kategori"]).equals(category, true)) &&
         (collection.isEmpty() || inv.parent[n.path]?.path == collection) &&
-        (lacks == null || lacks(inv, n)) &&
+        (lacks == null || !gone(n) && lacks(inv, n)) &&
         (within < 0 || (daysLeft(n) ?: -1) in 0..within.toLong()) &&
         (!lent || Notes.text(n.props["Utlånt til"]).isNotEmpty()) &&
         (words.isEmpty() || (n.name + " " + n.props.filterKeys { it != "tags" }.values.joinToString(" ") { Notes.text(it) } + " " + n.body).lowercase().let { hay -> words.all { it in hay } })
@@ -392,6 +413,7 @@ class Assistant(
         if (n.isNaN() || n < 0 || n > 1e10) bad("a number from 0 up")
         Math.round(n * 100) / 100.0
       }
+      T.YEAR -> s.removeSuffix(".0").toIntOrNull()?.takeIf { it in 1000..2999 } ?: bad("a year with four digits")
       T.DATE -> runCatching { LocalDate.parse(s).toString() }.getOrNull() ?: bad("a date written YYYY-MM-DD")
       T.LIST -> {
         val l = (if (v is JSONArray) (0 until v.length()).map { v.get(it) } else listOf(v)).map { if (it is JSONArray || it is JSONObject || it == JSONObject.NULL) bad("a list of texts"); line(it.toString(), 150) }.filter { it.isNotEmpty() }.distinct()

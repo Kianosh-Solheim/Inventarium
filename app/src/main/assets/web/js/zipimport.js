@@ -212,7 +212,7 @@
 
   // ------------------------------------------------------------------ comparing with the vault
 
-  const ITEM_KEYS = [K.value, K.receipt, K.warranty, K.barcode, K.serial, K.imei, K.date, K.newPrice, K.seller, K.category, K.how];
+  const ITEM_KEYS = [K.value, K.receipt, K.warranty, K.barcode, K.serial, K.imei, K.date, K.newPrice, K.seller, K.category, K.how, ...M.USE_KEYS.map(k => K[k])];
   function guessKind(props) {
     const has = k => canon(props[k]).length > 0;
     if (has(K.isbn) || (has(K.author) && (has(K.year) || K.read in props))) return 'book';

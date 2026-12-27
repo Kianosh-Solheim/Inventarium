@@ -65,6 +65,22 @@ Nye felt (valgfrie, vises som vanlige egenskaper i Obsidian):
 | `Gave fra` | `Mormor` | Hvem gaven er fra |
 | `Anledning` | `Jul`, `Bursdag`, `Jul 2026` | Hva gaven var til. Året trengs bare når `Anskaffelse` ikke sier det; en julegave med dato i januar regnes til året før |
 | `Lapp` | `"God jul!\nKlem, mormor"` | En liten lapp, vist som en papirlapp på tingen |
+| `Antall` | `6` | Hvor mange som er igjen av noe som brukes opp. `Verdi (kr)` gjelder alle til sammen |
+| `Best før` | `2027-03-01` | Varsel i appen og på telefonen |
+| `Brukt opp` | `2027-02-10` | Tingen regnes ikke med lenger, men notatet blir liggende |
+| `Årgang`, `Vintype` | `2015`, `Rødvin, Rioja` | Vin: grunnlaget for forslagene fra vinguiden |
+| `Drikkes fra`, `Drikkes til` | `2021`, `2030` | Årene vinen er best. Varsel det siste året |
+| `Passer til`, `Servering`, `Vininfo fra` | `Lam, vilt`, `16–18 °C`, `Vinguiden i appen (anslag)` | Mat, temperatur og hvor opplysningene er fra |
+
+## Mat, vin og annet som brukes opp
+
+Kategoriene **Mat og drikke**, **Vin og brennevin** og **Forbruksvarer** taper ikke verdi med årene og får ingen garantidato.
+Andre ting kan også få antall og best før. På siden til tingen er det knapper for **Brukt én** og **Brukt opp**; begge skriver en
+linje i historikken, og verdien synker med antallet. Det som er brukt opp, finnes igjen under **Brukt opp** i oversikten.
+
+For vin foreslår appen hva den passer til, serveringstemperatur og når den bør drikkes, ut fra type, område, drue og årgang.
+Vinguiden ligger i `js/wine.js` og trenger ikke nett. Årene er vanlige anslag for vintypen, ikke for den enkelte flasken, og det
+som står i notatet går alltid foran. Knappene til Vinmonopolet, Vivino og Wine-Searcher åpner et søk i nettleseren.
 
 ## Gaver
 
@@ -83,7 +99,7 @@ gave for å se hva den er, pakke den opp eller åpne siden dens. Scenen ligger i
 - **Statistikk:** verdi per kategori, plassering og år, og kjøpt verdi og anslått verdi over tid.
 - **Garantier:** varsel i oversikten, og på telefonen et varsel når garantien nærmer seg og igjen en uke før.
 - **Strekkode:** skann med telefonen (Googles skanner, ingen kameratilgang for appen). Med nett slås navnet opp
-  hos UPCitemdb (gratis, 100 oppslag i døgnet) og ellers Open Products Facts. Kan slås av.
+  hos UPCitemdb (gratis, 100 oppslag i døgnet) og ellers Open Products Facts og Open Food Facts. Kan slås av.
 - **QR-etiketter:** *Eksport → QR-etiketter*, ark med 3 × 8 etiketter (70 × 37 mm). Skann en etikett for å åpne eiendelen.
 - **Forsikringsrapport:** *Eksport → Forsikringsrapport*, velg «Lagre som PDF» i utskriftsvinduet.
 
@@ -182,7 +198,7 @@ bygget av `tools/make-ocr.js`). Tolkingen ligger i `js/receipt.js` og er den sam
 | `3D sløyfetype` | `Enkel` når ett bånd går rundt pakken og er knyttet for hånd med én løkke, `Lange krøller` når båndet går begge veier og har lange ender i spiral, med lappen hengende i båndet. Brukes sammen med `3D papir` |
 | `3D kort`, `3D kort innside`, `3D kort bakside` | Kortet som fulgte med. Det kan åpnes. Uten bilde av innsiden står teksten fra `Lapp` der. Med forside og bakside, men ingen innside, er det et kort uten brett som kan snus, og et bilde med gjennomsiktig bakgrunn (PNG, WebP) gir kortet sin egen form |
 | `3D kort overflate` | `Rød glitter` (eller en annen farge fra listen over) dekker forsiden av et kort uten brett med glitter som glimter når kortet snus. Omrisset hentes fra bildet i `3D kort` |
-| `3D-modell` | GLB-, STL- eller OBJ-filer, for eksempel fra en skanneapp (uten Draco-komprimering, høyst 60 MB) |
+| `3D-modell` | GLB-, STL- eller OBJ-filer, for eksempel fra en skanneapp (uten Draco-komprimering, høyst 60 MB). Metall og blankt glass i en GLB speiler et rom med vinduer, så gull og folie glimter når tingen snus |
 
 Bildene kan tas på skrå: dra fire hjørner på plass, så rettes siden opp, og målene regnes ut fra perspektivet
 (`js/straighten.js`). Visningen ligger i `js/view3d.js`. 3D-visningen er ikke med i HTML-eksporten, men filene er med i

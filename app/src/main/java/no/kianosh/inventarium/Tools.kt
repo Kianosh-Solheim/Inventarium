@@ -27,7 +27,8 @@ import java.util.concurrent.TimeUnit
 
 /**
  * A product's name from its barcode, when the phone is online and the lookup is turned on in the settings.
- * Only the code is sent. UPCitemdb's free trial (no account, 100 lookups a day) first, then Open Products Facts.
+ * Only the code is sent. UPCitemdb's free trial (no account, 100 lookups a day) first, then Open Products Facts
+ * and, for food and drink, Open Food Facts.
  */
 object BarcodeLookup {
   fun lookup(code: String): JSONObject {
@@ -35,7 +36,8 @@ object BarcodeLookup {
     if (clean.isEmpty()) return JSONObject().put("ok", false).put("error", "Tom kode")
     var lastError: String? = null
     runCatching { upcItemDb(clean) }.onSuccess { if (it != null) return it }.onFailure { lastError = it.message }
-    runCatching { openProductsFacts(clean) }.onSuccess { if (it != null) return it }.onFailure { lastError = lastError ?: it.message }
+    for ((host, source) in listOf("openproductsfacts" to "Open Products Facts", "openfoodfacts" to "Open Food Facts"))
+      runCatching { openFacts(host, source, clean) }.onSuccess { if (it != null) return it }.onFailure { lastError = lastError ?: it.message }
     return if (lastError != null) JSONObject().put("ok", false).put("error", lastError)
     else JSONObject().put("ok", true).put("found", false)
   }
@@ -64,8 +66,8 @@ object BarcodeLookup {
       .put("category", it.optString("category")).put("source", "UPCitemdb")
   }
 
-  private fun openProductsFacts(code: String): JSONObject? {
-    val (status, body) = get("https://world.openproductsfacts.org/api/v2/product/" + URLEncoder.encode(code, "UTF-8") + ".json?fields=product_name,brands")
+  private fun openFacts(host: String, source: String, code: String): JSONObject? {
+    val (status, body) = get("https://world.$host.org/api/v2/product/" + URLEncoder.encode(code, "UTF-8") + ".json?fields=product_name,brands")
     if (status !in 200..299) return null
     val o = JSONObject(body)
     if (o.optInt("status") != 1) return null
@@ -201,6 +203,49 @@ object Warranty {
     return out
   }
 
+  /** Something to use soon: best before within the days given, or a bottle in or past its last year ([date] is then its last day). */
+  data class Use(val path: String, val name: String, val date: LocalDate, val wine: Boolean)
+
+  private fun value(fm: String, key: String) = Regex("(?m)^$key:[ \\t]*[\"']?([^\"'\\n]+)").find(fm)?.groupValues?.get(1)?.trim()
+
+  fun useSoon(v: Vault, days: Int, today: LocalDate = LocalDate.now()): List<Use> {
+    val out = ArrayList<Use>()
+    for (e in v.list(setOf(".trash", ".git", ".obsidian"))) {
+      if (!e.path.endsWith(".md", true) || e.size > 512 * 1024) continue
+      val text = runCatching { v.readBytes(e.path)?.toString(Charsets.UTF_8) }.getOrNull() ?: continue
+      if (!text.startsWith("---")) continue
+      val fm = text.removePrefix("---").substringBefore("\n---")
+      if (!Regex("(?im)^\\s*(tags:.*inventarium|-\\s*#?inventarium\\s*$)").containsMatchIn(fm) || value(fm, "Brukt opp") != null) continue
+      val name = e.path.substringAfterLast('/').removeSuffix(".md")
+      val best = value(fm, "Best før")?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }
+      val last = value(fm, "Drikkes til")?.toIntOrNull()
+      if (best != null && ChronoUnit.DAYS.between(today, best) <= days) out.add(Use(e.path, name, best, false))
+      else if (last != null && last in 1000..today.year) out.add(Use(e.path, name, LocalDate.of(last, 12, 31), true))
+    }
+    return out
+  }
+
+  fun bestDays(v: Vault): Int = runCatching {
+    JSONObject(v.readBytes(".inventarium/innstillinger.json")!!.toString(Charsets.UTF_8)).optInt("bestDays", 14)
+  }.getOrDefault(14)
+
+  /** Said once when the time comes near, and for food once more when two days are left. */
+  private fun useStage(u: Use, today: LocalDate = LocalDate.now()) =
+    "${u.path}|${u.date}|" + if (!u.wine && ChronoUnit.DAYS.between(today, u.date) <= 2) "last" else "early"
+
+  fun notifyUse(c: Context, u: Use) {
+    val days = ChronoUnit.DAYS.between(LocalDate.now(), u.date)
+    val date = u.date.format(DateTimeFormatter.ofPattern("d. MMMM yyyy", Locale.forLanguageTag("nb")))
+    val text = when {
+      u.wine -> if (days >= 0) "Bør drikkes i år." else "Burde vært drukket innen ${u.date.year}."
+      days < 0 -> "Gikk ut på dato $date."
+      days == 0L -> "Går ut på dato i dag."
+      days == 1L -> "Går ut på dato i morgen."
+      else -> "Går ut på dato om $days dager, $date."
+    }
+    post(c, u.path, ("use" + u.path).hashCode(), u.name, text)
+  }
+
   fun warnDays(v: Vault): Int = runCatching {
     JSONObject(v.readBytes(".inventarium/innstillinger.json")!!.toString(Charsets.UTF_8)).optInt("warnDays", 60)
   }.getOrDefault(60)
@@ -221,7 +266,7 @@ object Warranty {
     val nm = c.getSystemService(NotificationManager::class.java)
     if (nm.getNotificationChannel(CHANNEL) == null) {
       nm.createNotificationChannel(NotificationChannel(CHANNEL, "Garantier", NotificationManager.IMPORTANCE_DEFAULT).apply {
-        description = "Varsel når garantien på en eiendel snart går ut, eller noe du har lånt ut skal tilbake"
+        description = "Varsel når garantien på en eiendel snart går ut, noe du har lånt ut skal tilbake, eller mat og vin bør brukes"
       })
     }
     val route = "#/i/" + path.split('/').joinToString("/") { Uri.encode(it) }
@@ -242,6 +287,10 @@ object Warranty {
     val due = loansDue(v)
     for (l in due) { val key = "${l.path}|${l.due}"; if (key !in loans) { notifyLoan(c, l); loans.add(key) } }
     prefs.edit().putStringSet("loan_notified", loans.filter { k -> due.any { "${it.path}|${it.due}" == k } }.toSet()).apply()
+    val said = prefs.getStringSet("use_notified", emptySet()).orEmpty()
+    val stages = useSoon(v, bestDays(v)).associateBy { useStage(it) }
+    for ((key, u) in stages) if (key !in said) notifyUse(c, u)
+    prefs.edit().putStringSet("use_notified", stages.keys.toSet()).apply()
     val warn = warnDays(v)
     if (warn <= 0) return
     val now = soon(v, warn)

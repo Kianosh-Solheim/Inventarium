@@ -304,12 +304,16 @@
       const it = o.items && o.items[0];
       if (it && it.title) return { ok: true, found: true, name: it.title, brand: it.brand || '', source: 'UPCitemdb' };
     } catch (_) {}
-    try {
-      const r = await fetch('https://world.openproductsfacts.org/api/v2/product/' + encodeURIComponent(code) + '.json?fields=product_name,brands');
-      const o = await r.json();
-      if (o.status === 1 && o.product && o.product.product_name) return { ok: true, found: true, name: o.product.product_name, brand: o.product.brands || '', source: 'Open Products Facts' };
-      return { ok: true, found: false };
-    } catch (e) { return { ok: false, error: 'Ingen nettforbindelse, eller nettleseren stoppet oppslaget.' }; }
+    // the same open register, one for things and one for food and drink
+    let reached = false;
+    for (const [host, source] of [['openproductsfacts', 'Open Products Facts'], ['openfoodfacts', 'Open Food Facts']]) {
+      try {
+        const r = await fetch('https://world.' + host + '.org/api/v2/product/' + encodeURIComponent(code) + '.json?fields=product_name,brands');
+        const o = await r.json(); reached = true;
+        if (o.status === 1 && o.product && o.product.product_name) return { ok: true, found: true, name: o.product.product_name, brand: o.product.brands || '', source };
+      } catch (_) {}
+    }
+    return reached ? { ok: true, found: false } : { ok: false, error: 'Ingen nettforbindelse, eller nettleseren stoppet oppslaget.' };
   }
 
   /** An ISBN looked up straight from the browser: Open Library, then Google Books. */
