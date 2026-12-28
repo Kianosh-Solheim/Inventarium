@@ -1185,7 +1185,7 @@
     // ---- what there is to show
     const image = async (slot, upright) => thing.sides[slot] ? canvasOf(await Straighten.image(await thing.load(slot)), upright) : null;
     const optional = p => p.catch(() => null);
-    const S = { stage: '', tilt: null, wrapP: 0, wrapTo: 0, cardP: 0, cardTo: 0, outP: 1, boxP: 0, boxTo: 0, spin: 0, next: '' };
+    const S = { stage: '', tilt: null, wrapP: 0, wrapTo: 0, cardP: 0, cardTo: 0, outP: 1, boxP: 0, boxTo: 0, spin: 0, turned: false, next: '' };
     let inner = null, parcel = null, crate = null, loose = null, card = null, letter = null, across = false;
     const models = thing.models.map(m => ({ name: m.name, load: m.load, shape: null }));
     let innerModel = null;
@@ -1256,7 +1256,7 @@
 
     async function show(id, first) {
       const was = S.stage;
-      S.next = ''; S.spin = 0;
+      S.next = '';
       // the card that lay in the box comes out of it first
       if (id === 'card' && was === 'box' && loose && !still) { await show(parcel ? 'wrap' : 'inner'); S.next = 'card'; return; }
       S.stage = id;
@@ -1281,6 +1281,8 @@
       // Only between the box, the wrapped parcel and what is in it is there something to see happen.
       const watch = !still && unpacks(id) && unpacks(was);
       if (!watch) { S.wrapP = S.wrapTo; S.boxP = S.boxTo; }
+      // what comes out of a parcel that was turned over shows its front
+      S.spin = watch ? (S.spin + (S.turned ? Math.PI : 0)) % (2 * Math.PI) : 0; S.turned = false;
       if (id !== 'card' || letter) S.cardTo = S.cardP = 0;
       // it comes out of its envelope each time it is asked for
       S.outP = id === 'card' && letter && !still ? 0 : 1; if (letter && id === 'card') letter.open(S.outP);
@@ -1298,7 +1300,7 @@
     function turnRound() {
       const lies = (S.stage === 'box' || S.stage === 'wrap') && parcel && parcel.lie;
       if (lies) { S.tilt = camera.position.y > controls.target.y ? -0.85 : 0.75; moving = true; }
-      S.spin = Math.PI;   // round as well as over, so what is written there stands the right way up
+      S.turned = !S.turned; S.spin = (S.spin + Math.PI) % (2 * Math.PI);   // round as well as over, so what is written there stands the right way up
     }
     function press() {
       if (S.stage === 'box') show(parcel ? 'wrap' : 'inner');
@@ -1362,7 +1364,7 @@
       gift.rotation.x = -lie * Math.PI / 2; gift.position.y = lie ? stood * Math.sin((1 - lie) * Math.PI / 2) + parcel.t / 2 * Math.cos((1 - lie) * Math.PI / 2) : stood;
       if (S.stage.startsWith('model')) { const s = rest[Number(S.stage.slice(5))].shape; if (s) s.node.position.y = midY(s); }
       const k = Math.min(1, dt * 4), v = camera.position.clone().sub(controls.target);
-      if (S.spin) { const a = still ? S.spin : Math.min(S.spin, dt * (0.5 + 3 * Math.sin(S.spin))); v.applyAxisAngle(new T.Vector3(0, 1, 0), a); S.spin -= a; }
+      if (S.spin) { const a = still ? S.spin : Math.min(S.spin, dt * (0.5 + 3 * Math.abs(Math.sin(S.spin / 2)))); v.applyAxisAngle(new T.Vector3(0, 1, 0), a); S.spin -= a; }
       const busy = S.wrapP > 0.02 && S.wrapP < 0.98 && S.wrapP !== S.wrapTo && !boxes, far = boxes && S.boxP > 0.1 && S.boxP < 0.86 ? crate.travel : busy && parcel.travel && S.wrapP < 0.8 ? parcel.travel : null;
       controls.target.y += (midY(far || size()) - controls.target.y) * k;
       if (moving) {
