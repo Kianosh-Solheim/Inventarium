@@ -528,6 +528,7 @@ body:has(.updbar) .toast{bottom:140px}
 .v3-tabs:empty{display:none}
 .v3-tabs button{height:38px;padding:0 16px;border:0;border-radius:19px;background:transparent;color:#3A3325;font-size:14px;white-space:nowrap}
 .v3-tabs button[aria-pressed=true]{background:#FFFDF8;font-weight:600}
+@media (max-width:420px){.v3-tabs button{padding:0 10px}}
 .three summary{display:flex;align-items:center;gap:10px;min-height:48px;padding:0 14px;cursor:pointer;list-style:none}
 .three summary::-webkit-details-marker{display:none}
 .three summary b{font-weight:600;font-size:15px;flex:1}
