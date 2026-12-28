@@ -1482,6 +1482,8 @@
           row('Kortet', 'Innsiden tar du bilde av med kortet helt åpent. Et kort som ikke er brettet, trenger bare forside og bakside.', slot('card', 'Forside', 'Forsiden av kortet'), slot('cardIn', 'Innside', 'Innsiden av kortet, helt åpent'), slot('cardBack', 'Bakside', 'Baksiden av kortet'), T.sides.cardFoil ? slot('cardFoil', 'Gullfolie', 'Hvor gullfolien er: hvitt på svart, og blått der det er glitter') : null),
           T.sides.card && !T.sides.cardIn ? h('label', { style: 'display:flex;align-items:center;gap:10px' }, fieldLabel('Glitter på forsiden'), h('select', { class: 'select', onchange: e => { T.cardFace = e.target.value; rerender(); } },
             [...new Set(['', ...Object.keys(M.BOWS).map(b => b + ' glitter'), T.cardFace])].map(b => h('option', { value: b, selected: b === T.cardFace }, b || 'Uten')))) : null,
+          row('Esken den kom i', 'For en gave som ble sendt i posten: pakken ligger i esken, som åpnes i enden til venstre for adressen.' + (T.sides.ship ? ' Alle bilder tas med adressesiden opp. Klaffen er den som var brettet inn.' : ''), slot('ship', 'Forside', 'Esken med adressen'),
+            !T.sides.ship ? [] : [['shipBack', 'Bakside', 'Baksiden av esken'], ['shipTop', 'Over', 'Langsiden over adressen'], ['shipBottom', 'Under', 'Langsiden under adressen'], ['shipEnd', 'Åpen ende', 'Enden som åpnes'], ['shipFar', 'Andre ende', 'Enden som er lukket'], ['shipFlap', 'Klaff', 'Klaffen innenfor enden']].map(x => slot(...x))),
         ] : h('p', { class: 'hint' }, 'Er det en gave? Velg Gave over, så kan du også legge inn innpakningen og kortet.'),
         list));
   }
