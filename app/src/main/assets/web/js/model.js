@@ -110,15 +110,16 @@
 
   /**
    * The 3D view's pictures: each slot's property and what it is called in the form. Each holds one photo, straightened
-   * so it shows that side and nothing else. The thing (or book) itself, the wrapping it came in, and the card with it.
+   * so it shows that side and nothing else. The thing (or book) itself, the wrapping it came in, the card with it, and the box it was sent in.
    */
   const SIDES = {
     front: '3D forside', spine: '3D rygg', back: '3D bakside', top: '3D topp',
     wrap: '3D innpakning', wrapSide: '3D innpakning side', wrapRight: '3D innpakning høyre side', wrapBack: '3D innpakning bak', wrapEnd: '3D innpakning ende', wrapTop: '3D innpakning topp', envelope: '3D konvolutt',
     card: '3D kort', cardIn: '3D kort innside', cardBack: '3D kort bakside', cardFoil: '3D kort folie',
+    ship: '3D eske', shipBack: '3D eske bak', shipTop: '3D eske over', shipBottom: '3D eske under', shipEnd: '3D eske ende', shipFar: '3D eske bortre ende', shipFlap: '3D eske klaff',
   };
   /** The slots that only a gift has. */
-  const GIFT_SIDES = ['wrap', 'wrapSide', 'wrapRight', 'wrapBack', 'wrapEnd', 'wrapTop', 'envelope', 'card', 'cardIn', 'cardBack', 'cardFoil'];
+  const GIFT_SIDES = ['wrap', 'wrapSide', 'wrapRight', 'wrapBack', 'wrapEnd', 'wrapTop', 'envelope', 'card', 'cardIn', 'cardBack', 'cardFoil', 'ship', 'shipBack', 'shipTop', 'shipBottom', 'shipEnd', 'shipFar', 'shipFlap'];
   /** The ribbons the form offers, as written in the note. A colour code (#b3141f) works there too, and several: «Rød, hvit og grønn». */
   const BOWS = { 'Rød': '#a80f1e', 'Vinrød': '#a00c1c', 'Gull': '#c39a3b', 'Sølv': '#b4b8bd', 'Grønn': '#1f6b3a', 'Blå': '#23508f', 'Hvit': '#efece4', 'Svart': '#22211f', 'Naturbrun': '#b08a55' };
   function bowColour(name) {

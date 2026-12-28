@@ -494,6 +494,14 @@ test('twine with an envelope, gold foil and a folded sheet are written where the
   assert.deepEqual(['2 x 4', '1×3', '1 x 1', '0 x 2', 'to', ''].map(M.foldsOf), [[2, 4], [1, 3], null, null, null, null]);
 });
 
+test('the box a gift was sent in is written on a gift only, and read back', () => {
+  const sides = { wrap: 'p.jpg', ship: 'a.jpg', shipBack: 'b.jpg', shipTop: 'c.jpg', shipBottom: 'd.jpg', shipEnd: 'e.jpg', shipFar: 'f.jpg', shipFlap: 'g.webp' }, write = how => { const ch = {}; M.writeThree(ch, { models: [], sides }, how); return ch; };
+  const keys = ['3D eske', '3D eske bak', '3D eske over', '3D eske under', '3D eske ende', '3D eske bortre ende', '3D eske klaff'], gift = write('gave'), own = write('');
+  assert.deepEqual(keys.map(k => gift[k]), ['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg', 'e.jpg', 'f.jpg', 'g.webp'].map(f => '[[' + f + ']]'));
+  assert.deepEqual(keys.map(k => own[k]), keys.map(() => undefined));
+  const back = M.threeOf(gift, 'a.md', null).sides; assert.deepEqual(Object.fromEntries(Object.entries(back).map(([k, f]) => [k, f.link])), sides);
+});
+
 test('the kind of paper is written on a wrapped gift, a simple bow on a square parcel only, and read back', () => {
   const write = (three, how) => { const ch = {}; M.writeThree(ch, Object.assign({ models: [], sides: { wrap: 'p.jpg' }, bow: 'Vinrød', paper: 'Blankt og slitt', simpleBow: true }, three), how); return [ch['3D papir'], ch['3D sløyfetype']]; };
   assert.deepEqual(write({}, 'gave'), ['Blankt og slitt', 'Enkel']);

@@ -1034,6 +1034,76 @@
       return { node, open, view: p => p < 0.3 ? shut : p < 0.88 ? tall : null };
     }
 
+    /**
+     * The cardboard box a parcel was sent in, lying with the address up when [lies], round something of size [pack].
+     * Its left end opens: [pics].end folds up from the front, and .flap, with a lip that was tucked in, down from the
+     * back. open(p) opens it, draws the box off what is in it and takes it away; hold(p) is how far the contents have
+     * come out by then, to the left, and how high they lie on the board.
+     */
+    function crate(pics, pack, lies) {
+      const { front } = pics, rl = front.width / front.height, sides = pics.top || pics.bottom;
+      const rd = pics.end || pics.far ? (pics.end || pics.far).height / (pics.end || pics.far).width : sides ? sides.height / sides.width * rl : 0.27;
+      const deep = lies && pack.view ? pack.view.h : pack.t, h = Math.max((lies || !pack.view ? pack.h : pack.view.h) * 1.1, pack.w * 1.1 / rl, deep * 1.06 / rd), l = h * rl, d = h * rd, k = h * 0.011;
+      // the paper between the prints, and the brown of the board with its flutes
+      const few = blank(48, 48, x => x.drawImage(front, 0, 0, 48, 48)).getContext('2d').getImageData(0, 0, 48, 48).data, tones = [];
+      for (let i = 0; i < few.length; i += 4) tones.push([few[i], few[i + 1], few[i + 2]]);
+      tones.sort((a, b) => a[0] + a[1] + a[2] - b[0] - b[1] - b[2]);
+      const rnd = dice(19), pale = plain(css(tones[Math.round(tones.length * 0.72)]), 0.85), board = (W, H, down) => blank(W, H, x => {
+        x.fillStyle = '#b08d63'; x.fillRect(0, 0, W, H);
+        for (let n = 0, end = down ? W : H; n < end; n += 9) { x.fillStyle = 'rgba(70,45,20,' + (0.07 + rnd() * 0.06) + ')'; if (down) x.fillRect(n, 0, 4, H); else x.fillRect(0, n, W, 4); }
+        for (let n = 0; n < W * H / 260; n++) { x.fillStyle = (rnd() < 0.5 ? 'rgba(255,240,210,' : 'rgba(60,40,20,') + rnd() * 0.1 + ')'; x.fillRect(rnd() * W, rnd() * H, 2 + rnd() * 12, 1 + rnd() * 2); }
+      });
+      const kraft = paint(board(1024, 512), 0.95), raw = plain('#a98658', 0.95), mats = [pale, kraft, raw];
+      // the lamp is strong on what faces up
+      const face = c => { if (!c) return pale; const m = paint(c, 0.85, { color: new T.Color(c === front && lies ? '#c4c4c4' : '#e0e0e0') }); mats.push(m); return m; };
+      const X = new T.Vector3(1, 0, 0), Y = new T.Vector3(0, 1, 0), Z = new T.Vector3(0, 0, 1), minus = v => v.clone().negate(), g = new T.Group();
+      /** Turns [o] so its picture's right and up point these ways, and puts it at a place. */
+      const place = (o, right, up, x, y, z) => { o.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(right, up, right.clone().cross(up))); o.position.set(x, y, z); return o; };
+      const wall = (w, high, c, open) => { const e = [pale, pale, pale, pale]; if (open !== undefined) e[open] = raw; return new T.Mesh(new T.BoxGeometry(w, high, k), [...e, face(c), kraft]); };
+      const in2 = d - 2 * k;
+      g.add(place(wall(l, h, front, 1), X, Y, 0, 0, (d - k) / 2), place(wall(l, h, pics.back, 0), minus(X), Y, 0, 0, (k - d) / 2),
+        place(wall(l, in2, pics.top, 0), minus(X), Z, 0, (h - k) / 2, 0), place(wall(l, in2, pics.bottom, 1), X, Z, 0, (k - h) / 2, 0), place(wall(h - 2 * k, in2, pics.far), Y, Z, (l - k) / 2, 0, 0));
+      const turn = (x, y, z, ...on) => { const n = new T.Group(); n.position.set(x, y, z); n.add(...on); g.add(n); return n; };
+      const outer = turn(-l / 2, 0, d / 2, place(wall(h, d, pics.end), minus(Y), Z, -k / 2, 0, -d / 2));
+      // the inner flap may have a cut-out shape, so it is layers and not a box
+      const total = pics.flap ? pics.flap.height / pics.flap.width * h : d, part = Math.min(1, in2 / total), leaf = (v0, v1) => {
+        const high = (v1 - v0) * total, n = new T.Group(), cut = { alphaTest: 0.5 };
+        if (!pics.flap) { n.add(new T.Mesh(new T.BoxGeometry(h - 3 * k, high, k * 0.8), [raw, raw, raw, raw, pale, kraft])); return n; }
+        const brown = blank(pics.flap.width, pics.flap.height, x => { x.drawImage(pics.flap, 0, 0); x.globalCompositeOperation = 'source-in'; x.drawImage(board(pics.flap.width, pics.flap.height, true), 0, 0); });
+        const a = paint(pics.flap, 0.8, cut), b = paint(brown, 0.95, Object.assign({ side: T.DoubleSide }, cut)); mats.push(a, b);
+        for (let q = 0; q < 5; q++) {
+          const geo = new T.PlaneGeometry(h - 3 * k, high), uv = geo.attributes.uv; for (let i = 0; i < 4; i++) uv.setY(i, v0 + (v1 - v0) * uv.getY(i));
+          const m = new T.Mesh(geo, q === 4 ? a : b); m.position.z = (q / 4 - 0.5) * k * 0.8; m.customDepthMaterial = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking, map: m.material.map, alphaTest: 0.5 }); n.add(m);
+        }
+        return n;
+      };
+      const tuck = turn(-l / 2 + k * 0.6, 0, k - d / 2, place(leaf(0, part), minus(Y), Z, 0, 0, part * total / 2)), lip = new T.Group();
+      if (part < 1) { const over = total * (1 - part); lip.position.z = part * total; lip.add(place(leaf(part, 1), minus(Y), Z, 0, 0, over / 2)); tuck.add(lip); }
+      // and a small one from each long side, folded in behind the others
+      const small = [1, -1].map(s => {
+        const far = h * 0.2, shape = new T.Shape(), a = in2 / 2; shape.moveTo(-a, 0); shape.lineTo(a, 0); shape.lineTo(a, -far * 0.45); shape.lineTo(a * 0.72, -far); shape.lineTo(-a * 0.72, -far); shape.lineTo(-a, -far * 0.45);
+        const geo = new T.ExtrudeGeometry(shape, { depth: k * 0.7, bevelEnabled: false }), n = new T.Mesh(geo, [pale, raw]), in1 = new T.Mesh(new T.ShapeGeometry(shape), raw); in1.rotation.y = Math.PI; in1.position.z = -0.0008;
+        const both = new T.Group().add(n, in1);
+        return { s, n: turn(-l / 2 + k * 2.2, s * (h / 2 - k), 0, place(both, minus(Z).multiplyScalar(-s), Y.clone().multiplyScalar(s), 0, 0, 0)) };
+      });
+      shadows(g);
+      const at = [lies ? 0 : (h - pack.h) / 2, lies ? (d - pack.t) / 2 : 0], way = (l + pack.w) / 2 + d, node = new T.Group().add(g);
+      const ease = x => { const c = Math.max(0, Math.min(1, x)); return c * c * (3 - 2 * c); }, slide = p => ease((p - 0.36) / 0.4);
+      function open(p) {
+        const up = ease(p / 0.2), down = ease((p - 0.13) / 0.2), wide = ease((p - 0.24) / 0.14), gone = ease((p - 0.72) / 0.17);
+        node.visible = gone < 1; node.position.set(way * (slide(p) * 0.5 + gone * 0.15), ...at);
+        outer.rotation.y = up * 2.55; tuck.rotation.y = -down * 1.55; lip.rotation.y = Math.PI / 2 * (1 - 0.94 * ease((p - 0.1) / 0.16));
+        for (const { s, n } of small) n.rotation.z = -s * wide * 2;
+        for (const m of mats) { m.transparent = gone > 0; m.opacity = 1 - gone; m.depthWrite = gone < 0.5; }
+        g.traverse(n => { if (n.isMesh) n.castShadow = gone < 0.4; });
+      }
+      const hold = p => { const back = ease((p - 0.74) / 0.26); return [-way * 0.5 * slide(p) * (1 - back), k * (1 - back)]; };
+      const room = lies;   // it is seen from high up, so its depth takes height too
+      open(0);
+      const size = (w, high) => Object.assign(lies ? { w, h: high, t: h } : { w, h, t: high }, { room });
+      return { node, open, hold, lies, w: l, h: lies ? d : h, t: lies ? h : d, travel: size(l + pack.w * 0.9, d * 1.5), room, tilt: lies ? 0.75 : 0.3 };
+    }
+
     /** A 3D file, moved to the middle and scaled to the size of the rest. */
     function model(object) {
       const bb = new T.Box3().setFromObject(object), size = bb.getSize(new T.Vector3()), mid = bb.getCenter(new T.Vector3());
@@ -1043,7 +1113,7 @@
       object.position.sub(mid); n.add(object); n.scale.setScalar(s); g.add(n);
       return { node: shadows(g), w: size.x * s, h: size.y * s, t: size.z * s };
     }
-    return { book, block, sheet, print, parcel, roll, bag, card, tag, letter, model };
+    return { book, block, sheet, print, parcel, roll, bag, crate, card, tag, letter, model };
   }
 
   async function readModel(T, name, blob) {
@@ -1113,14 +1183,15 @@
     // ---- what there is to show
     const image = async (slot, upright) => thing.sides[slot] ? canvasOf(await Straighten.image(await thing.load(slot)), upright) : null;
     const optional = p => p.catch(() => null);
-    const S = { stage: '', tilt: null, wrapP: 0, wrapTo: 0, cardP: 0, cardTo: 0, outP: 1 };
-    let inner = null, parcel = null, card = null, letter = null, across = false;
+    const S = { stage: '', tilt: null, wrapP: 0, wrapTo: 0, cardP: 0, cardTo: 0, outP: 1, boxP: 0, boxTo: 0 };
+    let inner = null, parcel = null, crate = null, card = null, letter = null, across = false;
     const models = thing.models.map(m => ({ name: m.name, load: m.load, shape: null }));
     let innerModel = null;
     try {
-      const [front, spine, back, top, wrap, wrapSide, wrapRight, wrapBack, wrapEnd, wrapTop, envelope, cf, ci, cb, foil, photo] = await Promise.all([
+      const [front, spine, back, top, wrap, wrapSide, wrapRight, wrapBack, wrapEnd, wrapTop, envelope, cf, ci, cb, foil, ship, shipBack, shipTop, shipBottom, shipEnd, shipFar, shipFlap, photo] = await Promise.all([
         optional(image('front')), optional(image('spine', true)), optional(image('back')), optional(image('top')), optional(image('wrap')), optional(image('wrapSide', true)), optional(image('wrapRight', true)), optional(image('wrapBack')), optional(image('wrapEnd')), optional(image('wrapTop')), optional(image('envelope')),
         optional(image('card')), optional(image('cardIn')), optional(image('cardBack')), optional(image('cardFoil')),
+        ...['ship', 'shipBack', 'shipTop', 'shipBottom', 'shipEnd', 'shipFar', 'shipFlap'].map(k => optional(image(k))),
         thing.photo ? optional(thing.photo().then(Straighten.image).then(i => canvasOf(i))) : null]);
       if (cf) Object.assign(cf, { glitter: thing.glitter, foil });
       if (document.fonts) await Promise.race([Promise.all(['600 40px "EB Garamond"', 'italic 500 40px "EB Garamond"'].map(f => document.fonts.load(f))).catch(() => {}), new Promise(r => setTimeout(r, 1500))]);
@@ -1135,6 +1206,7 @@
       across = !!(wrap && inner && thing.book && !thing.bag && !thing.roll && wrap.width > wrap.height && inner.h > inner.w);
       const fits = inner && inner.pack || inner;
       if (wrap) parcel = thing.bag ? make.bag(wrap, wrapSide, wrapBack, fits, cf, thing.paper) : thing.roll ? make.roll(wrap, wrapBack, fits, thing.bow, cf, thing.paper) : make.parcel(wrap, wrapSide, wrapBack, wrapEnd, across ? { w: inner.h, h: inner.w, t: inner.t } : fits, thing.bow, (thing.simpleBow || thing.twine) && ci ? null : cf, { paper: thing.paper, right: wrapRight, top: wrapTop, twine: thing.twine, envelope, simple: thing.simpleBow, long: thing.longBow });
+      if (ship && (parcel || inner)) crate = make.crate({ front: ship, back: shipBack, top: shipTop, bottom: shipBottom, end: shipEnd, far: shipFar, flap: shipFlap }, parcel || inner, !!(parcel && parcel.lie));
       // both sides and no inside: a card that is not folded
       if (cf && cb && !ci) card = make.tag(cf, cb);
       else if (cf || ci) card = make.card(cf || blank(700, 1000, (x, w, h) => { x.fillStyle = '#f7f4ec'; x.fillRect(0, 0, w, h); }), ci, cb, thing);
@@ -1142,6 +1214,7 @@
     } catch (e) { if (!parcel && !card && !inner && !models.length) { fail(e); return end(); } }
 
     const stages = [];
+    if (crate) stages.push(['box', 'Esken']);
     if (parcel) stages.push(['wrap', 'Innpakket']);
     if (inner) stages.push(['inner', thing.book ? 'Boken' : parcel ? 'Gaven' : 'Tingen']);
     if (card) stages.push(['card', 'Kortet']);
@@ -1149,14 +1222,14 @@
     rest.forEach((m, k) => stages.push(['model' + k, rest.length > 1 ? 'Modell ' + (k + 1) : '3D-modell']));
     if (!stages.length) { fail(new Error('Bildene til 3D-visningen finnes ikke i mappen.')); return end(); }
 
-    const gift = new T.Group(); if (inner) gift.add(inner.node); if (parcel) gift.add(parcel.node); scene.add(gift);
+    const gift = new T.Group(), held = new T.Group(); if (inner) held.add(inner.node); if (parcel) held.add(parcel.node); gift.add(held); if (crate) gift.add(crate.node); scene.add(gift);
     if (card) scene.add(card.node); if (letter) scene.add(letter.node);
-    const size = () => S.stage === 'card' ? letter && letter.view(S.outP) || (S.cardTo ? card : Object.assign({}, card, card.closed)) : S.stage.startsWith('model') ? rest[Number(S.stage.slice(5))].shape || { w: 1, h: 1, t: 1 } : S.stage === 'wrap' ? parcel.view || parcel : inner;
+    const size = () => S.stage === 'card' ? letter && letter.view(S.outP) || (S.cardTo ? card : Object.assign({}, card, card.closed)) : S.stage.startsWith('model') ? rest[Number(S.stage.slice(5))].shape || { w: 1, h: 1, t: 1 } : S.stage === 'box' ? crate : S.stage === 'wrap' ? parcel.view || parcel : inner;
 
     // ---- the camera keeps its angle and moves in or out so the thing fits
     let fitTo = 4;
     const midY = o => o.h / 2;
-    const away = o => { const tan = Math.tan(camera.fov * Math.PI / 360), across = Math.hypot(o.w, o.t); return Math.max(o.h * 1.22 / 2 / tan, across * 1.16 / 2 / tan / camera.aspect) + across * 0.3; };
+    const away = o => { const tan = Math.tan(camera.fov * Math.PI / 360), across = Math.hypot(o.w, o.t); return Math.max(o.h * 1.22 / 2 / tan, across * 1.16 / 2 / tan / camera.aspect, o.room ? across * 1.02 / 2 / tan : 0) + across * 0.3; };
     function fit() {
       const w = cv.clientWidth, h = cv.clientHeight; if (!w || !h) return;
       renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
@@ -1170,7 +1243,8 @@
       const was = S.stage; S.stage = id;
       [...tabs.children].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.id === id)));
       msg.hidden = true;
-      gift.visible = id === 'wrap' || id === 'inner';
+      const unpacks = x => x === 'box' || x === 'wrap' || x === 'inner';
+      gift.visible = unpacks(id);
       if (card) card.node.visible = id === 'card';
       if (letter) letter.node.visible = false;
       rest.forEach((m, k) => { if (m.shape) m.shape.node.visible = id === 'model' + k; });
@@ -1184,26 +1258,27 @@
           msg.hidden = true;
         }
       }
-      S.wrapTo = id === 'wrap' ? 0 : 1;
-      // Only from the wrapped parcel to what is in it, and back, is there something to see happen.
-      const watch = !still && (id === 'wrap' || id === 'inner') && (was === 'wrap' || was === 'inner');
-      if (!watch) S.wrapP = S.wrapTo;
+      S.wrapTo = id === 'wrap' || id === 'box' && parcel ? 0 : 1; S.boxTo = id === 'box' ? 0 : 1;
+      // Only between the box, the wrapped parcel and what is in it is there something to see happen.
+      const watch = !still && unpacks(id) && unpacks(was);
+      if (!watch) { S.wrapP = S.wrapTo; S.boxP = S.boxTo; }
       if (id !== 'card' || letter) S.cardTo = S.cardP = 0;
       // it comes out of its envelope each time it is asked for
       S.outP = id === 'card' && letter && !still ? 0 : 1; if (letter && id === 'card') letter.open(S.outP);
       // a box with a picture of its top is seen a little from above
-      const up = id === 'inner' && inner.tilt || id === 'wrap' && parcel.tilt || 0.2; S.tilt = watch ? up : null;
+      const up = id === 'inner' && inner.tilt || id === 'wrap' && parcel.tilt || id === 'box' && crate.tilt || 0.2; S.tilt = watch ? up : null;
       if (!watch) { controls.target.set(0, midY(size()), 0); look(id === 'card' ? 0.3 : -0.5, up); }
       fit(); label();
       if (!watch || first) { const d = camera.position.clone().sub(controls.target).setLength(fitTo * (first && !still ? 1.35 : 1)); camera.position.copy(controls.target).add(d); }
     }
     function label() {
-      const text = S.stage === 'wrap' && inner ? 'Pakk opp' : S.stage === 'inner' && parcel ? 'Pakk inn igjen' : S.stage === 'card' ? (card.turns ? 'Snu kortet' : S.cardTo ? 'Lukk kortet' : 'Åpne kortet') : '';
+      const text = S.stage === 'box' ? 'Åpne esken' : S.stage === 'wrap' && inner ? 'Pakk opp' : S.stage === 'inner' && parcel ? 'Pakk inn igjen' : S.stage === 'inner' && crate ? 'Legg i esken igjen' : S.stage === 'card' ? (card.turns ? 'Snu kortet' : S.cardTo ? 'Lukk kortet' : 'Åpne kortet') : '';
       act.hidden = !text; act.textContent = text;
     }
     function press() {
-      if (S.stage === 'wrap' && inner) show('inner');
-      else if (S.stage === 'inner' && parcel) show('wrap');
+      if (S.stage === 'box') show(parcel ? 'wrap' : 'inner');
+      else if (S.stage === 'wrap' && inner) show('inner');
+      else if (S.stage === 'inner' && (parcel || crate)) show(parcel ? 'wrap' : 'box');
       else if (S.stage === 'card') { if (S.outP < 1) { S.outP = 1; letter.open(1); } S.cardTo = S.cardTo ? 0 : 1; if (still) S.cardP = S.cardTo; if (S.cardTo) look(0, 0.12); fit(); label(); }
     }
     act.addEventListener('click', press);
@@ -1218,10 +1293,10 @@
       const r = cv.getBoundingClientRect();
       ray.setFromCamera(new T.Vector2((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2), camera);
       if (S.stage === 'card' && S.outP < 1 ? ray.intersectObject(letter.node, true).length : S.stage === 'card' && ray.intersectObject(card.node, true).length) return press();
-      if (S.stage !== 'wrap') return;
+      if (S.stage !== 'wrap' && S.stage !== 'box') return;
       const hit = ray.intersectObject(gift, true)[0];
       // the envelope on the parcel is the way to the card
-      if (hit) { if (letter && hit.object.userData.envelope) show('card'); else press(); }
+      if (hit) { if (letter && S.stage === 'wrap' && hit.object.userData.envelope) show('card'); else press(); }
     });
     cv.addEventListener('keydown', e => {
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); const v = camera.position.clone().sub(controls.target); v.applyAxisAngle(new T.Vector3(0, 1, 0), e.key === 'ArrowLeft' ? 0.22 : -0.22); camera.position.copy(controls.target).add(v); }
@@ -1232,7 +1307,11 @@
 
     const toward = (v, to, step) => v < to ? Math.min(to, v + step) : Math.max(to, v - step);
     function frame(dt) {
-      if (S.wrapP !== S.wrapTo) S.wrapP = toward(S.wrapP, S.wrapTo, dt / 2.6);
+      // out of the box before it is unwrapped, and wrapped again before it goes back
+      const boxes = crate && S.boxP !== S.boxTo && (S.boxTo === 1 || S.wrapP === S.wrapTo);
+      if (boxes) S.boxP = toward(S.boxP, S.boxTo, dt / 3.8);
+      else if (S.wrapP !== S.wrapTo) S.wrapP = toward(S.wrapP, S.wrapTo, dt / 2.6);
+      if (crate) { crate.open(S.boxP); const [out, lift] = crate.hold(S.boxP); held.position.set(out, crate.lies ? 0 : lift, crate.lies ? lift : 0); held.visible = S.boxP > 0.05; }
       if (S.cardP !== S.cardTo) S.cardP = toward(S.cardP, S.cardTo, dt / 1.3);
       if (parcel) { parcel.open(S.wrapP); if (inner) inner.node.visible = S.wrapP > (parcel.from || 0); if (inner && parcel.hold) inner.node.position.y = S.wrapP < 1 ? parcel.hold(S.wrapP) : 0; }
       if (inner && inner.unfold) inner.unfold(Math.max(0, (S.wrapP - 0.5) / 0.5));
@@ -1247,7 +1326,7 @@
       gift.rotation.x = -lie * Math.PI / 2; gift.position.y = lie ? stood * Math.sin((1 - lie) * Math.PI / 2) + parcel.t / 2 * Math.cos((1 - lie) * Math.PI / 2) : stood;
       if (S.stage.startsWith('model')) { const s = rest[Number(S.stage.slice(5))].shape; if (s) s.node.position.y = midY(s); }
       const k = Math.min(1, dt * 4), v = camera.position.clone().sub(controls.target);
-      const busy = S.wrapP > 0.02 && S.wrapP < 0.98 && S.wrapP !== S.wrapTo, far = busy && parcel.travel && S.wrapP < 0.8 ? parcel.travel : null;
+      const busy = S.wrapP > 0.02 && S.wrapP < 0.98 && S.wrapP !== S.wrapTo && !boxes, far = boxes && S.boxP > 0.1 && S.boxP < 0.86 ? crate.travel : busy && parcel.travel && S.wrapP < 0.8 ? parcel.travel : null;
       controls.target.y += (midY(far || size()) - controls.target.y) * k;
       if (moving) {
         const d = v.length(), n = d + ((far ? away(far) : fitTo * (busy && !parcel.travel ? 1.35 : 1)) - d) * k; v.setLength(n);
