@@ -192,3 +192,22 @@ test('a backup of the whole vault is recognised as identical', async () => {
     assert.deepStrictEqual([...m.things, ...m.files].filter(t => t.state !== 'same').map(t => t.name || t.entry.path), []);
   }
 });
+
+test('pictures for the 3D view land in 3D-bilder, whether the zip has them loose or not, and nothing comes twice', async () => {
+  const text = note('Photo: "[[Vase.jpg]]"\n3D forside: "[[Vase.jpg]]"\n3D bakside: "[[bak.jpg]]"\n3D-modell: "[[Vase.glb]]"'), dir = 'Inventarium/Ting/Vase/';
+  const loose = { [dir + 'Vase.md']: text, [dir + 'Vase.jpg']: 'F', [dir + 'bak.jpg']: 'B', [dir + 'Vase.glb']: 'G' };
+  const tidy = { [dir + 'Vase.md']: text, [dir + 'Vase.jpg']: 'F', [dir + '3D-bilder/bak.jpg']: 'B', [dir + 'Vase.glb']: 'G' };
+  for (const zip of [loose, tidy]) {
+    const v = vault(); await bring(v, zip);
+    assert.deepEqual(v.paths().filter(p => p.startsWith(dir)), Object.keys(tidy).sort());
+    assert.equal(v.look().items.find(i => i.name === 'Vase').three.sides.back.path, dir + '3D-bilder/bak.jpg');
+  }
+  // over a vault that has them loose: the same thing, nothing written
+  const old = vaultOf(loose), before = old.paths(), { m } = await bring(old, tidy);
+  assert.equal(m.things[0].state, 'same');
+  assert.deepEqual(old.paths(), before);
+  // a merge that brings a new picture puts it there too
+  const part = vaultOf({ [dir + 'Vase.md']: note('Photo: "[[Vase.jpg]]"'), [dir + 'Vase.jpg']: 'F' });
+  await bring(part, tidy);
+  assert.ok(part.paths().includes(dir + '3D-bilder/bak.jpg'));
+});

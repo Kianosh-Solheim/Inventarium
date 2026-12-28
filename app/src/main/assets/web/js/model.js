@@ -616,10 +616,21 @@
     return { users, pinned };
   }
 
+  /** The folder inside a thing's own where the pictures that only the 3D view uses are kept, out of the way. */
+  const THREE_DIR = '3D-bilder';
+  /** The names (lower case) of a note's pictures for the 3D view that it shows nowhere else, so not a front that is its cover too. */
+  function threeOnly(props, body) {
+    const slots = Object.values(SIDES), names = targets => targets.map(t => basename(t).toLowerCase());
+    const rest = Object.entries(props).filter(([k]) => !slots.includes(k)).flatMap(([, v]) => asList(v)).filter(v => typeof v === 'string').map(linkTarget);
+    const shown = new Set(names([...rest, ...linksIn(body || '').map(l => l.target)]));
+    return new Set(names(slots.flatMap(k => asList(props[k])).map(linkTarget)).filter(n => n && !shown.has(n)));
+  }
+
   /**
    * What must move for [it] to lie in its own folder in [dir] under [name]: { path, folder, from, moves: [[from, to]] },
    * the note last. Along go everything in the folder it had (a collection's parts too) and the files elsewhere that only
-   * this note uses. A file shared by several notes, like one receipt for three things, stays.
+   * this note uses. A file shared by several notes, like one receipt for three things, stays. Pictures only for the 3D
+   * view go in their own folder inside it.
    */
   function relocation(it, dir, name, files, use) {
     const own = ownFolder(it.path);
@@ -627,7 +638,7 @@
     if (own && own.toLowerCase() === folder.toLowerCase()) folder = own;   // only capitals changed
     const path = join(folder, safeName(name) + '.md');
     const from = own || (it.parts ? partsFolder(it.path) : null);
-    const all = new Set(files), count = new Map(), moves = [];
+    const all = new Set(files), count = new Map(), moves = [], three = threeOnly(it.props, it.body);
     for (const f of files) { const k = basename(f).toLowerCase(); count.set(k, (count.get(k) || 0) + 1); }
     if (path !== it.path && all.has(path)) throw new Error('Det finnes allerede en ting som heter ' + name + ' der.');
     for (const f of files) {
@@ -637,6 +648,11 @@
       else if (!f.startsWith(folder + '/')) {
         const u = use.users.get(f);
         if (u && u.size === 1 && u.has(it.path) && !use.pinned.has(f) && count.get(basename(f).toLowerCase()) === 1 && !f.startsWith('.')) to = join(folder, basename(f));
+      }
+      const at = to || f, name3 = basename(f).toLowerCase(), users = use.users.get(f);
+      if (three.has(name3) && dirname(at) === folder && count.get(name3) === 1 && !use.pinned.has(f) && users && users.size === 1 && users.has(it.path)) {
+        const inner = join(join(folder, THREE_DIR), basename(f));
+        if (!all.has(inner)) to = inner;
       }
       if (to && all.has(to)) { if (from && f.startsWith(from + '/')) throw new Error('Det finnes allerede en fil som heter ' + to); to = null; }
       if (to) moves.push([f, to]);
@@ -698,7 +714,7 @@
     for (const i of items) for (const f of [...i.images, ...i.receipts, ...(i.originals || []), ...(i.docs || [])]) if (f.path) dirs.push(dirname(f.path));
     // a thing's own folder is not where shared files go
     const own = new Set(items.map(i => ownFolder(i.path)).filter(Boolean));
-    const common = mostCommon(dirs.filter(d => d !== itemsDir && !own.has(d)));
+    const common = mostCommon(dirs.filter(d => d !== itemsDir && !own.has(d) && !own.has(dirname(d))));
     if (common !== undefined) return common;
     return join(dirname(itemsDir), 'Filer');
   }
@@ -974,7 +990,7 @@
     HOW, HOW_NAMES, howOf, acquisition, saved,
     OCCASIONS, parseOccasion, occasionText, giftYear, givers, isGift, NONE, giftFits, giftChoices, giftEvents, guessOccasion,
     HISTORY, NOW, splitHistory, joinHistory, sortHistory, historyLine, historyWhen, histDate,
-    BOOK_TAG, book, bookText, counted, groupValue, folderName, ownFolder, container, partsFolder, notePath, booksIn, linksIn, fileUse, relocation, baseWithFolders, newFile, newNote, BOOK_SORTS, bookMatches, isbn13, lastName,
+    BOOK_TAG, book, bookText, counted, groupValue, folderName, ownFolder, container, partsFolder, notePath, booksIn, linksIn, fileUse, THREE_DIR, threeOnly, relocation, baseWithFolders, newFile, newNote, BOOK_SORTS, bookMatches, isbn13, lastName,
     CATEGORIES, DEFAULT_RATES, FALLBACK_RATE, rateOf, valueAt, totalToday, warrantyDays, warrantySoon, addYears,
     byCategory, byPlace, timeline, qrText, qrPath, toDate,
     splitCodes, isImei, loanDays, LONG_CATS, complaintYears, autoWarranty,
