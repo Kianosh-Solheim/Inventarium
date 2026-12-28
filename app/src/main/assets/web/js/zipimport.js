@@ -446,14 +446,16 @@
     const wantedBy = e => [...wants].filter(([t, set]) => t.files.includes(e) && set.has(low(e.name))).map(([t]) => t);
     const kept = new Set([...wants.values()].flatMap(s => [...s]));
     const written = new Set();
+    const threeOnly = text => { const d = FM.parse(text); return M.threeOnly(FM.props(d), d.body); };
     for (const [t, text] of texts) {
       if (t.choice === 'merge' && text === t.mine) continue;
       const path = dest.get(t), step = { label: final.get(t), kind: t.kind, choice: t.choice, files: [], path, text, replace: t.choice === 'zip' || t.choice === 'merge' ? path : null, trash: [] };
+      const three = t.kind === 'note' || !M.ownFolder(path) ? new Set() : threeOnly(text);
       for (const e of t.files) {
         if (e.twin || written.has(e) || !wants.get(t).has(low(e.name))) continue;
         written.add(e);
         const own = t.kind === 'note' ? M.dirname(e.path) : M.ownFolder(path) || filesDir;
-        step.files.push({ entry: e, path: M.join(wantedBy(e).length > 1 && t.kind !== 'note' ? filesDir : own, e.name) });
+        step.files.push({ entry: e, path: M.join(wantedBy(e).length > 1 && t.kind !== 'note' ? filesDir : three.has(low(e.name)) ? M.join(own, M.THREE_DIR) : own, e.name) });
       }
       if (t.choice === 'zip' && vault.use) for (const [f, users] of vault.use.users) {
         if (users.size === 1 && users.has(path) && !vault.use.pinned.has(f) && !kept.has(low(M.basename(f)))) step.trash.push(f);

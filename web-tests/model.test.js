@@ -513,3 +513,22 @@ test('the kind of paper is written on a wrapped gift, a simple bow on a square p
   assert.deepEqual([t.paper, t.simpleBow, M.threeOf({}, 'a.md', null).simpleBow], ['Blankt og slitt', true, false]);
   assert.deepEqual([M.paperOf('Blankt og slitt'), M.paperOf('Matt'), M.paperOf('Folie'), M.paperOf('')], [{ gloss: true, worn: true, foil: false }, { gloss: false, worn: false, foil: false }, { gloss: true, worn: false, foil: true }, null]);
 });
+
+test('pictures only for the 3D view go in a folder of their own; a cover, a shared or a pinned one stays', () => {
+  const text = '---\ntags: [Inventarium]\nPhoto: "[[front.jpg]]"\n3D forside: "[[front.jpg]]"\n3D bakside: "[[back.jpg]]"\n3D kort: "[[kort.jpg]]"\n3D topp: "[[felles.jpg]]"\n3D rygg: "[[T/Vase/rygg.jpg]]"\n3D-modell: "[[Vase.glb]]"\n---\nSe ![[kort.jpg]]\n';
+  const files = ['T/Vase/Vase.md', 'T/Bolle/Bolle.md', ...['front.jpg', 'back.jpg', 'kort.jpg', 'felles.jpg', 'rygg.jpg', 'Vase.glb'].map(f => 'T/Vase/' + f)];
+  const idx = M.fileIndex(files), use = M.fileUse([{ path: 'T/Vase/Vase.md', text }, { path: 'T/Bolle/Bolle.md', text: '![[felles.jpg]]' }], idx, []);
+  const it = M.item('T/Vase/Vase.md', text, idx), move = ['T/Vase/back.jpg', 'T/Vase/3D-bilder/back.jpg'];
+  assert.deepEqual(M.relocation(it, 'T', 'Vase', files, use).moves, [move]);
+  // with a new name at the same time
+  assert.ok(M.relocation(it, 'T', 'Krukke', files, use).moves.some(([a, b]) => a === move[0] && b === 'T/Krukke/3D-bilder/back.jpg'));
+  // done once, it is done, and the links still find them
+  const after = files.map(f => f === move[0] ? move[1] : f), idx2 = M.fileIndex(after), it2 = M.item('T/Vase/Vase.md', text, idx2);
+  const use2 = M.fileUse([{ path: 'T/Vase/Vase.md', text }], idx2, []);
+  assert.equal(it2.three.sides.back.path, move[1]);
+  assert.ok(!M.relocation(it2, 'T', 'Vase', after, use2).moves.some(m => m[0] === move[1]));
+  assert.ok(M.relocation(it2, 'T', 'Krukke', after, use2).moves.some(([a, b]) => a === move[1] && b === 'T/Krukke/3D-bilder/back.jpg'));
+  // from side by side in one folder, straight to the right place
+  const flat = ['T/Vase.md', 'Filer/back.jpg'], fi = M.fileIndex(flat), t = '---\ntags: [Inventarium]\n3D bakside: "[[back.jpg]]"\n---\n';
+  assert.deepEqual(M.relocation(M.item('T/Vase.md', t, fi), 'T', 'Vase', flat, M.fileUse([{ path: 'T/Vase.md', text: t }], fi, [])).moves, [['Filer/back.jpg', 'T/Vase/3D-bilder/back.jpg'], ['T/Vase.md', 'T/Vase/Vase.md']]);
+});

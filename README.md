@@ -36,18 +36,19 @@ Felt appen ikke kjenner, blir stående urørt. Navn og logo for samlingen lagres
 
 ### Egen mappe til hver ting
 
-Hver ting og bok har sin egen mappe med notatet og filene bare den bruker: bilder, kvittering og 3D-filer.
+Hver ting og bok har sin egen mappe med notatet og filene bare den bruker: bilder, kvittering og 3D-filer. Bilder som
+bare 3D-visningen bruker (papir, kort, rygg og bakside), ligger i undermappen `3D-bilder`; er forsiden også omslaget, ligger den ved notatet.
 
 ```
 Inventarium/Inventarium - alle eiendeler/Lampe/Lampe.md, Lampe.jpg, kvittering.pdf
 Inventarium/Inventarium - alle eiendeler/Maleri/Maleri.md
 Inventarium/Inventarium - alle eiendeler/Maleri/Ramme/Ramme.md      en del av samlingen Maleri
-Inventarium/Bøker/Momo/Momo.md, Momo (omslag).jpg, Momo (3D rygg).jpg
+Inventarium/Bøker/Momo/Momo.md, Momo (omslag).jpg, 3D-bilder/Momo (3D rygg).jpg
 Inventarium/Filer/                                                  filer flere ting deler
 ```
 
 Får tingen nytt navn, flytter hele mappen med. Eldre notater som ligger side om side, leses som før og får egen mappe
-når de lagres på nytt, eller alle på én gang med **Flytt til egne mapper** i innstillingene, som først viser hva som
+når de lagres på nytt, eller alle på én gang med **Rydd i mapper** i innstillingene, som først viser hva som
 flyttes. Filer som flere notater bruker, eller som noe lenker til med full sti, blir liggende. Obsidian-tabeller
 (`.base`) som bare viser notater rett i mappen (`file.folder == "…"`), endres til å se i undermappene også (`file.inFolder("…")`).
 
@@ -184,7 +185,7 @@ Før noe lagres, vises hva som er nytt, hva som er helt likt (hoppes over) og hv
 - **Slå sammen**: tomme felt fylles fra zip-filen, bilder, kvitteringer og historikk fra begge beholdes, og der begge har en verdi, gjelder din med mindre du trykker på den andre. Det gamle notatet går til `.trash`.
 - **Behold begge**: den fra zip-filen får et tall i navnet.
 
-Hver ting legges i sin egen mappe med filene sine. En fil med et navn som er i bruk, får et nytt navn, og lenkene følger med. Skjulte mapper (`.obsidian`, `.inventarium`) hentes ikke, så innstillingene endres ikke. Koden ligger i `js/zipimport.js`.
+Hver ting legges i sin egen mappe med filene sine, og 3D-bildene i undermappen `3D-bilder`. En fil med et navn som er i bruk, får et nytt navn, og lenkene følger med. Skjulte mapper (`.obsidian`, `.inventarium`) hentes ikke, så innstillingene endres ikke. Koden ligger i `js/zipimport.js`.
 
 ## Importer bøker fra CSV
 

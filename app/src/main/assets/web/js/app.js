@@ -1509,13 +1509,13 @@
     ov.querySelector('.in button').focus();
   }
 
-  /** Writes the new 3D pictures and files, and returns what the note links to. */
+  /** Writes the new 3D pictures (in a folder of their own, but a front that becomes the cover beside the note) and files, and returns what the note links to. */
   async function storeThree(D, name, dir, taken) {
-    const put = async (file, blob) => { const p = M.newFile(dir, file, taken); await S.store.writeBlob(p, blob); taken.add(p); return M.basename(p); };
+    const put = async (file, blob, to = dir) => { const p = M.newFile(to, file, taken); await S.store.writeBlob(p, blob); taken.add(p); return M.basename(p); };
     const out = { models: [], sides: {}, bag: D.three.bag, roll: D.three.roll, bow: D.three.bow, cardFace: D.three.cardFace, paper: D.three.paper, simpleBow: D.three.simpleBow, longBow: D.three.longBow, twine: D.three.twine, folds: D.three.folds };
     for (const [k, f] of Object.entries(D.three.sides)) {
       if (M.GIFT_SIDES.includes(k) && D.how !== 'gave') continue;
-      out.sides[k] = f.blob ? await put(name + ' (' + M.SIDES[k] + ').jpg', f.blob) : f.path ? M.basename(f.path) : f.link;
+      out.sides[k] = f.blob ? await put(name + ' (' + M.SIDES[k] + ').jpg', f.blob, k === 'front' && !D.images.length ? dir : M.join(dir, M.THREE_DIR)) : f.path ? M.basename(f.path) : f.link;
     }
     for (const m of D.three.models) out.models.push(m.blob ? await put(M.safeName(m.name.replace(/\.[^.]+$/, '')) + '.' + M.ext(m.name), m.blob) : m.path ? M.basename(m.path) : m.link);
     return out;
@@ -3805,7 +3805,7 @@
   }
   function tidySection() {
     const list = tidyPlan(), T = S.tidy || (S.tidy = { open: false, at: 0, running: false, msg: '' });
-    if (!list.length && !T.msg) return h('p', { class: 'hint' }, 'Hver ting og bok har sin egen mappe, med notatet, bildene, kvitteringen og 3D-filene.');
+    if (!list.length && !T.msg) return h('p', { class: 'hint' }, 'Hver ting og bok har sin egen mappe, med notatet, bildene, kvitteringen og 3D-filene. Bilder som bare 3D-visningen bruker, ligger i undermappen ' + M.THREE_DIR + '.');
     const can = list.filter(t => t.plan), nFiles = can.reduce((n, t) => n + t.plan.moves.filter(m => !/\.md$/i.test(m[0])).length, 0);
     const say = h('p', { class: 'progress', role: 'status' }, T.msg);
     const run = async () => {
@@ -3817,19 +3817,19 @@
         await new Promise(r => setTimeout(r));
       }
       T.running = false; T.open = false;
-      T.msg = done + (done === 1 ? ' ting' : ' ting og bøker') + ' har fått egen mappe.' + (failed.length ? ' Kunne ikke flytte ' + failed.length + ': ' + failed.slice(0, 3).join('; ') : '');
+      T.msg = done + (done === 1 ? ' ting' : ' ting og bøker') + ' er ryddet.' + (failed.length ? ' Kunne ikke flytte ' + failed.length + ': ' + failed.slice(0, 3).join('; ') : '');
       await load(); render();
     };
     say.id = 'tidysay';
     return h('div', { class: 'box tidy', style: 'padding:12px 14px;display:flex;flex-direction:column;gap:10px' },
-      h('b', {}, 'Egen mappe til hver ting'),
-      list.length ? h('span', { class: 'soft', style: 'font-size:14px' }, can.length + ' ting og bøker får sin egen mappe, og ' + nFiles + ' filer som bare én av dem bruker, flyttes dit. Filer som flere deler, blir liggende. Ingenting slettes, og lenkene virker som før.') : null,
+      h('b', {}, 'Rydd filene i mapper'),
+      list.length ? h('span', { class: 'soft', style: 'font-size:14px' }, can.length + (can.length === 1 ? ' ting ryddes' : ' ting og bøker ryddes') + ', og ' + nFiles + (nFiles === 1 ? ' fil' : ' filer') + ' flyttes. Hver får sin egen mappe, og bilder som bare 3D-visningen bruker, legges i undermappen ' + M.THREE_DIR + '. Filer som flere deler, blir liggende. Ingenting slettes, og lenkene virker som før.') : null,
       list.length ? h('details', { open: T.open, ontoggle: e => { T.open = e.target.open; } }, h('summary', { style: 'cursor:pointer;color:var(--gules);min-height:32px' }, 'Se hva som flyttes'),
         h('ul', { style: 'margin:4px 0 0;padding-left:18px;font-size:13px;line-height:1.6;max-height:320px;overflow:auto;overflow-wrap:anywhere' }, list.map(t => h('li', {}, h('b', {}, t.x.name),
-          t.error ? h('span', { class: 'warnText' }, ': ' + t.error) : [': til ' + t.plan.folder, h('div', { class: 'soft' }, t.plan.moves.map(m => M.basename(m[0])).join(', '))])))) : null,
+          t.error ? h('span', { class: 'warnText' }, ': ' + t.error) : [': til ' + t.plan.folder, h('div', { class: 'soft' }, t.plan.moves.map(m => m[1].slice(t.plan.folder.length + 1)).join(', '))])))) : null,
       can.length ? h('div', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap' }, h('button', { class: 'btn small primary', type: 'button', disabled: T.running, onclick: async () => {
-        if (await ask('Gi ' + can.length + ' ting og bøker egen mappe? Ta gjerne en backup først.', 'Flytt')) run();
-      } }, T.running ? 'Flytter …' : 'Flytt til egne mapper'), h('span', { class: 'hint' }, 'Ta gjerne en backup først.')) : null,
+        if (await ask('Rydde filene til ' + can.length + (can.length === 1 ? ' ting' : ' ting og bøker') + '? Ta gjerne en backup først.', 'Flytt')) run();
+      } }, T.running ? 'Flytter …' : 'Rydd i mapper'), h('span', { class: 'hint' }, 'Ta gjerne en backup først.')) : null,
       say);
   }
 
