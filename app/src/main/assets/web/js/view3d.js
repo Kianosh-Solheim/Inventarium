@@ -1037,16 +1037,23 @@
     /**
      * The cardboard box a parcel was sent in, lying with the address up when [lies], round something of size [pack].
      * Its left end opens: [pics].end folds up from the front, and .flap, with a lip that was tucked in, down from the
-     * back. open(p) opens it, draws the box off what is in it and takes it away; hold(p) is how far the contents have
+     * back. One with the address on its long way up stands and opens at the top. open(p) opens it, draws the box off what is in it and takes it away; hold(p) is how far the contents have
      * come out by then, to the left, and how high they lie on the board.
      */
     function crate(pics, pack, lies) {
+      // with the address on its long way up it stands, and opens at the top: the same box, a quarter round
+      const tall = !lies && pics.front.width < pics.front.height, quarter = (c, n) => c && blank(n % 2 ? c.height : c.width, n % 2 ? c.width : c.height, (x, W, H) => { x.translate(W / 2, H / 2); x.rotate(n * Math.PI / 2); x.drawImage(c, -c.width / 2, -c.height / 2); });
+      if (tall) {
+        pics = { front: quarter(pics.front, 3), back: quarter(pics.back, 1), end: quarter(pics.top, 2), far: pics.bottom, bottom: quarter(pics.end, 3), top: quarter(pics.far, 1), flap: pics.flap };
+        const seen = pack.view || pack; pack = { w: seen.h, h: seen.w, t: pack.t };
+      }
       const { front } = pics, rl = front.width / front.height, sides = pics.top || pics.bottom;
       const rd = pics.end || pics.far ? (pics.end || pics.far).height / (pics.end || pics.far).width : sides ? sides.height / sides.width * rl : 0.27;
       const deep = lies && pack.view ? pack.view.h : pack.t, h = Math.max((lies || !pack.view ? pack.h : pack.view.h) * 1.1, pack.w * 1.1 / rl, deep * 1.06 / rd), l = h * rl, d = h * rd, k = h * 0.011;
       // the paper between the prints, and the brown of the board with its flutes
       const few = blank(48, 48, x => x.drawImage(front, 0, 0, 48, 48)).getContext('2d').getImageData(0, 0, 48, 48).data, tones = [];
-      for (let i = 0; i < few.length; i += 4) tones.push([few[i], few[i + 1], few[i + 2]]);
+      // from the rim, since a large label is not the box
+      for (let i = 0; i < few.length; i += 4) { const x = i / 4 % 48, y = Math.floor(i / 192); if (Math.min(x, y, 47 - x, 47 - y) < 4) tones.push([few[i], few[i + 1], few[i + 2]]); }
       tones.sort((a, b) => a[0] + a[1] + a[2] - b[0] - b[1] - b[2]);
       const rnd = dice(19), pale = plain(css(tones[Math.round(tones.length * 0.72)]), 0.85), board = (W, H, down) => blank(W, H, x => {
         x.fillStyle = '#b08d63'; x.fillRect(0, 0, W, H);
@@ -1087,20 +1094,22 @@
         return { s, n: turn(-l / 2 + k * 2.2, s * (h / 2 - k), 0, place(both, minus(Z).multiplyScalar(-s), Y.clone().multiplyScalar(s), 0, 0, 0)) };
       });
       shadows(g);
-      const at = [lies ? 0 : (h - (pack.stands || pack.h)) / 2, lies ? (d - pack.t) / 2 : 0], way = (l + pack.w) / 2 + d, node = new T.Group().add(g);
+      const at = [lies ? 0 : (h - (pack.stands || pack.h)) / 2, lies ? (d - pack.t) / 2 : 0], way = (l + pack.w) / 2 + d, node = new T.Group().add(g), stand = new T.Group().add(node);
+      if (tall) stand.rotation.z = -Math.PI / 2;
       const ease = x => { const c = Math.max(0, Math.min(1, x)); return c * c * (3 - 2 * c); }, slide = p => ease((p - 0.36) / 0.4);
       function open(p) {
         const up = ease(p / 0.2), down = ease((p - 0.13) / 0.2), wide = ease((p - 0.24) / 0.14), gone = ease((p - 0.72) / 0.17);
-        node.visible = gone < 1; node.position.set(way * (slide(p) * 0.5 + gone * 0.15), ...at);
+        node.visible = gone < 1; if (tall) node.position.x = (pack.w - l) / 2; else node.position.set(way * (slide(p) * 0.5 + gone * 0.15), ...at);
         outer.rotation.y = up * 2.55; tuck.rotation.y = -down * 1.55; lip.rotation.y = Math.PI / 2 * (1 - 0.94 * ease((p - 0.1) / 0.16));
         for (const { s, n } of small) n.rotation.z = -s * wide * 2;
         for (const m of mats) { m.transparent = gone > 0; m.opacity = 1 - gone; m.depthWrite = gone < 0.5; }
         g.traverse(n => { if (n.isMesh) n.castShadow = gone < 0.4; });
       }
-      const hold = p => { const back = ease((p - 0.74) / 0.26); return [-way * 0.5 * slide(p) * (1 - back), k * (1 - back)]; };
+      const hold = p => { const back = ease((p - 0.74) / 0.26); return tall ? [0, k + (way * slide(p) - k) * (1 - back)] : [-way * 0.5 * slide(p) * (1 - back), k * (1 - back)]; };
       const room = lies;   // it is seen from high up, so its depth takes height too
       open(0);
       const size = (w, high) => Object.assign(lies ? { w, h: high, t: h } : { w, h, t: high }, { room });
+      if (tall) return { node: stand, open, hold, lies, w: h, h: l, t: d, travel: { w: h, h: l + pack.w * 1.1, t: d }, tilt: 0.3 };
       return { node, open, hold, lies, w: l, h: lies ? d : h, t: lies ? h : d, travel: size(l + pack.w * 0.9, d * 1.5), room, tilt: lies ? 0.75 : 0.3 };
     }
 
@@ -1199,7 +1208,10 @@
       if (document.fonts) await Promise.race([Promise.all(['600 40px "EB Garamond"', 'italic 500 40px "EB Garamond"'].map(f => document.fonts.load(f))).catch(() => {}), new Promise(r => setTimeout(r, 1500))]);
       const cover = front || (thing.book ? photo || blank(700, 1000, (x, w, h) => { x.fillStyle = '#7E1820'; x.fillRect(0, 0, w, h); x.fillStyle = '#f4efe2'; x.textAlign = 'center'; x.font = '600 64px "EB Garamond",Georgia,serif'; thing.title.split(/\s+/).reduce((l, t) => { const c = l[l.length - 1]; if (c && (c + ' ' + t).length < 18) l[l.length - 1] = c + ' ' + t; else l.push(t); return l; }, []).slice(0, 8).forEach((t, k) => x.fillText(t, w / 2, 260 + k * 76, w - 80)); }) : null);
       const flat = c => blank(8, 8, x => { x.fillStyle = css(edgeColour(c)); x.fillRect(0, 0, 8, 8); });
-      if (cover && thing.book) inner = make.book(cover, spine || plainSpine(cover, thing.title, thing.author, Math.max(0.05, Math.min(0.32, (thing.pages || 280) / 2400))), back || flat(cover));
+      // a book with a 3D file of its own is that model, not one put together from its pictures
+      if (thing.book && models.length) try { models[0].shape = make.model(await readModel(T, models[0].name, await models[0].load())); innerModel = models[0]; inner = innerModel.shape; } catch (e) { /* shown from its pictures, and the file's own stage says what is wrong */ }
+      if (inner) { /* made from its file */ }
+      else if (cover && thing.book) inner = make.book(cover, spine || plainSpine(cover, thing.title, thing.author, Math.max(0.05, Math.min(0.32, (thing.pages || 280) / 2400))), back || flat(cover));
       else if (cover && thing.folds) inner = make.sheet(cover, back, thing.folds);
       else if (cover) inner = make.block(cover, spine, back || flat(cover), top);
       else if (wrap && models.length) { innerModel = models[0]; innerModel.shape = make.model(await readModel(T, innerModel.name, await innerModel.load())); inner = innerModel.shape; }
@@ -1216,8 +1228,8 @@
       if (ship && pack) {
         const lies = !!(parcel && parcel.lie), hung = parcel && cf && (thing.bag || thing.roll || thing.bow || envelope) && !((thing.simpleBow || thing.twine) && ci && !envelope);
         let load = pack;
-        // a card that does not hang on the parcel lay beside it in the box
-        if (card && !hung) {
+        // a card that does not hang on the parcel lay beside it in the box, unless it has an envelope and came by itself
+        if (card && !hung && !envelope) {
           const n = cf && cb && !ci ? make.tag(cf, cb) : make.card(cf || blank(70, 100, (x, w, h) => { x.fillStyle = '#f7f4ec'; x.fillRect(0, 0, w, h); }), ci, cb, thing), gap = pack.w * 0.07, view = pack.view || pack, w = pack.w + gap + n.closed.w;
           n.open(0, 1); n.mats = []; n.node.traverse(o => n.mats.push(...[].concat(o.material || []))); n.node.position.set(-(pack.w + n.closed.w) / 2 - gap, lies ? 0 : (n.closed.h - pack.h) / 2, lies ? 0.012 - pack.t / 2 : 0);
           loose = Object.assign(n, { shift: (n.closed.w + gap) / 2 });
@@ -1234,7 +1246,8 @@
     if (inner) stages.push(['inner', thing.book ? 'Boken' : parcel ? 'Gaven' : 'Tingen']);
     if (card) stages.push(['card', 'Kortet']);
     const rest = models.filter(m => m !== innerModel);
-    rest.forEach((m, k) => stages.push(['model' + k, rest.length > 1 ? 'Modell ' + (k + 1) : '3D-modell']));
+    const called = name => { const c = (/\(([^()]{2,24})\)\.[^.]+$/.exec(name) || [])[1]; return c && c[0].toUpperCase() + c.slice(1); };   // «Tittel (uten bånd).glb» gives «Uten bånd»
+    rest.forEach((m, k) => stages.push(['model' + k, called(m.name) || (rest.length > 1 ? 'Modell ' + (k + 1) : '3D-modell')]));
     if (!stages.length) { fail(new Error('Bildene til 3D-visningen finnes ikke i mappen.')); return end(); }
 
     const gift = new T.Group(), held = new T.Group(); if (inner) held.add(inner.node); if (parcel) held.add(parcel.node); if (loose) held.add(loose.node); gift.add(held); if (crate) gift.add(crate.node); scene.add(gift);
