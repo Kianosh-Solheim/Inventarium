@@ -1244,6 +1244,7 @@
     if (crate) stages.push(['box', 'Esken']);
     if (parcel) stages.push(['wrap', 'Innpakket']);
     if (inner) stages.push(['inner', thing.book ? 'Boken' : parcel ? 'Gaven' : 'Tingen']);
+    if (letter) stages.push(['letter', 'Konvolutten']);
     if (card) stages.push(['card', 'Kortet']);
     const rest = models.filter(m => m !== innerModel);
     const called = name => { const c = (/\(([^()]{2,24})\)\.[^.]+$/.exec(name) || [])[1]; return c && c[0].toUpperCase() + c.slice(1); };   // «Tittel (uten bånd).glb» gives «Uten bånd»
@@ -1252,7 +1253,7 @@
 
     const gift = new T.Group(), held = new T.Group(); if (inner) held.add(inner.node); if (parcel) held.add(parcel.node); if (loose) held.add(loose.node); gift.add(held); if (crate) gift.add(crate.node); scene.add(gift);
     if (card) scene.add(card.node); if (letter) scene.add(letter.node);
-    const size = () => S.stage === 'card' ? letter && letter.view(S.outP) || (S.cardTo ? card : Object.assign({}, card, card.closed)) : S.stage.startsWith('model') ? rest[Number(S.stage.slice(5))].shape || { w: 1, h: 1, t: 1 } : S.stage === 'box' ? crate : S.stage === 'wrap' ? loose && loose.view || parcel.view || parcel : inner;
+    const size = () => S.stage === 'letter' ? letter.view(0) : S.stage === 'card' ? letter && letter.view(S.outP) || (S.cardTo ? card : Object.assign({}, card, card.closed)) : S.stage.startsWith('model') ? rest[Number(S.stage.slice(5))].shape || { w: 1, h: 1, t: 1 } : S.stage === 'box' ? crate : S.stage === 'wrap' ? loose && loose.view || parcel.view || parcel : inner;
 
     // ---- the camera keeps its angle and moves in or out so the thing fits
     let fitTo = 4;
@@ -1274,11 +1275,13 @@
       if (id === 'card' && was === 'box' && loose && !still) { await show(parcel ? 'wrap' : 'inner'); S.next = 'card'; return; }
       S.stage = id;
       [...tabs.children].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.id === id)));
+      // on a narrow screen the row of tabs may be wider than the screen
+      const on = tabs.querySelector('[aria-pressed=true]'); if (on) tabs.scrollLeft = on.offsetLeft - tabs.offsetLeft - (tabs.clientWidth - on.offsetWidth) / 2;
       msg.hidden = true;
       const unpacks = x => x === 'box' || x === 'wrap' || x === 'inner';
       gift.visible = unpacks(id);
       if (card) card.node.visible = id === 'card';
-      if (letter) letter.node.visible = false;
+      if (letter) { letter.node.visible = false; if (id === 'letter') letter.open(0); }
       rest.forEach((m, k) => { if (m.shape) m.shape.node.visible = id === 'model' + k; });
       if (id.startsWith('model')) {
         const m = rest[Number(id.slice(5))];
@@ -1298,15 +1301,23 @@
       S.spin = watch ? (S.spin + (S.turned ? Math.PI : 0)) % (2 * Math.PI) : 0; S.turned = false;
       if (id !== 'card' || letter) S.cardTo = S.cardP = 0;
       // it comes out of its envelope each time it is asked for
-      S.outP = id === 'card' && letter && !still ? 0 : 1; if (letter && id === 'card') letter.open(S.outP);
+      S.outP = id === 'card' && letter && !still ? 0 : 1;
+      const opens = id === 'card' && was === 'letter' && !still;
+      if (opens) {
+        // seen from behind it is not turned first: the envelope and the camera go half a round together, which looks the same
+        const v = camera.position.clone().sub(controls.target);
+        if (v.z < 0) { S.outP = 0.34; v.x = -v.x; v.z = -v.z; camera.position.copy(controls.target).add(v); }
+        S.spin = 0.3 - Math.atan2(v.x, v.z);
+      }
+      if (letter && id === 'card') letter.open(S.outP);
       // a box with a picture of its top is seen a little from above
-      const up = id === 'inner' && inner.tilt || id === 'wrap' && parcel.tilt || id === 'box' && crate.tilt || 0.2; S.tilt = watch ? up : null;
-      if (!watch) { controls.target.set(0, midY(size()), 0); look(id === 'card' ? 0.3 : -0.5, up); }
+      const up = id === 'inner' && inner.tilt || id === 'wrap' && parcel.tilt || id === 'box' && crate.tilt || 0.2; S.tilt = watch || opens ? up : null;
+      if (!watch && !opens) { controls.target.set(0, midY(size()), 0); look(id === 'card' ? 0.3 : -0.5, up); }
       fit(); label();
-      if (!watch || first) { const d = camera.position.clone().sub(controls.target).setLength(fitTo * (first && !still ? 1.35 : 1)); camera.position.copy(controls.target).add(d); }
+      if (!watch && !opens || first) { const d = camera.position.clone().sub(controls.target).setLength(fitTo * (first && !still ? 1.35 : 1)); camera.position.copy(controls.target).add(d); }
     }
     function label() {
-      const text = S.stage === 'box' ? 'Åpne esken' : S.stage === 'wrap' && inner ? 'Pakk opp' : S.stage === 'inner' && parcel ? 'Pakk inn igjen' : S.stage === 'inner' && crate ? 'Legg i esken igjen' : S.stage === 'card' ? (card.turns ? 'Snu kortet' : S.cardTo ? 'Lukk kortet' : 'Åpne kortet') : '';
+      const text = S.stage === 'box' ? 'Åpne esken' : S.stage === 'wrap' && inner ? 'Pakk opp' : S.stage === 'inner' && parcel ? 'Pakk inn igjen' : S.stage === 'inner' && crate ? 'Legg i esken igjen' : S.stage === 'letter' ? 'Ta ut kortet' : S.stage === 'card' ? (card.turns ? 'Snu kortet' : S.cardTo ? 'Lukk kortet' : 'Åpne kortet') : '';
       act.hidden = !text; act.textContent = text; round.hidden = S.stage === 'card' && !!card.turns;
     }
     /** Shows the other side: the underside of what lies down, the back of what stands. */
@@ -1319,6 +1330,7 @@
       if (S.stage === 'box') show(parcel ? 'wrap' : 'inner');
       else if (S.stage === 'wrap' && inner) show('inner');
       else if (S.stage === 'inner' && (parcel || crate)) show(parcel ? 'wrap' : 'box');
+      else if (S.stage === 'letter') show('card');
       else if (S.stage === 'card') { if (S.outP < 1) { S.outP = 1; letter.open(1); } S.cardTo = S.cardTo ? 0 : 1; if (still) S.cardP = S.cardTo; if (S.cardTo) look(0, 0.12); fit(); label(); }
     }
     act.addEventListener('click', press);
@@ -1333,11 +1345,12 @@
       const r = cv.getBoundingClientRect();
       ray.setFromCamera(new T.Vector2((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2), camera);
       if (S.stage === 'card' && S.outP < 1 ? ray.intersectObject(letter.node, true).length : S.stage === 'card' && ray.intersectObject(card.node, true).length) return press();
+      if (S.stage === 'letter' && ray.intersectObject(letter.node, true).length) return press();
       if (S.stage !== 'wrap' && S.stage !== 'box') return;
       if (loose && S.stage === 'wrap' && ray.intersectObject(loose.node, true).length) return show('card');
       const hit = ray.intersectObject(gift, true)[0];
-      // the envelope on the parcel is the way to the card
-      if (hit) { if (letter && S.stage === 'wrap' && hit.object.userData.envelope) show('card'); else press(); }
+      // the envelope on the parcel comes closer, still closed
+      if (hit) { if (letter && S.stage === 'wrap' && hit.object.userData.envelope) show('letter'); else press(); }
     });
     cv.addEventListener('keydown', e => {
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); const v = camera.position.clone().sub(controls.target); v.applyAxisAngle(new T.Vector3(0, 1, 0), e.key === 'ArrowLeft' ? 0.22 : -0.22); camera.position.copy(controls.target).add(v); }
@@ -1377,7 +1390,7 @@
       gift.rotation.x = -lie * Math.PI / 2; gift.position.y = lie ? stood * Math.sin((1 - lie) * Math.PI / 2) + parcel.t / 2 * Math.cos((1 - lie) * Math.PI / 2) : stood;
       if (S.stage.startsWith('model')) { const s = rest[Number(S.stage.slice(5))].shape; if (s) s.node.position.y = midY(s); }
       const k = Math.min(1, dt * 4), v = camera.position.clone().sub(controls.target);
-      if (S.spin) { const a = still ? S.spin : Math.min(S.spin, dt * (0.5 + 3 * Math.abs(Math.sin(S.spin / 2)))); v.applyAxisAngle(new T.Vector3(0, 1, 0), a); S.spin -= a; }
+      if (S.spin) { const a = still ? S.spin : Math.sign(S.spin) * Math.min(Math.abs(S.spin), dt * (0.5 + 3 * Math.abs(Math.sin(S.spin / 2)))); v.applyAxisAngle(new T.Vector3(0, 1, 0), a); S.spin -= a; }
       const busy = S.wrapP > 0.02 && S.wrapP < 0.98 && S.wrapP !== S.wrapTo && !boxes, far = boxes && S.boxP > 0.1 && S.boxP < 0.86 ? crate.travel : busy && parcel.travel && S.wrapP < 0.8 ? parcel.travel : null;
       controls.target.y += (midY(far || size()) - controls.target.y) * k;
       if (moving) {
