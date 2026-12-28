@@ -521,6 +521,7 @@ body:has(.updbar) .toast{bottom:140px}
 .v3-msg{position:absolute;left:24px;right:24px;top:45%;margin:0;text-align:center;font:italic 500 19px var(--serif);color:#4A4233}
 .v3-msg[hidden]{display:none}
 .v3-bar{display:flex;flex-direction:column;align-items:center;gap:12px;padding:8px 16px calc(20px + env(safe-area-inset-bottom))}
+.v3-acts{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
 .v3-bar .btn[hidden]{display:none}
 .v3-bar .btn.primary{background:#A8202B;border-color:#A8202B;color:#fff;min-width:170px}
 .v3-tabs{display:inline-flex;max-width:100%;overflow-x:auto;padding:3px;border-radius:22px;background:rgba(60,50,30,.14)}

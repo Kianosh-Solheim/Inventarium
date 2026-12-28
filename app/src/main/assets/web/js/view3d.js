@@ -1087,7 +1087,7 @@
         return { s, n: turn(-l / 2 + k * 2.2, s * (h / 2 - k), 0, place(both, minus(Z).multiplyScalar(-s), Y.clone().multiplyScalar(s), 0, 0, 0)) };
       });
       shadows(g);
-      const at = [lies ? 0 : (h - pack.h) / 2, lies ? (d - pack.t) / 2 : 0], way = (l + pack.w) / 2 + d, node = new T.Group().add(g);
+      const at = [lies ? 0 : (h - (pack.stands || pack.h)) / 2, lies ? (d - pack.t) / 2 : 0], way = (l + pack.w) / 2 + d, node = new T.Group().add(g);
       const ease = x => { const c = Math.max(0, Math.min(1, x)); return c * c * (3 - 2 * c); }, slide = p => ease((p - 0.36) / 0.4);
       function open(p) {
         const up = ease(p / 0.2), down = ease((p - 0.13) / 0.2), wide = ease((p - 0.24) / 0.14), gone = ease((p - 0.72) / 0.17);
@@ -1146,13 +1146,14 @@
 
   async function open(thing) {
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const cv = el('canvas', { class: 'v3-canvas', tabindex: '0', role: 'img', 'aria-label': thing.title + ' i 3D. Dra for å snu, eller bruk venstre og høyre piltast.' });
+    const cv = el('canvas', { class: 'v3-canvas', tabindex: '0', role: 'img', 'aria-label': thing.title + ' i 3D. Dra for å snu, eller bruk piltastene.' });
     const msg = el('p', { class: 'v3-msg', role: 'status' }, 'Bygger 3D-visningen …');
     const tabs = el('div', { class: 'v3-tabs', role: 'group', 'aria-label': 'Hva som vises' });
     const act = el('button', { class: 'btn primary', type: 'button' }); act.hidden = true;
+    const round = el('button', { class: 'btn', type: 'button', onclick: () => turnRound() }, 'Snu'); round.hidden = true;
     const ov = el('div', { class: 'overlay v3', role: 'dialog', 'aria-label': thing.title + ' i 3D' },
       el('div', { class: 'ob' }, el('span', {}, thing.title), el('button', { class: 'btn small', type: 'button', onclick: () => ov.remove() }, 'Lukk')),
-      el('div', { class: 'v3-stage' }, cv, msg), el('div', { class: 'v3-bar' }, act, tabs));
+      el('div', { class: 'v3-stage' }, cv, msg), el('div', { class: 'v3-bar' }, el('div', { class: 'v3-acts' }, act, round), tabs));
     ov.addEventListener('keydown', e => { if (e.key === 'Escape') ov.remove(); });
     document.body.append(ov);
     cv.focus({ preventScroll: true });
@@ -1174,17 +1175,18 @@
     Object.assign(sun.shadow.camera, { left: -2, right: 2, top: 2, bottom: -2, near: 0.5, far: 9 });
     const rim = new T.DirectionalLight(0xdfe8ff, 0.3); rim.position.set(2.5, 1.2, -3);
     const sky = new T.HemisphereLight(0xffffff, 0xcfc6b8, 0.66); scene.add(sky, sun, rim);
+    const under = new T.DirectionalLight(0xfffaf2, 0); scene.add(under);   // follows the eye when a thing is seen from below
     const floor = new T.Mesh(new T.PlaneGeometry(12, 12), new T.ShadowMaterial({ opacity: 0.2 })); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
     const controls = new T.OrbitControls(camera, cv);
-    controls.enableDamping = true; controls.dampingFactor = 0.08; controls.enablePan = false; controls.maxPolarAngle = Math.PI * 0.62;
+    controls.enableDamping = true; controls.dampingFactor = 0.08; controls.enablePan = false;
     const make = shapes(T, renderer);
     let ro = null;
 
     // ---- what there is to show
     const image = async (slot, upright) => thing.sides[slot] ? canvasOf(await Straighten.image(await thing.load(slot)), upright) : null;
     const optional = p => p.catch(() => null);
-    const S = { stage: '', tilt: null, wrapP: 0, wrapTo: 0, cardP: 0, cardTo: 0, outP: 1, boxP: 0, boxTo: 0 };
-    let inner = null, parcel = null, crate = null, card = null, letter = null, across = false;
+    const S = { stage: '', tilt: null, wrapP: 0, wrapTo: 0, cardP: 0, cardTo: 0, outP: 1, boxP: 0, boxTo: 0, spin: 0, next: '' };
+    let inner = null, parcel = null, crate = null, loose = null, card = null, letter = null, across = false;
     const models = thing.models.map(m => ({ name: m.name, load: m.load, shape: null }));
     let innerModel = null;
     try {
@@ -1206,11 +1208,24 @@
       across = !!(wrap && inner && thing.book && !thing.bag && !thing.roll && wrap.width > wrap.height && inner.h > inner.w);
       const fits = inner && inner.pack || inner;
       if (wrap) parcel = thing.bag ? make.bag(wrap, wrapSide, wrapBack, fits, cf, thing.paper) : thing.roll ? make.roll(wrap, wrapBack, fits, thing.bow, cf, thing.paper) : make.parcel(wrap, wrapSide, wrapBack, wrapEnd, across ? { w: inner.h, h: inner.w, t: inner.t } : fits, thing.bow, (thing.simpleBow || thing.twine) && ci ? null : cf, { paper: thing.paper, right: wrapRight, top: wrapTop, twine: thing.twine, envelope, simple: thing.simpleBow, long: thing.longBow });
-      if (ship && (parcel || inner)) crate = make.crate({ front: ship, back: shipBack, top: shipTop, bottom: shipBottom, end: shipEnd, far: shipFar, flap: shipFlap }, parcel || inner, !!(parcel && parcel.lie));
       // both sides and no inside: a card that is not folded
       if (cf && cb && !ci) card = make.tag(cf, cb);
       else if (cf || ci) card = make.card(cf || blank(700, 1000, (x, w, h) => { x.fillStyle = '#f7f4ec'; x.fillRect(0, 0, w, h); }), ci, cb, thing);
       if (card && envelope) letter = make.letter(envelope, card);
+      const pack = parcel || inner;
+      if (ship && pack) {
+        const lies = !!(parcel && parcel.lie), hung = parcel && cf && (thing.bag || thing.roll || thing.bow || envelope) && !((thing.simpleBow || thing.twine) && ci && !envelope);
+        let load = pack;
+        // a card that does not hang on the parcel lay beside it in the box
+        if (card && !hung) {
+          const n = cf && cb && !ci ? make.tag(cf, cb) : make.card(cf || blank(70, 100, (x, w, h) => { x.fillStyle = '#f7f4ec'; x.fillRect(0, 0, w, h); }), ci, cb, thing), gap = pack.w * 0.07, view = pack.view || pack, w = pack.w + gap + n.closed.w;
+          n.open(0, 1); n.mats = []; n.node.traverse(o => n.mats.push(...[].concat(o.material || []))); n.node.position.set(-(pack.w + n.closed.w) / 2 - gap, lies ? 0 : (n.closed.h - pack.h) / 2, lies ? 0.012 - pack.t / 2 : 0);
+          loose = Object.assign(n, { shift: (n.closed.w + gap) / 2 });
+          load = { w, h: Math.max(pack.h, n.closed.h), t: pack.t, stands: pack.h, view: Object.assign({}, view, { w, h: lies ? view.h : Math.max(view.h, n.closed.h) }) };
+          loose.view = load.view;
+        }
+        crate = make.crate({ front: ship, back: shipBack, top: shipTop, bottom: shipBottom, end: shipEnd, far: shipFar, flap: shipFlap }, load, lies);
+      }
     } catch (e) { if (!parcel && !card && !inner && !models.length) { fail(e); return end(); } }
 
     const stages = [];
@@ -1222,9 +1237,9 @@
     rest.forEach((m, k) => stages.push(['model' + k, rest.length > 1 ? 'Modell ' + (k + 1) : '3D-modell']));
     if (!stages.length) { fail(new Error('Bildene til 3D-visningen finnes ikke i mappen.')); return end(); }
 
-    const gift = new T.Group(), held = new T.Group(); if (inner) held.add(inner.node); if (parcel) held.add(parcel.node); gift.add(held); if (crate) gift.add(crate.node); scene.add(gift);
+    const gift = new T.Group(), held = new T.Group(); if (inner) held.add(inner.node); if (parcel) held.add(parcel.node); if (loose) held.add(loose.node); gift.add(held); if (crate) gift.add(crate.node); scene.add(gift);
     if (card) scene.add(card.node); if (letter) scene.add(letter.node);
-    const size = () => S.stage === 'card' ? letter && letter.view(S.outP) || (S.cardTo ? card : Object.assign({}, card, card.closed)) : S.stage.startsWith('model') ? rest[Number(S.stage.slice(5))].shape || { w: 1, h: 1, t: 1 } : S.stage === 'box' ? crate : S.stage === 'wrap' ? parcel.view || parcel : inner;
+    const size = () => S.stage === 'card' ? letter && letter.view(S.outP) || (S.cardTo ? card : Object.assign({}, card, card.closed)) : S.stage.startsWith('model') ? rest[Number(S.stage.slice(5))].shape || { w: 1, h: 1, t: 1 } : S.stage === 'box' ? crate : S.stage === 'wrap' ? loose && loose.view || parcel.view || parcel : inner;
 
     // ---- the camera keeps its angle and moves in or out so the thing fits
     let fitTo = 4;
@@ -1240,7 +1255,11 @@
     function look(angle, up) { const d = camera.position.distanceTo(controls.target) || fitTo; camera.position.set(Math.sin(angle) * Math.cos(up), Math.sin(up), Math.cos(angle) * Math.cos(up)).multiplyScalar(d).add(controls.target); }
 
     async function show(id, first) {
-      const was = S.stage; S.stage = id;
+      const was = S.stage;
+      S.next = ''; S.spin = 0;
+      // the card that lay in the box comes out of it first
+      if (id === 'card' && was === 'box' && loose && !still) { await show(parcel ? 'wrap' : 'inner'); S.next = 'card'; return; }
+      S.stage = id;
       [...tabs.children].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.id === id)));
       msg.hidden = true;
       const unpacks = x => x === 'box' || x === 'wrap' || x === 'inner';
@@ -1273,7 +1292,13 @@
     }
     function label() {
       const text = S.stage === 'box' ? 'Åpne esken' : S.stage === 'wrap' && inner ? 'Pakk opp' : S.stage === 'inner' && parcel ? 'Pakk inn igjen' : S.stage === 'inner' && crate ? 'Legg i esken igjen' : S.stage === 'card' ? (card.turns ? 'Snu kortet' : S.cardTo ? 'Lukk kortet' : 'Åpne kortet') : '';
-      act.hidden = !text; act.textContent = text;
+      act.hidden = !text; act.textContent = text; round.hidden = S.stage === 'card' && !!card.turns;
+    }
+    /** Shows the other side: the underside of what lies down, the back of what stands. */
+    function turnRound() {
+      const lies = (S.stage === 'box' || S.stage === 'wrap') && parcel && parcel.lie;
+      if (lies) { S.tilt = camera.position.y > controls.target.y ? -0.85 : 0.75; moving = true; }
+      S.spin = Math.PI;   // round as well as over, so what is written there stands the right way up
     }
     function press() {
       if (S.stage === 'box') show(parcel ? 'wrap' : 'inner');
@@ -1286,7 +1311,7 @@
 
     // a press on the parcel or the card does the same as the button; a drag turns it
     let down = null; const ray = new T.Raycaster();
-    cv.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; moving = false; });
+    cv.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; moving = false; S.spin = 0; });
     cv.addEventListener('wheel', () => { moving = false; }, { passive: true });
     cv.addEventListener('pointerup', e => {
       if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
@@ -1294,12 +1319,17 @@
       ray.setFromCamera(new T.Vector2((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2), camera);
       if (S.stage === 'card' && S.outP < 1 ? ray.intersectObject(letter.node, true).length : S.stage === 'card' && ray.intersectObject(card.node, true).length) return press();
       if (S.stage !== 'wrap' && S.stage !== 'box') return;
+      if (loose && S.stage === 'wrap' && ray.intersectObject(loose.node, true).length) return show('card');
       const hit = ray.intersectObject(gift, true)[0];
       // the envelope on the parcel is the way to the card
       if (hit) { if (letter && S.stage === 'wrap' && hit.object.userData.envelope) show('card'); else press(); }
     });
     cv.addEventListener('keydown', e => {
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); const v = camera.position.clone().sub(controls.target); v.applyAxisAngle(new T.Vector3(0, 1, 0), e.key === 'ArrowLeft' ? 0.22 : -0.22); camera.position.copy(controls.target).add(v); }
+      else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        e.preventDefault(); moving = false;
+        const v = camera.position.clone().sub(controls.target), a = new T.Spherical().setFromVector3(v); a.phi += e.key === 'ArrowUp' ? -0.2 : 0.2; a.makeSafe(); camera.position.copy(controls.target).add(v.setFromSpherical(a));
+      }
       else if (e.key === 'Enter') { e.preventDefault(); press(); }
       else if (e.key === '+' || e.key === '-') { moving = false; const v = camera.position.clone().sub(controls.target); v.multiplyScalar(e.key === '+' ? 0.88 : 1.14).clampLength(controls.minDistance, controls.maxDistance); camera.position.copy(controls.target).add(v); }
     });
@@ -1311,7 +1341,13 @@
       const boxes = crate && S.boxP !== S.boxTo && (S.boxTo === 1 || S.wrapP === S.wrapTo);
       if (boxes) S.boxP = toward(S.boxP, S.boxTo, dt / 3.8);
       else if (S.wrapP !== S.wrapTo) S.wrapP = toward(S.wrapP, S.wrapTo, dt / 2.6);
-      if (crate) { crate.open(S.boxP); const [out, lift] = crate.hold(S.boxP); held.position.set(out, crate.lies ? 0 : lift, crate.lies ? lift : 0); held.visible = S.boxP > 0.05; }
+      if (S.next && S.boxP === 1) show(S.next);
+      if (crate) {
+        const soft = x => { const c = Math.max(0, Math.min(1, x)); return c * c * (3 - 2 * c); };
+        crate.open(S.boxP); const [out, lift] = crate.hold(S.boxP), gone = !loose ? 1 : parcel ? soft(S.wrapP / 0.2) : soft((S.boxP - 0.8) / 0.2);
+        held.position.set(out + (loose ? loose.shift * (1 - gone) : 0), crate.lies ? 0 : lift, crate.lies ? lift : 0); held.visible = S.boxP > 0.05;
+        if (loose) { loose.node.visible = gone < 1; for (const m of loose.mats) { m.transparent = gone > 0; m.opacity = 1 - gone; } }
+      }
       if (S.cardP !== S.cardTo) S.cardP = toward(S.cardP, S.cardTo, dt / 1.3);
       if (parcel) { parcel.open(S.wrapP); if (inner) inner.node.visible = S.wrapP > (parcel.from || 0); if (inner && parcel.hold) inner.node.position.y = S.wrapP < 1 ? parcel.hold(S.wrapP) : 0; }
       if (inner && inner.unfold) inner.unfold(Math.max(0, (S.wrapP - 0.5) / 0.5));
@@ -1326,6 +1362,7 @@
       gift.rotation.x = -lie * Math.PI / 2; gift.position.y = lie ? stood * Math.sin((1 - lie) * Math.PI / 2) + parcel.t / 2 * Math.cos((1 - lie) * Math.PI / 2) : stood;
       if (S.stage.startsWith('model')) { const s = rest[Number(S.stage.slice(5))].shape; if (s) s.node.position.y = midY(s); }
       const k = Math.min(1, dt * 4), v = camera.position.clone().sub(controls.target);
+      if (S.spin) { const a = still ? S.spin : Math.min(S.spin, dt * (0.5 + 3 * Math.sin(S.spin))); v.applyAxisAngle(new T.Vector3(0, 1, 0), a); S.spin -= a; }
       const busy = S.wrapP > 0.02 && S.wrapP < 0.98 && S.wrapP !== S.wrapTo && !boxes, far = boxes && S.boxP > 0.1 && S.boxP < 0.86 ? crate.travel : busy && parcel.travel && S.wrapP < 0.8 ? parcel.travel : null;
       controls.target.y += (midY(far || size()) - controls.target.y) * k;
       if (moving) {
@@ -1333,6 +1370,7 @@
         if (S.tilt !== null) { const flat = Math.hypot(v.x, v.z), now = Math.atan2(v.y, flat), to = now + (S.tilt - now) * k * 0.6; v.set(v.x / flat * Math.cos(to) * n, Math.sin(to) * n, v.z / flat * Math.cos(to) * n); }
       }
       camera.position.copy(controls.target).add(v);
+      under.intensity = 0.85 * Math.min(1, Math.max(0, -v.y / v.length()) * 2.5); under.position.copy(v).setLength(3);
       controls.update(); renderer.render(scene, camera);
     }
     function end() {
