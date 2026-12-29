@@ -142,6 +142,7 @@ object Share {
           api == "rates" -> HttpResponse.json(ExchangeRates.csv(req.query["cur"].orEmpty(), req.query["date"].orEmpty()).toString())
           api == "lookup" -> HttpResponse.json(BarcodeLookup.lookup(req.query["code"].orEmpty()).toString())
           api == "list" && req.method == "GET" -> HttpResponse.json(JSONObject().put("ok", true).put("files", JSONArray(v.listJson(setOf(".trash", ".git", ".obsidian")))).toString())
+          api == "rooms" && req.method == "GET" -> HttpResponse.json(rooms(c).state().toString())
           api == "exists" -> { v.list(); HttpResponse.json(JSONObject().put("exists", v.exists(req.query["path"].orEmpty())).toString()) }
           api == "file" && req.method == "PUT" -> {
             val path = safePath(req.query["path"])
@@ -196,6 +197,11 @@ object Share {
         ?: return HttpResponse.error(404, "Fant ikke filen")
       return HttpResponse.Bytes(200, Vault.mimeOf(path), bytes)
     }
+    if (p == "/rom" || p.startsWith("/rom/")) {
+      if (!authed(c, req)) return HttpResponse.error(401, "Ikke innlogget")
+      lastActivity = System.currentTimeMillis()
+      return room(c, req, p.removePrefix("/rom").trimStart('/').ifEmpty { "index.html" })
+    }
     // The page itself (the same files as in the app). It asks for the PIN when not signed in.
     val file = p.trimStart('/').ifEmpty { "index.html" }
     if (file.contains("..")) return HttpResponse.error(400, "Ugyldig adresse")
@@ -208,6 +214,35 @@ object Share {
     val path = raw.orEmpty().trim('/')
     require(path.isNotEmpty() && path.split('/').none { it == ".." || it == "." || it.isEmpty() }) { "Ugyldig sti" }
     return path
+  }
+
+  private fun rooms(c: Context) = Rooms(java.io.File(c.filesDir, "rom"))
+
+  /**
+   * The 3D rooms, for a browser that is signed in. Their scripts may fetch from the rooms' own addresses only, not from the
+   * vault or the api beside them.
+   */
+  private fun room(c: Context, req: HttpRequest, path: String): HttpResponse {
+    val rooms = rooms(c)
+    if (path == "_app/lagret.json") return HttpResponse.json(rooms.saved())
+    if (path.startsWith("_app/")) {
+      val file = Rooms.cleanPath(path.removePrefix("_app/")) ?: return HttpResponse.error(400, "Ugyldig adresse")
+      val bytes = runCatching { c.assets.open("web/$file").use { it.readBytes() } }.getOrNull() ?: return HttpResponse.error(404, "Fant ikke $file")
+      return HttpResponse.Bytes(200, MiniHttpServer.mimeFor(file), bytes).header("Cache-Control", "private, max-age=300")
+    }
+    val files = rooms.files(path) ?: return HttpResponse.error(404, "Fant ikke filen")
+    val mime = MiniHttpServer.mimeFor(path)
+    if (path.endsWith(".html")) {
+      val host = req.header("host").takeIf { Regex("[A-Za-z0-9.:\\[\\]-]+").matches(it) } ?: return HttpResponse.error(400, "Ugyldig adresse")
+      val page = Rooms.Page.html(rooms.open(path)!!.use { it.readBytes().toString(Charsets.UTF_8) }, "/rom/")
+      return HttpResponse.Bytes(200, mime, page.toByteArray()).header("Content-Security-Policy",
+        "default-src 'self' data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src http://$host/rom/ data: blob:; frame-src http://$host/rom/; form-action 'none'")
+    }
+    // The large files are fetched once, and again only after a new package.
+    val tag = "\"${rooms.version()}\""
+    if (req.header("if-none-match") == tag) return HttpResponse.Bytes(304, mime, ByteArray(0)).header("ETag", tag).header("Cache-Control", "private, no-cache")
+    val body = if (files.size == 1) HttpResponse.FileBody(files[0], mime) else HttpResponse.Joined(files, mime)
+    return body.header("ETag", tag).header("Cache-Control", "private, no-cache")
   }
 
   private fun authed(c: Context, req: HttpRequest) = Sessions.valid(c, req.cookie(COOKIE))

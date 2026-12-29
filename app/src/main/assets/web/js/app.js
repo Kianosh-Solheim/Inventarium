@@ -351,6 +351,7 @@
 
   function render() {
     const r = route();
+    if (r.kind !== 'rom' && S.rooms && S.rooms.loaded) S.rooms = null;   // asked for again next time
     app.innerHTML = '';
     if (!S.store.info().vault && S.store.kind !== 'memory') return app.append(welcome());
     if (S.loading) return app.append(h('div', { class: 'empty' }, h('p', {}, 'Leser hvelvet …')));
@@ -449,8 +450,8 @@
 
   function bottomNav(r) {
     const a = (href, ic, label, on) => h('a', { href, 'aria-current': on ? 'page' : null }, icon(ic, 22), label);
-    return h('nav', { class: 'nav' + (S.store.rooms ? ' six' : ''), 'aria-label': 'Hovedmeny' },
-      a('#/', 'list', 'Eiendeler', r.kind === 'home'), a('#/boker', 'book', 'Bøker', ['boker', 'importer'].includes(r.kind)), S.store.rooms ? a('#/rom', 'door', 'Rom', r.kind === 'rom') : null, a('#/statistikk', 'chart', 'Statistikk', r.kind === 'statistikk'), a('#/eksport', 'export', 'Eksport', r.kind === 'eksport'), a('#/innstillinger', 'gear', 'Innstillinger', r.kind === 'innstillinger'));
+    return h('nav', { class: 'nav' + (hasRooms() ? ' six' : ''), 'aria-label': 'Hovedmeny' },
+      a('#/', 'list', 'Eiendeler', r.kind === 'home'), a('#/boker', 'book', 'Bøker', ['boker', 'importer'].includes(r.kind)), hasRooms() ? a('#/rom', 'door', 'Rom', r.kind === 'rom') : null, a('#/statistikk', 'chart', 'Statistikk', r.kind === 'statistikk'), a('#/eksport', 'export', 'Eksport', r.kind === 'eksport'), a('#/innstillinger', 'gear', 'Innstillinger', r.kind === 'innstillinger'));
   }
 
   /** The filter for things you often carry with you, beside the places in the sidebar and the chips. */
@@ -490,7 +491,7 @@
       h('nav', { class: 'tools', 'aria-label': 'Verktøy' },
         h('a', { href: '#/', 'aria-current': r.kind === 'home' || r.kind === 'i' || r.kind === 'e' ? 'page' : null }, 'Eiendeler'),
         h('a', { href: '#/boker', 'aria-current': ['boker', 'b', 'be', 'nybok', 'importer'].includes(r.kind) && !S.giftBook ? 'page' : null }, 'Bøker', h('span', { class: 'soft', style: 'margin-left:6px' }, String(S.books.length))),
-        S.store.rooms ? h('a', { href: '#/rom', 'aria-current': r.kind === 'rom' ? 'page' : null }, 'Rom') : null,
+        hasRooms() ? h('a', { href: '#/rom', 'aria-current': r.kind === 'rom' ? 'page' : null }, 'Rom') : null,
         h('a', { href: '#/statistikk', 'aria-current': r.kind === 'statistikk' ? 'page' : null }, 'Statistikk'),
         h('a', { href: '#/mangler', 'aria-current': r.kind === 'mangler' ? 'page' : null }, 'Mangler noe', h('span', { class: 'soft', style: 'margin-left:6px' }, String(lacking().length))),
         h('a', { href: '#/handleliste', 'aria-current': r.kind === 'handleliste' ? 'page' : null }, 'Handleliste', h('span', { class: 'soft', style: 'margin-left:6px' }, String(shopOpen().length))),
@@ -3015,6 +3016,8 @@
 
   // ------------------------------------------------------------------ the 3D rooms (on the phone, Rooms.kt)
 
+  /** On the computer without the phone the page is there too, and tells how to get to the rooms. */
+  const hasRooms = () => !!S.store.rooms || S.store.kind === 'browser';
   const megabytes = n => (n / 1e6).toLocaleString('nb-NO', { maximumFractionDigits: 0 }) + ' MB';
 
   function onRooms(d) {
@@ -3025,19 +3028,25 @@
   function roomsPage() {
     const R = S.store.rooms, now = S.rooms || {};
     const page = h('div', { class: 'page wide' }, h('h1', { class: 't' }, 'Rom'));
-    if (!R) return page.append(h('p', { class: 'soft', style: 'margin:0' }, 'Rommene ligger bare på telefonen, og åpnes i appen der.')), page;
+    if (!R) return page.append(h('p', { class: 'soft', style: 'margin:0;max-width:62ch' }, 'Rommene ligger på telefonen. For å gå i dem her på datamaskinen, slå på «Åpne i nettleser» under Innstillinger i appen på telefonen, og åpne adressen som vises der.')), page;
+    if (R.load && !now.loaded) {
+      if (!now.loading) { S.rooms = { loading: true }; R.load().then(() => ({ loaded: true }), e => ({ loaded: true, errors: [e.message || String(e)] })).then(x => { S.rooms = x; if (route().kind === 'rom') render(); }); }
+      return page.append(h('p', { class: 'soft', role: 'status', style: 'margin:0' }, 'Henter rommene fra telefonen …')), page;
+    }
     if (now.busy) return page.append(h('div', { class: 'box', role: 'status', style: 'padding:16px' }, h('p', { style: 'margin:0;font:600 17px/1.3 var(--serif)' }, now.busy), h('p', { class: 'soft', style: 'margin:6px 0 0' }, now.bytes ? megabytes(now.bytes) + ' pakket ut' : 'Åpner filen'))), page;
     let st;
     try { st = R.state(); } catch (e) { st = { rooms: [], size: 0 }; page.append(h('div', { class: 'box', role: 'alert', style: 'padding:14px' }, e.message || String(e))); }
     if (now.errors && now.errors.length) page.append(h('div', { class: 'box', role: 'alert', style: 'padding:14px' }, now.errors.map(e => h('p', { style: 'margin:0' }, e))));
     const pick = (label, cls) => h('button', { class: 'btn' + cls, onclick: () => { S.rooms = null; R.pick(); } }, icon('import', 16), label);
+    if (!st.rooms.length && !R.pick) return page.append(now.errors ? '' : h('p', { class: 'soft', style: 'margin:0;max-width:62ch' }, 'Det ligger ingen rom på telefonen ennå. Hent rompakken på siden Rom i appen der.')), page;
     if (!st.rooms.length) {
-      page.append(h('p', { class: 'soft', style: 'margin:0;max-width:62ch' }, 'Her kan du gå rundt i gangen og 3D-rommene. Hent rompakken, én eller flere zip-filer, så legges rommene på denne telefonen. De tas ikke med i hvelvet, eksporten, backupen eller nettleservisningen.'), h('div', {}, pick('Hent rompakke', ' primary')));
+      page.append(h('p', { class: 'soft', style: 'margin:0;max-width:62ch' }, 'Her kan du gå rundt i gangen og 3D-rommene. Hent rompakken, én eller flere zip-filer, så legges rommene på denne telefonen. De tas ikke med i hvelvet, eksporten eller backupen, men kan åpnes på en datamaskin med «Åpne i nettleser».'), h('div', {}, pick('Hent rompakke', ' primary')));
       return page;
     }
     page.append(h('div', { class: 'rooms' }, st.rooms.map(r => h('button', { class: 'room', disabled: r.missing > 0, onclick: () => R.open(r.page) },
       r.picture ? h('img', { src: R.picture(r.picture), alt: '', loading: 'lazy' }) : h('span', { class: 'noimg' }, icon('door', 40)),
       h('span', { class: 'rt' }, h('strong', {}, r.name), h('span', { class: 'soft' }, r.missing ? 'Mangler ' + count(r.missing, 'fil', 'filer') : r.text || ''))))));
+    if (!R.pick) return page.append(h('p', { class: 'hint' }, 'Gå med W A S D eller piltastene, se deg rundt ved å dra med musen, og rull for å gå nærmere. Q og E senker og hever blikket. Det du endrer i rommene her, lagres i denne nettleseren.')), page;
     if (st.missing) page.append(h('p', { class: 'soft', style: 'margin:0' }, 'Pakken er ikke komplett. Hent de andre zip-filene også, i hvilken rekkefølge du vil.'));
     page.append(h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, pick(st.missing ? 'Hent flere zip-filer' : 'Hent ny rompakke', st.missing ? ' primary' : ''),
       h('button', { class: 'btn ghost', onclick: async () => { if (!await ask('Rommene fjernes fra telefonen (' + megabytes(st.size) + '). De kan hentes igjen fra zip-filene.', 'Fjern rommene')) return; try { R.clear(); S.rooms = null; } catch (e) { toast(e.message || String(e)); } render(); } }, 'Fjern rommene')),

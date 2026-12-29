@@ -80,6 +80,9 @@ sealed class HttpResponse(val status: Int) {
     /** A file, with Range support. [downloadName] makes the browser save it under that name. */
     class FileBody(val file: File, val contentType: String, val downloadName: String? = null) : HttpResponse(200)
 
+    /** Several files sent as one. */
+    class Joined(val files: List<File>, val contentType: String) : HttpResponse(200)
+
     /** An input stream of unknown length (sent with Connection: close). */
     class Stream(status: Int, val contentType: String, val open: () -> InputStream) : HttpResponse(status)
 
@@ -254,6 +257,16 @@ class MiniHttpServer(private val handler: (HttpRequest) -> HttpResponse) {
                         }
                     }
                 }
+                return keepAlive
+            }
+            is HttpResponse.Joined -> {
+                val sb = StringBuilder(statusLine(r.status))
+                sb.append("Content-Type: ").append(r.contentType).append("\r\n")
+                sb.append("Content-Length: ").append(r.files.sumOf { it.length() }).append("\r\n")
+                common(sb, keepAlive)
+                sb.append("\r\n")
+                out.write(sb.toString().toByteArray(Charsets.ISO_8859_1))
+                if (!head) for (f in r.files) f.inputStream().use { it.copyTo(out, 128 * 1024) }
                 return keepAlive
             }
             is HttpResponse.Stream -> {

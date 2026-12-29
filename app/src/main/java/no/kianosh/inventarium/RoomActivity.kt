@@ -35,16 +35,7 @@ class RoomActivity : ComponentActivity() {
     const val EXTRA_PAGE = "page"
     private const val HOST = "rom.invalid"
     private const val BASE = "https://$HOST/"
-    /** Put first in every page of the package: the app's fonts, and web/rom/start.js. */
-    private const val HEAD = "<link rel=\"stylesheet\" href=\"/_app/rom/fonts.css\"><script src=\"/_app/rom/start.js\"></script>"
-    private const val CSP = "default-src 'self' data: blob: 'unsafe-inline' 'unsafe-eval' https://cdnjs.cloudflare.com https://fonts.googleapis.com"
-    private val headTag = Regex("<head[^>]*>", RegexOption.IGNORE_CASE)
-    private val doctype = Regex("^\\s*<!doctype[^>]*>", RegexOption.IGNORE_CASE)
-
-    fun withHead(html: String): String {
-      val at = headTag.find(html) ?: doctype.find(html) ?: return HEAD + html
-      return html.substring(0, at.range.last + 1) + HEAD + html.substring(at.range.last + 1)
-    }
+    private const val CSP = "default-src 'self' data: blob: 'unsafe-inline' 'unsafe-eval'"
   }
 
   private lateinit var web: WebView
@@ -130,14 +121,12 @@ class RoomActivity : ComponentActivity() {
     runCatching { answer(mime(path), assets.open("web/$path")) }.getOrElse { none(404, "Not found") }
 
   private fun serve(url: Uri): WebResourceResponse {
-    if (url.host == "cdnjs.cloudflare.com" && url.path == "/ajax/libs/three.js/r128/three.min.js") return asset("lib/three/three.min.js")
-    if (url.host == "fonts.googleapis.com") return answer("text/css", ByteArrayInputStream(ByteArray(0)))   // the fonts are in web/rom/fonts.css
     if (url.host != HOST) return none(403, "Blocked")
     val path = Rooms.cleanPath(url.path.orEmpty()) ?: return none(404, "Not found")
     if (path == "_app/lagret.json") return answer("application/json", ByteArrayInputStream(rooms.saved().toByteArray()))
     if (path.startsWith("_app/")) return asset(path.removePrefix("_app/"))
     val body = runCatching { rooms.open(path) }.getOrNull() ?: return none(404, "Not found")
     if (!path.endsWith(".html")) return answer(mime(path), body)
-    return answer("text/html", ByteArrayInputStream(withHead(body.use { it.readBytes().toString(Charsets.UTF_8) }).toByteArray()))
+    return answer("text/html", ByteArrayInputStream(Rooms.Page.html(body.use { it.readBytes().toString(Charsets.UTF_8) }, "/").toByteArray()))
   }
 }

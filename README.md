@@ -232,11 +232,13 @@ Obsidian-zipen og i backupen.
 
 Siden *Rom* på telefonen åpner 3D-rom som er laget som nettsider med three.js: en gang med dører, og stedene bak dem.
 Rommene følger ikke med appen og ligger ikke her. De hentes på telefonen som en **rompakke**, én eller flere zip-filer, med
-*Hent rompakke* eller ved å dele zip-filene til Inventarium. De legges i appens eget lager på telefonen, og er ikke med i hvelvet, eksporten,
-backupen eller *Åpne i nettleser*. **Legg aldri rom, bilder eller data fra et hjem i dette repoet; det er åpent for alle.**
+*Hent rompakke* eller ved å dele zip-filene til Inventarium. De legges i appens eget lager på telefonen, og er ikke med i hvelvet, eksporten
+eller backupen. Med *Åpne i nettleser* kan de også åpnes på en datamaskin på samme Wi-Fi, etter innlogging med PIN-koden. **Legg aldri rom, bilder eller data fra et hjem i dette repoet; det er åpent for alle.**
 
 Et rom vises i full skjerm i en egen prosess (`RoomActivity.kt`), uten tilgang til hvelvet og uten internett. three.js r128 og skriftene kommer
 fra appen. Det rommet lagrer i `localStorage`, blir på telefonen. Tilbake-knappen går fra et sted ut i gangen, og fra gangen til appen.
+I nettleseren åpnes rommet i en egen fane, og det som lagres, blir i den nettleseren. Skriptene i rommene får bare hente filer fra rompakken.
+Kartet kan skjules i alle rom; rom som ikke har knappen (`#mapH`) selv, får den av `web/rom/start.js`, og valget gjelder overalt.
 
 Pakken lages med `python3 tools/lag-rompakke.py <mappe med sidene> <beskrivelse.json> <mappe til zip-filene> [--maks MB]`. Beskrivelsen er:
 

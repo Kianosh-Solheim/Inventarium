@@ -290,6 +290,13 @@
       async lookup(code) { try { return await api('lookup?code=' + encodeURIComponent(code)); } catch (e) { return { ok: false, error: e.message }; } },
       async lookupBook(isbn) { try { return await api('book?isbn=' + encodeURIComponent(isbn)); } catch (e) { return { ok: false, error: e.message }; } },
       async rates(cur, date) { try { return await api('rates?cur=' + encodeURIComponent(cur) + '&date=' + encodeURIComponent(date)); } catch (e) { return { ok: false, error: e.message }; } },
+      // The 3D rooms that lie on the phone; they open in a tab of their own.
+      rooms: {
+        async load() { this.now = await api('rooms'); },
+        state() { return this.now || { rooms: [], size: 0 }; },
+        open(page) { root.open('rom/' + encodePath(page), '_blank', 'noopener'); },
+        picture(path) { return 'rom/' + encodePath(path); },
+      },
       // the phone reads the picture, as in the app
       async ocr(blob) { try { return await api('ocr', { method: 'POST', body: blob }); } catch (e) { return { ok: false, error: e.message }; } },
       assistant: {
