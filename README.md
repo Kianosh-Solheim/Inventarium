@@ -128,8 +128,9 @@ gave for å se hva den er, pakke den opp eller åpne siden dens. Scenen ligger i
   i nettleseren.
 - `app/src/main/java/no/kianosh/inventarium/` – Android-skallet: én WebView, mappetilgang (SAF),
   filvelger og kamera, lagring av eksporter og backup.
+- `tools/lag-rompakke.py` – lager zip-filene til siden *Rom*, se [3D-rom](#3d-rom).
 - `web-tests/` – tester av notatlesingen: `node --test web-tests/*.test.js`.
-- `app/src/test/` – tester av tilgangen for KI-assistenter: `gradle :app:testDebugUnitTest`.
+- `app/src/test/` – tester av tilgangen for KI-assistenter og av rompakkene: `gradle :app:testDebugUnitTest`.
 
 ## Bygg og installasjon
 
@@ -226,6 +227,32 @@ bygget av `tools/make-ocr.js`). Tolkingen ligger i `js/receipt.js` og er den sam
 Bildene kan tas på skrå: dra fire hjørner på plass, så rettes siden opp, og målene regnes ut fra perspektivet
 (`js/straighten.js`). Visningen ligger i `js/view3d.js`. 3D-visningen er ikke med i HTML-eksporten, men filene er med i
 Obsidian-zipen og i backupen.
+
+## 3D-rom
+
+Siden *Rom* på telefonen åpner 3D-rom som er laget som nettsider med three.js: en gang med dører, og stedene bak dem.
+Rommene følger ikke med appen og ligger ikke her. De hentes på telefonen som en **rompakke**, én eller flere zip-filer, med
+*Hent rompakke* eller ved å dele zip-filene til Inventarium. De legges i appens eget lager på telefonen, og er ikke med i hvelvet, eksporten,
+backupen eller *Åpne i nettleser*. **Legg aldri rom, bilder eller data fra et hjem i dette repoet; det er åpent for alle.**
+
+Et rom vises i full skjerm i en egen prosess (`RoomActivity.kt`), uten tilgang til hvelvet og uten internett. three.js r128 og skriftene kommer
+fra appen. Det rommet lagrer i `localStorage`, blir på telefonen. Tilbake-knappen går fra et sted ut i gangen, og fra gangen til appen.
+
+Pakken lages med `python3 tools/lag-rompakke.py <mappe med sidene> <beskrivelse.json> <mappe til zip-filene> [--maks MB]`. Beskrivelsen er:
+
+```json
+{
+  "rom": [
+    { "id": "gang", "navn": "Gangen", "tekst": "Døren til alle stedene", "side": "index.html", "bilde": "view.webp" },
+    { "id": "stue", "navn": "Stuen", "side": "stue/index.html", "bilde": "view_stue.webp" }
+  ],
+  "lenker": { "https://eksempel.no/stue": "stue/index.html" },
+  "lagret": "lagret.json"
+}
+```
+
+`lenker` (kan utelates) sier hvilke nettadresser som er et rom i pakken. `lagret` (kan utelates) er en fil med det som var lagret i rommene fra før,
+fra nøkkel i `localStorage` til innhold; det brukes når telefonen ikke har noe nyere (feltet `t`). Med `--maks` blir pakken delt i flere zip-filer.
 
 ## Finn bilde
 

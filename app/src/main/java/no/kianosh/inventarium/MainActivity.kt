@@ -93,6 +93,25 @@ class MainActivity : ComponentActivity() {
     }
   }
 
+  private val rooms by lazy { Rooms(File(filesDir, "rom")) }
+  private val pickRooms = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+    val clip = r.data?.clipData
+    val uris = if (clip != null) (0 until clip.itemCount).map { clip.getItemAt(it).uri } else listOfNotNull(r.data?.data)
+    if (r.resultCode == RESULT_OK && uris.isNotEmpty()) io.execute { takeRooms(uris.map { u -> nameOf(u) to { contentResolver.openInputStream(u) } }) }
+  }
+
+  /** Takes in the zips of a room package one by one. The page hears how it goes through "rooms" events. */
+  private fun takeRooms(zips: List<Pair<String, () -> java.io.InputStream?>>) {
+    val errors = JSONArray()
+    for ((n, zip) in zips.withIndex()) {
+      fun say(bytes: Long) = emit("rooms", JSONObject().put("state", "reading").put("name", zip.first).put("at", n + 1).put("of", zips.size).put("bytes", bytes))
+      say(0)
+      runCatching { rooms.add(zip.second() ?: throw IllegalStateException("Fikk ikke åpnet filen"), ::say) }
+        .onFailure { errors.put("${zip.first}: ${it.message ?: it.javaClass.simpleName}") }
+    }
+    emit("rooms", JSONObject().put("state", "done").put("errors", errors))
+  }
+
   /** Keeps the print view alive until the print dialog has its pages. */
   private var printing: WebView? = null
   private val askNotificationsOnly = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -130,6 +149,12 @@ class MainActivity : ComponentActivity() {
       }
       .addPathHandler("/assistant/") { name -> // pictures and receipts that came with an assistant's suggestion
         AssistantAccess.suggestions(this).file(name)?.let { WebResourceResponse(Vault.mimeOf(it.name), null, 200, "OK", mapOf("Cache-Control" to "no-store"), it.inputStream()) }
+          ?: WebResourceResponse("text/plain", "utf-8", 404, "Not found", emptyMap(), null)
+      }
+      .addPathHandler("/rom/") { path -> // the pictures of the 3D rooms, for their page in the menu
+        val mime = Vault.mimeOf(path)
+        (if (mime.startsWith("image/")) runCatching { rooms.open(path) }.getOrNull() else null)
+          ?.let { WebResourceResponse(mime, null, 200, "OK", mapOf("Cache-Control" to "no-store"), it) }
           ?: WebResourceResponse("text/plain", "utf-8", 404, "Not found", emptyMap(), null)
       }
       .build()
@@ -237,6 +262,17 @@ class MainActivity : ComponentActivity() {
         val ok = runCatching { contentResolver.openInputStream(uri)?.use { from -> file.outputStream().use { from.copyTo(it) } } != null }.getOrDefault(false)
         if (ok) zips.put(JSONObject().put("name", nameOf(uri).ifEmpty { "delt.zip" }).put("url", "https://appassets.androidplatform.net/incoming/${file.name}"))
       }
+    }
+    // A room package goes to the rooms, not to the vault.
+    val packs = (0 until zips.length()).map { zips.getJSONObject(it) }.filter { z ->
+      runCatching { java.util.zip.ZipFile(File(incoming, z.getString("url").substringAfterLast('/'))).use { it.getEntry(Rooms.MANIFEST) != null } }.getOrDefault(false)
+    }
+    if (packs.isNotEmpty()) {
+      sharedImage = JSONObject().put("ok", true).put("rooms", true)
+      emit("shared", JSONObject().put("ok", true))
+      takeRooms(packs.map { z -> z.getString("name") to { File(incoming, z.getString("url").substringAfterLast('/')).inputStream() } })
+      incoming.deleteRecursively()
+      return
     }
     if (zips.length() == 0) return
     sharedImage = JSONObject().put("ok", true).put("zips", zips)
@@ -536,6 +572,24 @@ class MainActivity : ComponentActivity() {
         }
       }
     }
+
+    /** The 3D rooms on this phone (Rooms.kt). */
+    @JavascriptInterface
+    fun roomsState(): String = try { rooms.state().toString() } catch (e: Exception) { err(e) }
+
+    /** Asks for the zips of a room package. Answers with "rooms" events. */
+    @JavascriptInterface
+    fun roomsPick() {
+      val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+      runOnUiThread { runCatching { pickRooms.launch(i) } }
+    }
+
+    @JavascriptInterface
+    fun roomsOpen(page: String) { runOnUiThread { startActivity(Intent(this@MainActivity, RoomActivity::class.java).putExtra(RoomActivity.EXTRA_PAGE, page)) } }
+
+    @JavascriptInterface
+    fun roomsClear(): String = try { rooms.clear(); ok() } catch (e: Exception) { err(e) }
 
     @JavascriptInterface
     fun shareState(): String = Share.stateJson(this@MainActivity)

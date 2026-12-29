@@ -97,6 +97,14 @@
         stop() { N.shareStop(); },
         forget() { return JSON.parse(N.shareForget()); },
       } : null,
+      // The 3D rooms on the phone (Rooms.kt). What happens while a package is read arrives as 'rooms' events.
+      rooms: N.roomsState ? {
+        state() { return check(N.roomsState()); },
+        pick() { N.roomsPick(); },
+        open(page) { N.roomsOpen(page); },
+        clear() { check(N.roomsClear()); },
+        picture(path) { return 'https://appassets.androidplatform.net/rom/' + encodePath(path); },
+      } : null,
       // AI assistants: their access keys, and what they have suggested (AssistantAccess.kt).
       assistant: N.assistantState ? {
         async state() { return check(N.assistantState()); },
@@ -358,7 +366,7 @@
     const urls = new Map();
     const saved = [];
     return {
-      kind: 'memory', files: F, saved, assistant: root.__invAssistant || null,
+      kind: 'memory', files: F, saved, assistant: root.__invAssistant || null, rooms: root.__invRooms || null,
       ocr: (blob, say) => root.Receipt.browserOcr(blob, say),
       lookupBook: webBookLookup,
       info() { return { platform: 'memory', vault: 'Testhvelv' }; },
