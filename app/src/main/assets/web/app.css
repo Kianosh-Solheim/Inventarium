@@ -51,6 +51,8 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .main{flex:1;min-width:0;display:flex;flex-direction:column}
 .panel{display:none}
 .nav{position:sticky;bottom:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:var(--paper);border-top:1px solid var(--rule);padding:4px 8px 6px;z-index:5}
+.nav.six{grid-template-columns:repeat(6,minmax(0,1fr));padding-inline:2px}
+.nav.six a{font-size:11px}
 .nav a{display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 0;text-decoration:none;color:var(--soft);font-size:12px}
 .nav a[aria-current=page]{color:var(--gules);font-weight:600;box-shadow:inset 0 2px 0 var(--gules)}
 
@@ -682,3 +684,13 @@ fieldset{min-width:0}
 .picklist button[aria-pressed=true] .pickbox{background:var(--gules);border-color:var(--gules);color:#fff}
 .pickbar{margin:0 20px 10px;padding:12px 14px;display:flex;flex-direction:column;gap:10px;position:sticky;top:0;z-index:3}
 @media (min-width:1000px){.pickbar{margin:0 0 10px}}
+
+/* the 3D rooms */
+.rooms{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:12px}
+.room{display:flex;flex-direction:column;padding:0;overflow:hidden;text-align:left;font:inherit;color:inherit;background:var(--paper);border:1px solid var(--rule);border-radius:14px;cursor:pointer}
+.room:disabled{cursor:default}
+.room:disabled img{opacity:.45}
+.room img,.room .noimg{display:grid;place-content:center;width:100%;aspect-ratio:16/9;object-fit:cover;background:var(--rule2);color:var(--soft)}
+.room .rt{display:flex;flex-direction:column;gap:2px;padding:12px 14px}
+.room strong{font:600 18px/1.25 var(--serif)}
+.room .soft{font-size:13px}

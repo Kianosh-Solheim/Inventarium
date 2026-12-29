@@ -43,14 +43,24 @@
         <data android:mimeType="application/zip" />
         <data android:mimeType="application/x-zip-compressed" />
       </intent-filter>
-      <intent-filter android:label="Les kvitteringer i Inventarium">
+      <intent-filter android:label="Legg til i Inventarium">
         <action android:name="android.intent.action.SEND_MULTIPLE" />
         <category android:name="android.intent.category.DEFAULT" />
         <data android:mimeType="image/*" />
         <data android:mimeType="application/pdf" />
+        <data android:mimeType="application/zip" />
+        <data android:mimeType="application/x-zip-compressed" />
       </intent-filter>
       <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
     </activity>
+
+    <!-- The 3D rooms, in a process of their own because they need much memory (RoomActivity.kt) -->
+    <activity
+      android:name=".RoomActivity"
+      android:exported="false"
+      android:process=":rom"
+      android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
+      android:theme="@style/Theme.Inventarium" />
 
     <provider
       android:name="androidx.core.content.FileProvider"

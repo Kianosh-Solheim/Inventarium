@@ -59,6 +59,7 @@
     receipt: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h3"/>',
     scan: '<path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M7 9v6M10 9v6M13 9v6M16 9v6"/>',
     book: '<path d="M5 4h9a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h9"/>',
+    door: '<path d="M6 21V3h12v18M3 21h18"/><path d="M14.5 12v.01"/>',
     chart: '<path d="M4 20h16M7 16v-5M12 16V7M17 16v-8"/>',
     cube: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>',
     share: '<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.8 7.6-4.4M8.2 13.2l7.6 4.4"/>',
@@ -295,6 +296,7 @@
     onNative(name, data) {
       if (name === 'update') onUpdate(data);
       if (name === 'shared') receiveShared();
+      if (name === 'rooms') onRooms(data);
       if (name === 'share' && route().kind === 'innstillinger') loadSuggestions().then(render);
       // an assistant suggested something, or a browser answered it
       if (name === 'share' && ['home', 'forslag'].includes(route().kind) && !S.draft) { const n = S.suggestions.length; loadSuggestions().then(() => { if (S.suggestions.length !== n) return load().then(render); }); }
@@ -372,6 +374,7 @@
     else if (r.kind === 'importer') { main.classList.add('full'); main.append(importPage()); }
     else if (r.kind === 'handleliste') { main.classList.add('full'); main.append(shopPage()); }
     else if (r.kind === 'forsikring') { main.classList.add('full'); main.append(insurancePage()); }
+    else if (r.kind === 'rom') { main.classList.add('full'); main.append(roomsPage()); }
     else if (r.kind === 'zip') { main.classList.add('full'); main.append(zipPage()); }
     else if (['boker', 'b', 'be', 'nybok'].includes(r.kind)) {
       const b = S.bookByPath.get(r.arg);
@@ -446,8 +449,8 @@
 
   function bottomNav(r) {
     const a = (href, ic, label, on) => h('a', { href, 'aria-current': on ? 'page' : null }, icon(ic, 22), label);
-    return h('nav', { class: 'nav', 'aria-label': 'Hovedmeny' },
-      a('#/', 'list', 'Eiendeler', r.kind === 'home'), a('#/boker', 'book', 'Bøker', ['boker', 'importer'].includes(r.kind)), a('#/statistikk', 'chart', 'Statistikk', r.kind === 'statistikk'), a('#/eksport', 'export', 'Eksport', r.kind === 'eksport'), a('#/innstillinger', 'gear', 'Innstillinger', r.kind === 'innstillinger'));
+    return h('nav', { class: 'nav' + (S.store.rooms ? ' six' : ''), 'aria-label': 'Hovedmeny' },
+      a('#/', 'list', 'Eiendeler', r.kind === 'home'), a('#/boker', 'book', 'Bøker', ['boker', 'importer'].includes(r.kind)), S.store.rooms ? a('#/rom', 'door', 'Rom', r.kind === 'rom') : null, a('#/statistikk', 'chart', 'Statistikk', r.kind === 'statistikk'), a('#/eksport', 'export', 'Eksport', r.kind === 'eksport'), a('#/innstillinger', 'gear', 'Innstillinger', r.kind === 'innstillinger'));
   }
 
   /** The filter for things you often carry with you, beside the places in the sidebar and the chips. */
@@ -464,7 +467,7 @@
   const allGifts = () => S.items.concat(S.out, S.books).filter(M.isGift);
 
   /** The pages that are not the list of things. */
-  const PAGES = ['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering', 'mangler', 'forslag', 'importer', 'zip', 'handleliste', 'forsikring'];
+  const PAGES = ['eksport', 'innstillinger', 'statistikk', 'boker', 'b', 'be', 'nybok', 'kvittering', 'mangler', 'forslag', 'importer', 'zip', 'handleliste', 'forsikring', 'rom'];
   function side(r) {
     const pl = M.places(S.items);
     const nav = h('nav', { 'aria-label': 'Plasseringer' },
@@ -487,6 +490,7 @@
       h('nav', { class: 'tools', 'aria-label': 'Verktøy' },
         h('a', { href: '#/', 'aria-current': r.kind === 'home' || r.kind === 'i' || r.kind === 'e' ? 'page' : null }, 'Eiendeler'),
         h('a', { href: '#/boker', 'aria-current': ['boker', 'b', 'be', 'nybok', 'importer'].includes(r.kind) && !S.giftBook ? 'page' : null }, 'Bøker', h('span', { class: 'soft', style: 'margin-left:6px' }, String(S.books.length))),
+        S.store.rooms ? h('a', { href: '#/rom', 'aria-current': r.kind === 'rom' ? 'page' : null }, 'Rom') : null,
         h('a', { href: '#/statistikk', 'aria-current': r.kind === 'statistikk' ? 'page' : null }, 'Statistikk'),
         h('a', { href: '#/mangler', 'aria-current': r.kind === 'mangler' ? 'page' : null }, 'Mangler noe', h('span', { class: 'soft', style: 'margin-left:6px' }, String(lacking().length))),
         h('a', { href: '#/handleliste', 'aria-current': r.kind === 'handleliste' ? 'page' : null }, 'Handleliste', h('span', { class: 'soft', style: 'margin-left:6px' }, String(shopOpen().length))),
@@ -2337,6 +2341,7 @@
   function receiveShared() {
     const r = S.store && S.store.takeShared ? S.store.takeShared() : null;
     if (!r || !r.ok) return;
+    if (r.rooms) return go('rom');   // a room package: the phone is taking it in already
     if (r.zips) return receiveZips(r.zips);
     const toBlob = f => { const bin = atob(f.data), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new Blob([u], { type: f.mime || 'image/jpeg' }); };
     const files = (r.files || [{ mime: r.mime, data: r.data, name: '' }]).map(f => ({ blob: toBlob(f), name: f.name || (/pdf/.test(f.mime) ? 'kvittering.pdf' : 'bilde.jpg'), pdf: /pdf/.test(f.mime || '') }));
@@ -3008,6 +3013,38 @@
 
   // ------------------------------------------------------------------ import a zip
 
+  // ------------------------------------------------------------------ the 3D rooms (on the phone, Rooms.kt)
+
+  const megabytes = n => (n / 1e6).toLocaleString('nb-NO', { maximumFractionDigits: 0 }) + ' MB';
+
+  function onRooms(d) {
+    S.rooms = d.state === 'done' ? { errors: d.errors || [] } : { busy: 'Pakker ut ' + d.name + (d.of > 1 ? ' (' + d.at + ' av ' + d.of + ')' : ''), bytes: d.bytes || 0 };
+    if (route().kind === 'rom') render();
+  }
+
+  function roomsPage() {
+    const R = S.store.rooms, now = S.rooms || {};
+    const page = h('div', { class: 'page wide' }, h('h1', { class: 't' }, 'Rom'));
+    if (!R) return page.append(h('p', { class: 'soft', style: 'margin:0' }, 'Rommene ligger bare på telefonen, og åpnes i appen der.')), page;
+    if (now.busy) return page.append(h('div', { class: 'box', role: 'status', style: 'padding:16px' }, h('p', { style: 'margin:0;font:600 17px/1.3 var(--serif)' }, now.busy), h('p', { class: 'soft', style: 'margin:6px 0 0' }, now.bytes ? megabytes(now.bytes) + ' pakket ut' : 'Åpner filen'))), page;
+    let st;
+    try { st = R.state(); } catch (e) { st = { rooms: [], size: 0 }; page.append(h('div', { class: 'box', role: 'alert', style: 'padding:14px' }, e.message || String(e))); }
+    if (now.errors && now.errors.length) page.append(h('div', { class: 'box', role: 'alert', style: 'padding:14px' }, now.errors.map(e => h('p', { style: 'margin:0' }, e))));
+    const pick = (label, cls) => h('button', { class: 'btn' + cls, onclick: () => { S.rooms = null; R.pick(); } }, icon('import', 16), label);
+    if (!st.rooms.length) {
+      page.append(h('p', { class: 'soft', style: 'margin:0;max-width:62ch' }, 'Her kan du gå rundt i gangen og 3D-rommene. Hent rompakken, én eller flere zip-filer, så legges rommene på denne telefonen. De tas ikke med i hvelvet, eksporten, backupen eller nettleservisningen.'), h('div', {}, pick('Hent rompakke', ' primary')));
+      return page;
+    }
+    page.append(h('div', { class: 'rooms' }, st.rooms.map(r => h('button', { class: 'room', disabled: r.missing > 0, onclick: () => R.open(r.page) },
+      r.picture ? h('img', { src: R.picture(r.picture), alt: '', loading: 'lazy' }) : h('span', { class: 'noimg' }, icon('door', 40)),
+      h('span', { class: 'rt' }, h('strong', {}, r.name), h('span', { class: 'soft' }, r.missing ? 'Mangler ' + count(r.missing, 'fil', 'filer') : r.text || ''))))));
+    if (st.missing) page.append(h('p', { class: 'soft', style: 'margin:0' }, 'Pakken er ikke komplett. Hent de andre zip-filene også, i hvilken rekkefølge du vil.'));
+    page.append(h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, pick(st.missing ? 'Hent flere zip-filer' : 'Hent ny rompakke', st.missing ? ' primary' : ''),
+      h('button', { class: 'btn ghost', onclick: async () => { if (!await ask('Rommene fjernes fra telefonen (' + megabytes(st.size) + '). De kan hentes igjen fra zip-filene.', 'Fjern rommene')) return; try { R.clear(); S.rooms = null; } catch (e) { toast(e.message || String(e)); } render(); } }, 'Fjern rommene')),
+      h('p', { class: 'hint' }, 'Rommene bruker ' + megabytes(st.size) + ' og ligger bare på denne telefonen. Det du endrer i dem, lagres også bare her.'));
+    return page;
+  }
+
   const ZI = window.ZipImport;
   const KIND_NAMES = { item: 'Eiendel', book: 'Bok', note: 'Vanlig notat', files: 'Bare filer' };
   const count = (n, one, many) => n + ' ' + (n === 1 ? one : many);
@@ -3023,6 +3060,7 @@
     rerenderZip();
     try {
       Z.read = await ZI.open(await Promise.all(files.map(async f => ({ name: f.name, data: await f.blob.arrayBuffer() }))), window.JSZip);
+      if (Z.read.entries.some(e => /(^|\/)rompakke\.json$/.test(e.path))) throw new Error('Dette er en rompakke med 3D-rom. Den hentes på siden Rom i appen på telefonen, så rommene ikke havner i hvelvet.');
       Z.busy = 'Sammenligner med hvelvet'; if (S.zip === Z) rerenderZip();
       await load(); // notes may have been changed in Obsidian since the app read them
       await compareZip(Z);
