@@ -38,8 +38,10 @@
     css.textContent = '.kartknapp{display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:10px;cursor:pointer;color:#f4ead9;background:rgba(36,26,19,.9)}'
       + '.kartknapp svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}'
       + '.kartknapp:focus-visible{outline:2px solid #ffb95e;outline-offset:2px}'
-      + '#map>.kartknapp{position:absolute;left:0;bottom:calc(100% + 8px)}'
-      + 'body>.kartknapp{position:fixed;z-index:2;right:max(16px,env(safe-area-inset-right,0px));bottom:calc(env(safe-area-inset-bottom,0px) + 16px)}'
+      + '#map>.kartknapp{position:absolute;left:0;bottom:calc(100% + 8px)}#mapN{bottom:calc(100% + 60px)}'
+      + '#allV~.kartknapp{left:36px}'   // beside the button for the whole room
+      + '#fs~.kartknapp{left:32px;top:8px;bottom:auto;background:rgba(244,234,217,.12)}#fs~#mapN{bottom:calc(100% + 8px)}'   // in the row of the floors, as in the Trøndelag house
+      + 'body>.kartknapp{position:fixed;z-index:2;width:48px;height:48px;border-radius:50%;right:max(16px,env(safe-area-inset-right,0px));bottom:calc(env(safe-area-inset-bottom,0px) + 16px)}'
       + '.kartknapp[hidden],body.utenkart #map,body.go>.kartknapp,.sc>.kartknapp{display:none!important}';
     document.head.append(css);
     const button = (label, path) => {

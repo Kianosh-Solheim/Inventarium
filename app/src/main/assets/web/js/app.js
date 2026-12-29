@@ -3046,7 +3046,7 @@
     page.append(h('div', { class: 'rooms' }, st.rooms.map(r => h('button', { class: 'room', disabled: r.missing > 0, onclick: () => R.open(r.page) },
       r.picture ? h('img', { src: R.picture(r.picture), alt: '', loading: 'lazy' }) : h('span', { class: 'noimg' }, icon('door', 40)),
       h('span', { class: 'rt' }, h('strong', {}, r.name), h('span', { class: 'soft' }, r.missing ? 'Mangler ' + count(r.missing, 'fil', 'filer') : r.text || ''))))));
-    if (!R.pick) return page.append(h('p', { class: 'hint' }, 'Gå med W A S D eller piltastene, se deg rundt ved å dra med musen, og rull for å gå nærmere. Q og E senker og hever blikket. Det du endrer i rommene her, lagres i denne nettleseren.')), page;
+    if (!R.pick) return page.append(h('p', { class: 'hint' }, 'Gå med W A S D eller piltastene, se deg rundt ved å dra med musen, og rull for å gå nærmere. I de fleste rommene senker og hever Q og E deg. Det du endrer i rommene her, lagres i denne nettleseren.')), page;
     if (st.missing) page.append(h('p', { class: 'soft', style: 'margin:0' }, 'Pakken er ikke komplett. Hent de andre zip-filene også, i hvilken rekkefølge du vil.'));
     page.append(h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, pick(st.missing ? 'Hent flere zip-filer' : 'Hent ny rompakke', st.missing ? ' primary' : ''),
       h('button', { class: 'btn ghost', onclick: async () => { if (!await ask('Rommene fjernes fra telefonen (' + megabytes(st.size) + '). De kan hentes igjen fra zip-filene.', 'Fjern rommene')) return; try { R.clear(); S.rooms = null; } catch (e) { toast(e.message || String(e)); } render(); } }, 'Fjern rommene')),
