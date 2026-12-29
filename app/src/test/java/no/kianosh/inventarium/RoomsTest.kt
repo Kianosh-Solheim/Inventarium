@@ -64,8 +64,26 @@ class RoomsTest {
     assertEquals(0, rooms.state().getJSONArray("rooms").length())
   }
 
+  /** Through the app's own web server: a split file arrives whole, and the connection lives on. */
+  @Test fun joinedFilesOverHttp() {
+    rooms.add(zip("rompakke.json" to list, "stue/rom.json.del1" to "123", "stue/rom.json.del2" to "456"))
+    val server = MiniHttpServer { r -> rooms.files(r.path.trimStart('/'))?.let { HttpResponse.Joined(it, "text/plain") } ?: HttpResponse.error(404, "nei") }
+    server.start(listOf(0), "127.0.0.1")
+    try {
+      java.net.Socket("127.0.0.1", server.port).use { s ->
+        s.soTimeout = 5000
+        s.getOutputStream().write("GET /stue/rom.json HTTP/1.1\r\nHost: a\r\n\r\nGET /index.html HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n".toByteArray())
+        val all = s.getInputStream().readBytes().toString(Charsets.UTF_8)
+        assertTrue(all, all.contains("Content-Length: 6\r\n") && all.contains("\r\n\r\n123456HTTP/1.1 404"))
+      }
+    } finally { server.stop() }
+  }
+
   @Test fun headGoesFirst() {
-    assertTrue(RoomActivity.withHead("<!doctype html>\n<html><head><title>a</title>").startsWith("<!doctype html>\n<html><head><link"))
-    assertTrue(RoomActivity.withHead("<!doctype html>\n<title>a</title>").startsWith("<!doctype html><link"))
+    assertTrue(Rooms.Page.html("<!doctype html>\n<html><head><title>a</title>", "/").startsWith("<!doctype html>\n<html><head><link"))
+    assertTrue(Rooms.Page.html("<!doctype html>\n<title>a</title>", "/").startsWith("<!doctype html><link"))
+    val page = Rooms.Page.html("<head><link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?family=A\"><script src=\"https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js\"></script>", "/rom/")
+    assertFalse(page.contains("https://"))
+    assertTrue(page.contains("\"/rom/_app/lib/three/three.min.js\"") && page.contains("\"/rom/_app/rom/start.js\""))
   }
 }

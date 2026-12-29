@@ -10,7 +10,8 @@ import java.util.zip.ZipInputStream
 
 /**
  * The 3D rooms: finished three.js pages of real homes, brought in as zips ("rompakke") and kept in the app's own
- * storage. They are never part of this app or its repository, are not in the vault, and Share.kt does not serve them.
+ * storage. They are never part of this app or its repository, and are not in the vault. Share.kt shows them to browsers that are
+ * signed in with the PIN.
  *
  * Every zip of a package holds rompakke.json, which lists the rooms and every file with its size:
  * { "format": 1, "rom": [{ "id", "navn", "tekst", "side", "bilde" }], "filer": { path: size }, "deler": { path: count },
@@ -31,6 +32,22 @@ class Rooms(private val dir: File) {
     }
   }
 
+  /** The rooms' pages as the app shows them, in RoomActivity and in a browser (Share.kt), where they lie under [root]. */
+  object Page {
+    private val headTag = Regex("<head[^>]*>", RegexOption.IGNORE_CASE)
+    private val doctype = Regex("^\\s*<!doctype[^>]*>", RegexOption.IGNORE_CASE)
+    private val webFonts = Regex("<link[^>]*https://fonts\\.googleapis\\.com[^>]*>", RegexOption.IGNORE_CASE)
+    private const val THREE = "https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"
+
+    /** three.js and the fonts come from the app's own files under _app/, and web/rom/start.js runs first. */
+    fun html(html: String, root: String): String {
+      val head = "<link rel=\"stylesheet\" href=\"${root}_app/rom/fonts.css\"><script src=\"${root}_app/rom/start.js\"></script>"
+      val page = html.replace(webFonts, "").replace(THREE, "${root}_app/lib/three/three.min.js")
+      val at = headTag.find(page) ?: doctype.find(page) ?: return head + page
+      return page.substring(0, at.range.last + 1) + head + page.substring(at.range.last + 1)
+    }
+  }
+
   private val fresh = File(dir.parentFile, dir.name + ".ny")
 
   fun manifest(): JSONObject? = runCatching { JSONObject(File(dir, MANIFEST).readText()) }.getOrNull()?.takeIf { it.optInt("format") == 1 }
@@ -46,14 +63,20 @@ class Rooms(private val dir: File) {
     return f.all { it.isFile } && f.sumOf { it.length() } == m.getJSONObject("filer").optLong(path, -1)
   }
 
-  /** Opens a file of the package, or null when it is not one, or not all here. */
-  fun open(rawPath: String): InputStream? {
+  /** The pieces of a file of the package, in order, or null when it is not one, or not all here. */
+  fun files(rawPath: String): List<File>? {
     val path = cleanPath(rawPath) ?: return null
     val m = manifest() ?: return null
     if (!m.getJSONObject("filer").has(path) || !whole(m, path)) return null
-    val f = pieces(m, path)
-    return if (f.size == 1) f[0].inputStream() else SequenceInputStream(Collections.enumeration(f.map { it.inputStream() }))
+    return pieces(m, path)
   }
+
+  fun open(rawPath: String): InputStream? = files(rawPath)?.let { f ->
+    if (f.size == 1) f[0].inputStream() else SequenceInputStream(Collections.enumeration(f.map { it.inputStream() }))
+  }
+
+  /** Changes whenever a zip is taken in, so a browser knows when to fetch the files again. */
+  fun version(): String = File(dir, MANIFEST).lastModified().toString(36)
 
   /** Where a web address leads inside the package (a room's page elsewhere), or null. */
   fun local(url: String): String? = manifest()?.optJSONObject("lenker")?.optString(url.substringBefore('#').substringBefore('?'))?.takeIf { it.isNotEmpty() }
