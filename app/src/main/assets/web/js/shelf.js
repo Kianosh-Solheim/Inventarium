@@ -3,7 +3,9 @@
  * (13 innbindinger, farger, skrift, emblem og bilde), valgt ut fra tittel og forfatter, så samme bok alltid
  * ser lik ut. Ingenting lagres; alt tegnes på nytt når hylla vises.
  *
- * Shelf.mount(holder, groups, opts): groups = [{ label, books }], opts = { selected, onOpen(path), meta(book) }.
+ * Unntaket er bøker opts.skin kjenner igjen (Penguin Classics og Little Black Classics): de får ryggen og forsiden sin derfra.
+ *
+ * Shelf.mount(holder, groups, opts): groups = [{ label, books }], opts = { selected, onOpen(path), meta(book), skin(book, size), likely(book) }.
  * Three.js og skriftene lastes først når hylla vises første gang.
  */
 (function () {
@@ -401,7 +403,14 @@ const Box=THREE.RoundedBoxGeometry?(w,h,d,r)=>new THREE.RoundedBoxGeometry(w,h,d
 let group=null,meshes=[],hovered=null,selMesh=null,view=null,plates=[],lifted=false;
 const ROW=1.52,DEPTH=1.04,GAP=.012;
 function dispose(o){o.traverse(n=>{if(n.geometry)n.geometry.dispose();(Array.isArray(n.material)?n.material:[n.material]).forEach(m=>{if(m&&m.userData.own){m.map&&m.map.dispose();m.metalnessMap&&m.metalnessMap.dispose();m.dispose()}})})}
+const skinMat=c=>{const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;t.anisotropy=8;const m=new THREE.MeshStandardMaterial({map:t,roughness:.7,envMapIntensity:.25});m.userData.own=true;return m};
+// a book with a printed cover of its own: the spine faces out, the front is to its right
+function skinMesh(s){
+  const m=new THREE.Mesh(Box(s.t,s.h,s.d,Math.min(.008,s.t*.1)),[skinMat(s.skin.front),skinMat(s.skin.back),pagesMat,pagesMat,skinMat(s.skin.spine),pagesMat]);
+  m.castShadow=m.receiveShadow=true;return m;
+}
 function bookMesh(it){
+  if(it.s.skin)return skinMesh(it.s);
   const s=it.s,{tex,mask}=drawSpine(s);
   const spine=new THREE.MeshStandardMaterial({map:tex,bumpMap:tex,bumpScale:.0008,roughness:mask?.62:.88,metalness:mask?1:0,metalnessMap:mask,envMapIntensity:mask?.9:.28});spine.userData.own=true;
   const cover=new THREE.MeshStandardMaterial({color:new THREE.Color(s.coverCol).convertSRGBToLinear(),roughness:.9,envMapIntensity:.22});cover.userData.own=true;
@@ -555,6 +564,30 @@ function tick(){
   requestAnimationFrame(tick);
 }
 
+/* ---------- printed covers: found after the shelf is up, so nobody waits for the pictures ---------- */
+const skins=new WeakMap();let round=0;
+function lay(groups){
+  cur=groups.map(g=>({label:g.label||null,items:g.books.map((b,i)=>{
+    const d={title:b.name,author:b.authors[0]||'',pages:null,status:b.read?'read':'want',rating:0,review:'',cover:-1,v:0,col:-1,font:-1,motif:-1,scn:-1,finish:''};
+    const s=spec(d),k=skins.get(b);return{b,i,s:k?Object.assign(s,k.size,{skin:k}):s}})}));
+  build();
+}
+// books are drawn thicker here than they are, so the titles can be read; the heights are true to each other
+const skinSize=(kind,pages)=>kind==='little'?{h:.92,t:.085}:{h:1.1,t:Math.min(.36,Math.max(.12,.07+(pages||280)/2400))};
+async function findSkins(groups){
+  if(!opts.skin)return;
+  const mine=++round,ask=opts,all=groups.flatMap(g=>g.books).filter(b=>!skins.has(b)),first=all.filter(ask.likely),rest=all.filter(b=>!first.includes(b));
+  for(const part of [first,rest]){
+    for(const b of part){
+      let k=null;try{k=await ask.skin(b,skinSize)}catch(e){/* drawn like the others */}
+      if(k){k.size=skinSize(k.kind,k.pages);k.size.d=Math.min(.86,k.size.h*k.front.width/k.front.height)}
+      skins.set(b,k);if(mine!==round||!stage.isConnected)return;
+    }
+    const on=new Map(cur.flatMap(g=>g.items).map(it=>[it.b.path,it.s.skin||null]));
+    if(groups.some(g=>g.books.some(b=>(skins.get(b)||null)!==on.get(b.path)&&skins.has(b)))){lay(groups);select(selPath)}
+  }
+}
+
 let sig='';
 return {
   stage,
@@ -565,13 +598,11 @@ return {
     holder.append(stage);
     if(key!==sig||!view){
       sig=key;
-      cur=groups.map(g=>({label:g.label||null,items:g.books.map((b,i)=>{
-        const d={title:b.name,author:b.authors[0]||'',pages:null,status:b.read?'read':'want',rating:0,review:'',cover:-1,v:0,col:-1,font:-1,motif:-1,scn:-1,finish:''};
-        return{b,i,s:spec(d)}})}));
-      build();
+      lay(groups);
     }else fit();
     select(opts.selected);
     if(!running){running=true;clock.getDelta();requestAnimationFrame(tick)}
+    findSkins(groups);
   },
 };
   }
