@@ -117,11 +117,12 @@
     const shadows = o => { o.traverse(n => { if (n.isMesh) n.castShadow = n.receiveShadow = true; }); return o; };
     const box = (w, h, d, mats, x, y, z) => { const m = new T.Mesh(new T.BoxGeometry(w, h, d), mats); m.position.set(x, y, z); return m; };
 
-    /** A bound book, standing: boards, spine and a block of pages set in a little from the boards. */
-    function book(front, spine, back) {
+    /** A bound book, standing: boards, spine and a block of pages set in a little from the boards. [soft]: a paperback,
+        with a thin cover cut flush with its pages. */
+    function book(front, spine, back, soft) {
       const h = 1, w = front.width / front.height, t = Math.max(0.02, Math.min(0.6, spine.width / spine.height));
       const col = css(edgeColour(front)), edge = plain(col, 0.8), inner = plain('#efe9dc', 0.95);
-      const b = Math.min(0.014, t * 0.16), lip = 0.014, g = new T.Group();
+      const b = soft ? 0.0022 : Math.min(0.014, t * 0.16), lip = soft ? 0.0012 : 0.014, g = new T.Group();
       const page = blank(64, 64, (x, W, H) => { x.fillStyle = '#efe6d0'; x.fillRect(0, 0, W, H); for (let k = 0; k < W; k += 2) { x.fillStyle = 'rgba(120,100,70,' + (0.06 + ((k * 37) % 11) / 90) + ')'; x.fillRect(k, 0, 1, H); } });
       const side = paint(page, 0.97), top = paint(blank(64, 64, x => { x.translate(0, 64); x.rotate(-Math.PI / 2); x.drawImage(page, 0, 0); }), 0.97);
       // faces: +x, -x, +y, -y, +z, -z
@@ -1205,12 +1206,15 @@
         ...['ship', 'shipBack', 'shipTop', 'shipBottom', 'shipEnd', 'shipFar', 'shipFlap'].map(k => optional(image(k))),
         thing.photo ? optional(thing.photo().then(Straighten.image).then(i => canvasOf(i))) : null]);
       if (cf) Object.assign(cf, { glitter: thing.glitter, foil });
-      if (document.fonts) await Promise.race([Promise.all(['600 40px "EB Garamond"', 'italic 500 40px "EB Garamond"'].map(f => document.fonts.load(f))).catch(() => {}), new Promise(r => setTimeout(r, 1500))]);
-      const cover = front || (thing.book ? photo || blank(700, 1000, (x, w, h) => { x.fillStyle = '#7E1820'; x.fillRect(0, 0, w, h); x.fillStyle = '#f4efe2'; x.textAlign = 'center'; x.font = '600 64px "EB Garamond",Georgia,serif'; thing.title.split(/\s+/).reduce((l, t) => { const c = l[l.length - 1]; if (c && (c + ' ' + t).length < 18) l[l.length - 1] = c + ' ' + t; else l.push(t); return l; }, []).slice(0, 8).forEach((t, k) => x.fillText(t, w / 2, 260 + k * 76, w - 80)); }) : null);
+      if (document.fonts) await Promise.race([Promise.all(['600 40px "EB Garamond"', 'italic 500 40px "EB Garamond"', ...(thing.book ? window.Penguin.FONTS : [])].map(f => document.fonts.load(f, 'aū'))).catch(() => {}), new Promise(r => setTimeout(r, 1500))]);
+      // a Penguin Classic without pictures of its spine and back gets them in the series' own design
+      const penguin = thing.book && !models.length && !(front && spine && back) ? window.Penguin.dress(front || photo, thing) : null;
+      const cover = front || penguin && penguin.front || (thing.book ? photo || blank(700, 1000, (x, w, h) => { x.fillStyle = '#7E1820'; x.fillRect(0, 0, w, h); x.fillStyle = '#f4efe2'; x.textAlign = 'center'; x.font = '600 64px "EB Garamond",Georgia,serif'; thing.title.split(/\s+/).reduce((l, t) => { const c = l[l.length - 1]; if (c && (c + ' ' + t).length < 18) l[l.length - 1] = c + ' ' + t; else l.push(t); return l; }, []).slice(0, 8).forEach((t, k) => x.fillText(t, w / 2, 260 + k * 76, w - 80)); }) : null);
       const flat = c => blank(8, 8, x => { x.fillStyle = css(edgeColour(c)); x.fillRect(0, 0, 8, 8); });
       // a book with a 3D file of its own is that model, not one put together from its pictures
       if (thing.book && models.length) try { models[0].shape = make.model(await readModel(T, models[0].name, await models[0].load())); innerModel = models[0]; inner = innerModel.shape; } catch (e) { /* shown from its pictures, and the file's own stage says what is wrong */ }
       if (inner) { /* made from its file */ }
+      else if (penguin) inner = make.book(cover, spine || penguin.spine, back || penguin.back, true);
       else if (cover && thing.book) inner = make.book(cover, spine || plainSpine(cover, thing.title, thing.author, Math.max(0.05, Math.min(0.32, (thing.pages || 280) / 2400))), back || flat(cover));
       else if (cover && thing.folds) inner = make.sheet(cover, back, thing.folds);
       else if (cover) inner = make.block(cover, spine, back || flat(cover), top);

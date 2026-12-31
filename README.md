@@ -207,6 +207,8 @@ bygget av `tools/make-ocr.js`). Tolkingen ligger i `js/receipt.js` og er den sam
 
 *Vis i 3D* på en bok eller ting. Dra for å snu, også opp og ned, så alle sider kan ses. *Snu* viser baksiden eller undersiden med ett trykk. Knip for å zoome. I skjemaet, under *3D-visning*, legger du inn det som skal vises:
 
+Bøker i seriene **Penguin Classics** og **Little Black Classics** får rygg og bakside i seriens egen stil når de ikke er fotografert (`js/penguin.js`): farger, hvitt bånd, pingvin og nummer hentes fra bildet av forsiden, og forfatter, tittel, omtale og strekkode fra notatet. Serien kjennes igjen på omslaget, eller på `Serie`, `Samling` eller `Forlag`. Uten bilde lages også forsiden. Egne bilder av rygg og bakside går foran.
+
 | Egenskap | Innhold |
 |---|---|
 | `3D forside`, `3D rygg`, `3D bakside` | Bilde av hver side av boken eller esken. En bok uten disse vises med omslaget og en rygg i samme farge |

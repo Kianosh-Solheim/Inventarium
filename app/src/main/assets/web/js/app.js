@@ -1403,15 +1403,18 @@
 
   // ------------------------------------------------------------------ in 3D
 
+  /** Everything in a book's note that can tell which series it belongs to. */
+  const seriesOf = b => [].concat(b.props.Serie || [], b.collectionLink || [], b.props.Forlag || []).map(String);
+
   /** What the 3D view shows of a thing or book, or null when there is nothing: a book always has something. */
   function threeOf(it) {
     const book = it.kind === 'book', sides = {};
     for (const [k, f] of Object.entries(it.three.sides)) if (f.path && (it.how === 'gave' || !M.GIFT_SIDES.includes(k))) sides[k] = f.path;
     const models = it.three.models.filter(m => m.path && M.MODEL_FILE.test(m.path));
     const photo = (book ? it.images.filter(x => x.path) : pics(it))[0];
-    if (!Object.keys(sides).length && !models.length && !(book && photo)) return null;
+    if (!Object.keys(sides).length && !models.length && !(book && (photo || Penguin.series({ series: seriesOf(it) })))) return null;
     return {
-      title: it.name, author: book ? it.authors.join(', ') : '', book, pages: Number(it.props.Sider) || null, giver: it.giver, lapp: it.lapp,
+      title: it.name, author: book ? it.authors.join(', ') : '', book, pages: Number(it.props.Sider) || null, isbn: book ? it.isbn : '', blurb: book ? it.notes.split(/^#+ /m)[0] : '', series: book ? seriesOf(it) : [], giver: it.giver, lapp: it.lapp,
       bag: it.three.bag, roll: it.three.roll, bow: it.three.bag ? null : M.bowColours(it.three.bow), glitter: M.glitterColour(it.three.cardFace), paper: M.paperOf(it.three.paper), simpleBow: it.three.simpleBow, longBow: it.three.longBow, twine: it.three.twine, folds: book ? null : M.foldsOf(it.three.folds), sides, load: k => S.store.readBlob(sides[k]), photo: photo ? () => S.store.readBlob(photo.path) : null,
       models: models.map(m => ({ name: M.basename(m.path), load: () => S.store.readBlob(m.path) })),
     };
