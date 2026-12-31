@@ -1419,6 +1419,20 @@
       models: models.map(m => ({ name: M.basename(m.path), load: () => S.store.readBlob(m.path) })),
     };
   }
+  /** The same printed cover for a Penguin book on the shelf as in the 3D view, own photos of its sides included; else null. */
+  async function shelfSkin(b, size) {
+    const t = threeOf(b);
+    if (!t || t.models.length) return null;
+    const picture = async (load, upright) => View3D.canvasOf(await Straighten.image(await load()), upright, 1000);
+    const side = (k, upright) => t.sides[k] ? picture(() => t.load(k), upright).catch(() => null) : null;
+    if (document.fonts) await Promise.race([Promise.all(Penguin.FONTS.map(f => document.fonts.load(f, 'aū'))).catch(() => {}), new Promise(r => setTimeout(r, 1500))]);
+    const front = await side('front') || (t.photo ? await picture(t.photo).catch(() => null) : null);
+    const made = Penguin.dress(front, t, kind => { const s = size(kind, t.pages); return s.t / s.h; });
+    if (!made) return null;
+    return { kind: made.kind, pages: t.pages, front: made.front, spine: await side('spine', true) || made.spine, back: await side('back') || made.back };
+  }
+  /** Whether the note alone says that a book may have one, so those are looked at first. */
+  const likelySkin = b => !!Penguin.series({ series: seriesOf(b) }) || Penguin.isPenguin({ series: seriesOf(b), isbn: b.isbn });
   function threeButton(it, cls) {
     const t = threeOf(it);
     if (!t) return null;
@@ -3001,6 +3015,7 @@
           selected: S.spread || (r.kind === 'b' || r.kind === 'be' ? r.arg : null),
           onOpen: p => openSpread(p, holder, order, true),
           meta: b => b.collection ? colName(b.collection) : 'Enkeltbok',
+          skin: shelfSkin, likely: likelySkin,
         }).then(() => { if (S.spread) openSpread(S.spread, holder, order, false); }).catch(() => { holder.innerHTML = ''; for (const k of keys) holder.append(bookGrid(groups.get(k))); });
         return;
       }

@@ -6,7 +6,7 @@
  *
  *   series(about)       'little' | 'classic' | null: what the note says ([about] is its series, collection, publisher …)
  *   band(pixels, w, h)  where the white band is on a front: { top, bottom, kind } as parts of the height, or null
- *   dress(cover, about) { front, spine, back } as canvases, or null when the book is not one of these
+ *   dress(cover, about) { kind, front, spine, back } as canvases, or null when the book is not one of these
  */
 (function (root) {
   'use strict';
@@ -201,7 +201,7 @@
       const b = bandOn(x, W, H, look), foot = b.y + b.high, mid = W / 2, name = about.author || '';
       putBird(x, look.bird, mid, b.y + b.high * 0.14, b.high * 0.72, W * 0.74);
       if (kind === 'little') {
-        const size = Math.min(W * 0.52, H * 0.026);
+        const size = Math.min(W * 0.52, H * 0.036);
         if (name) down(x, name, SANS, size, mid, H * 0.05, b.y - H * 0.03, look.white, true);
         down(x, about.title, SERIF, size * 1.08, mid, foot + H * 0.03, H * 0.9, look.white, true);
         if (number) write(x, number, SANS, Math.min(W * 0.5, H * 0.022), W * 0.08, H * 0.93, W * 0.84, H * 0.04, { colour: look.white });
@@ -262,8 +262,9 @@
   /**
    * The sides of the book. [cover] is its front, or null; [about] = { title, author, isbn, pages, blurb, series: [] }.
    * A front that does not look like the series (an older edition) gives null, whatever the note says.
+   * [thickness](kind): how thick it is as a part of its height; else it follows the number of pages.
    */
-  function dress(cover, about) {
+  function dress(cover, about, thickness) {
     about = Object.assign({}, about, { title: about.title.normalize('NFC'), author: (about.author || '').normalize('NFC') });   // file names from a Mac hold letters and accents apart
     const said = series(about), found = cover ? band(pixels(cover, 100, 300), 100, 300) : null;
     if (cover && !found) return null;
@@ -275,11 +276,11 @@
     if (!look.bird) look.bird = inkOf(drawnBird(look.black, look.white), look.white, look.black);
     const number = kind === 'little' ? numberOf(about) : '';
     const pages = about.pages || (kind === 'little' ? 64 : 280);
-    const thick = kind === 'little' ? Math.max(0.026, Math.min(0.08, pages / 2100)) : Math.max(0.04, Math.min(0.26, pages / 3300));
+    const thick = thickness ? thickness(kind) : kind === 'little' ? Math.max(0.026, Math.min(0.08, pages / 2100)) : Math.max(0.04, Math.min(0.26, pages / 3300));
     const front = cover || frontOf(kind, look, about, number);
     return { kind, front, spine: spineOf(kind, look, about, number, thick), back: backOf(kind, look, about, number, front.width / front.height) };
   }
 
-  const api = { series, numberOf, band, bars, shorten, dress, FONTS };
+  const api = { series, numberOf, isPenguin, band, bars, shorten, dress, FONTS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Penguin = api;
 })(this);
